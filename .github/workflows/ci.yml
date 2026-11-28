@@ -24,7 +24,7 @@ jobs:
     # These values are throwaway and not secrets: the database is deleted when the job ends.
     services:
       postgres:
-        image: postgres:16
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: moodtide
           POSTGRES_PASSWORD: ci-throwaway-password

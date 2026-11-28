@@ -46,7 +46,10 @@ An array, best match first. Each item has the **same song fields as `GET /api/so
 - Only active songs with audio features are listed, and only from the **same section**: a music song gets music, an Islamic song gets Islamic.
 - `404 { "error": "Song not found" }` if the id is unknown or the song was taken down.
 - A song that has no audio features gives `200 []`.
-- This is plain SQL for now. When pgvector replaces it the fields stay the same.
+- On a database with pgvector (task A37) the list is a nearest-neighbour search instead: `distance` is the cosine
+  distance between the two songs' embeddings (0 to 2), `similarity` is `1 - distance` limited to 0 or more, and the
+  formula above is not used. The fields stay the same. The `X-Similar-Engine` response header says `pgvector` or `sql`.
+  See `embeddings.md`.
 
 ---
 

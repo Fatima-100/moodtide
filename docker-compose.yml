@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:16
+    image: pgvector/pgvector:pg16-trixie   # postgres:16 plus pgvector (task A37)
     container_name: moodtide-db
     restart: unless-stopped
     environment:
