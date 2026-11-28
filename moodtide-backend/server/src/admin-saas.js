@@ -5,6 +5,7 @@ import { query, withTx } from './db.js';
 import { HttpError, audit, newId, wrap } from './util.js';
 import { IN_FORCE, FREE_PLAN_ID } from './plans.js';
 import { PERIOD_DAYS } from './billing.js';
+import { explorationStats } from './explore.js';
 
 export const adminSaas = Router();
 
@@ -26,7 +27,7 @@ adminSaas.get('/users', wrap(async (req, res) => {
   const pat = q ? `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : '%';
   const [{ total }] = await query('SELECT count(*) AS total FROM users u WHERE u.username ILIKE @pat OR u.email ILIKE @pat', { pat });
   const users = await query(
-    `SELECT u.user_id, u.username, u.email, r.role_name AS role, u.experiment_group, u.tz, u.created_at, u.last_login,
+    `SELECT u.user_id, u.username, u.email, r.role_name AS role, u.experiment_group, u.tz, u.created_at, u.last_login, u.explore_rate,
             p.plan_id, p.name AS plan, sub.status AS subscription_status, sub.ends_at AS plan_ends_at
      FROM users u
      JOIN roles r ON r.role_id = u.role_id
@@ -108,7 +109,7 @@ adminSaas.put('/users/:id/plan', wrap(async (req, res) => {
   res.json(out);
 }));
 
-/** GET /api/admin/metrics  : users, active users in 7 days, Premium users, mock revenue this month */
+/** GET /api/admin/metrics  : users, active users in 7 days, Premium users, mock revenue this month, and (A41) exploration */
 adminSaas.get('/metrics', wrap(async (_req, res) => {
   const [m] = await query(
     `SELECT (SELECT count(*) FROM users) AS users_total,
@@ -117,5 +118,5 @@ adminSaas.get('/metrics', wrap(async (_req, res) => {
             (SELECT count(DISTINCT s.user_id) FROM subscriptions s JOIN plans p ON p.plan_id = s.plan_id
                WHERE p.price_pkr_mock > 0 AND ${IN_FORCE}) AS premium_users,
             (SELECT COALESCE(SUM(amount_mock), 0) FROM invoices WHERE status = 'paid' AND created_at >= date_trunc('month', now())) AS revenue_month_mock`);
-  res.json(m);
+  res.json({ ...m, ...(await explorationStats()) });
 }));
