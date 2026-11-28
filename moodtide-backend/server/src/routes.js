@@ -124,7 +124,9 @@ api.get('/songs/:id/stream', wrap(async (req, res) => {
 }));
 
 /* ---------- similar songs (A23) ---------- */
-// Ranking = audio distance + shared tags + shared genre. Plain SQL for now; pgvector replaces it later.
+// A37: when song_embeddings exists (db/init/15_embeddings.sql, needs pgvector) the list is a nearest-neighbour
+// search by cosine distance. Otherwise, or with SIMILAR_ENGINE=sql, the A23 ranking below is used:
+// Ranking = audio distance + shared tags + shared genre.
 //   distance  : straight-line distance in (energy, happiness, tempo), each scaled to 0..1, averaged. 0 = identical.
 //               Tempo is scaled by 180 because song_features allows 40 to 220 BPM.
 //   tag match : weighted overlap of the two songs' tags (shared weight / total weight of both), 0 to 1.
@@ -132,11 +134,49 @@ api.get('/songs/:id/stream', wrap(async (req, res) => {
 const SIMILAR_WEIGHTS = { features: 0.6, tags: 0.25, genre: 0.15 };
 const TEMPO_SPAN = 180;
 
+const EMBEDDING_CANDIDATES = 40; // HNSW returns at most hnsw.ef_search (default 40) rows
+
+/** True when this song can be searched by its embedding. */
+async function hasEmbedding(songId) {
+  if (process.env.SIMILAR_ENGINE === 'sql') return false;
+  const [t] = await query("SELECT to_regclass('public.song_embeddings') IS NOT NULL AS ok");
+  if (!t.ok) return false;
+  return (await query('SELECT 1 FROM song_embeddings WHERE song_id = @id', { id: songId })).length > 0;
+}
+
+/** Nearest neighbours of the seed in its own section. Same response fields as the SQL ranking. */
+function similarByEmbedding(songId, contentType, limit) {
+  // written into the query (not a parameter) so the planner can use that section's partial index
+  const section = contentType === 'islamic' ? 'islamic' : 'music';
+  return query(
+    `WITH near AS MATERIALIZED (
+       SELECT e.song_id, e.embedding <=> (SELECT embedding FROM song_embeddings WHERE song_id = @id) AS dist
+       FROM song_embeddings e JOIN Songs c ON c.song_id = e.song_id AND c.is_active
+       WHERE e.content_type = '${section}' AND e.song_id <> @id
+       ORDER BY e.embedding <=> (SELECT embedding FROM song_embeddings WHERE song_id = @id)
+       LIMIT ${EMBEDDING_CANDIDATES})
+     SELECT ${SONG_COLS},
+            ROUND(GREATEST(0, 1 - n.dist)::numeric, 4) AS similarity, ROUND(n.dist::numeric, 4) AS distance,
+            ARRAY(SELECT a.tag FROM song_tags a JOIN song_tags b ON b.tag = a.tag AND b.song_id = s.song_id AND b.weight > 0
+                  WHERE a.song_id = @id AND a.weight > 0 ORDER BY LEAST(a.weight, b.weight) DESC, a.tag LIMIT 5) AS shared_tags,
+            EXISTS (SELECT 1 FROM song_genres g1 JOIN song_genres g2 ON g2.genre_id = g1.genre_id
+                    WHERE g1.song_id = s.song_id AND g2.song_id = @id) AS same_genre
+     ${SONG_FROM} JOIN near n ON n.song_id = s.song_id
+     ORDER BY n.dist, same_genre DESC, s.popularity DESC, s.song_id
+     LIMIT @lim`,
+    { id: songId, lim: limit });
+}
+
 /** Songs like this one, best first. Public, like the rest of the catalog. ?limit=1..20 (default 10). */
 api.get('/songs/:id/similar', wrap(async (req, res) => {
   const limit = clamp(parseInt(req.query.limit, 10) || 10, 1, 20);
-  const [seed] = await query('SELECT is_active FROM Songs WHERE song_id = @id', { id: req.params.id });
+  const [seed] = await query('SELECT is_active, content_type FROM Songs WHERE song_id = @id', { id: req.params.id });
   if (!seed || !seed.is_active) throw new HttpError(404, 'Song not found');
+  if (await hasEmbedding(req.params.id)) {
+    res.set('X-Similar-Engine', 'pgvector');
+    return res.json(await similarByEmbedding(req.params.id, seed.content_type, limit));
+  }
+  res.set('X-Similar-Engine', 'sql');
   res.json(await query(
     `WITH seed AS (
        SELECT s.song_id, s.content_type, f.energy::float8 AS energy, f.happiness::float8 AS happiness, f.tempo

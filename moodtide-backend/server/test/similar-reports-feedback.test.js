@@ -8,6 +8,8 @@ import request from 'supertest';
 import { app } from '../src/app.js';
 import { query, closePool } from '../src/db.js';
 
+process.env.SIMILAR_ENGINE = 'sql'; // these tests describe the SQL ranking; embeddings.test.js covers pgvector
+
 const run = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 const email = `a23.test.${run}@example.com`;
 const password = 'a23-test-password';
