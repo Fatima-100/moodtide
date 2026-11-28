@@ -12,6 +12,7 @@ import { billing, getMyPlan } from './billing.js';
 import { adminSaas } from './admin-saas.js';
 import { getClipFeed } from './feed.js';
 import { moderation } from './moderation.js';
+import { betaAdmin } from './beta.js';
 import {
   validateBody,
   preferencesSchema,
@@ -490,6 +491,7 @@ export const admin = Router();
 admin.use(requireAdmin);
 admin.use(adminSaas); // A27: users, usage, subscriptions, plan changes, metrics
 admin.use(moderation); // A34: creator upload moderation, song takedown, report review
+admin.use(betaAdmin); // A39: invite codes and the beta bug log
 
 admin.get('/weights', wrap(async (_req, res) => res.json(await query('SELECT weight_id, weight_name, weight_value, updated_by, updated_at FROM Scoring_Weights'))));
 
