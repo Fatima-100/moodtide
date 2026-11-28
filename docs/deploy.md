@@ -45,7 +45,7 @@ New, then Web Service, connect the GitHub repo `Fatima-100/moodtide`.
 | Build Command | `npm install` |
 | Start Command | `npm start` |
 | Instance type | Free |
-| Health Check Path | `/api/health` |
+| Health Check Path | `/api/health/live` (see section 10) |
 
 Environment variables:
 
@@ -159,3 +159,27 @@ Data written after the backup is lost, so a weekly backup can lose up to a week.
 | Date | Backup file | Postgres | Tables | Rows | Songs | Users | Demo login | Time |
 |---|---|---|---|---|---|---|---|---|
 | 2026-11-29 04:28 | moodtide-20261129-042638.dump | 16 | 43 | 33527 | 2859 | 3 | passed | 13 s |
+
+## 10. Monitoring and logs
+
+| Address | Checks | Used by |
+|---|---|---|
+| `/api/health/live` | the server answers (no database) | Render's **Health Check Path** |
+| `/api/health` | server **and** database; `503` if the database fails | the uptime monitor |
+
+**Render setting.** Service, Settings, Health Checks: set the path to `/api/health/live`. Render calls this every few seconds and restarts a service that fails it, which does not help when only the database is down.
+
+**Neon compute.** In production a successful database check is reused for 30 minutes (`HEALTH_DB_CACHE_SECONDS`, default 1800), so the monitor does not keep Neon awake. `checked_at` shows when the database was really asked. A database outage with no user traffic can therefore take about 35 minutes to be reported; a server outage is reported within about 5 minutes. When a user request finds the database down, the next check asks it again.
+
+**Uptime monitor** (UptimeRobot, free plan): monitor type HTTP(s), URL `https://moodtide.onrender.com/api/health`, interval 5 minutes, email alert contact switched on.
+
+The monitor also keeps the free Render service awake. One service running all month uses up to 744 of the 750 free instance hours, so do not run a second free service in the same Render workspace.
+
+**Logs** (Render, Logs tab): one JSON line per request with `time`, `method`, `path`, `status`, `ms`, `user_id`. Query strings, headers, bodies and IP addresses are not logged, so passwords, tokens and card data never are. Unexpected errors are one JSON line with `"level":"error"`. Set `LOG_REQUESTS=false` to switch request lines off.
+
+**When an alert arrives:** open `/api/health`; check the Render Logs and Events tabs and the Neon console (status and compute hours used).
+
+### Outage tests
+
+| Date | What was broken | Down email received | Recovery email received |
+|---|---|---|---|

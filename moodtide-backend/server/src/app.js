@@ -5,7 +5,8 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { authRouter, requireAuth } from './auth.js';
 import { api, admin } from './routes.js';
-import { query } from './db.js';
+import { dbHealth } from './health.js';
+import { requestLogger, errorLine } from './logger.js';
 import { authLimiter, apiLimiter } from './ratelimit.js';
 import { onboardingRouter } from './onboarding.js';
 import { creatorRouter } from './creator.js';
@@ -14,17 +15,25 @@ export const app = express();
 // Behind a hosting proxy (Render, etc.) the real visitor address is in a header; needed for rate limiting later (A30).
 app.set('trust proxy', config.isProduction ? 1 : false);
 
+app.use(requestLogger()); // A45: first, so refused requests (400, 413, 429) are logged too
+
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } })); // safe default headers, removes X-Powered-By
 app.use(cors({ origin: config.clientOrigins }));                             // only your own website may call the API from a browser
 app.use(express.json({ limit: '100kb' }));                                   // refuse huge request bodies
 
+// A45: health checks come before the rate limiter, so the uptime monitor is never answered 429
+app.get('/api/health/live', (_req, res) => res.set('Cache-Control', 'no-store').json({ ok: true }));
+app.get('/api/health', async (_req, res) => {
+  const h = await dbHealth.check();
+  res.set('Cache-Control', 'no-store');
+  if (h.ok) return res.json({ ok: true, db: 'connected', checked_at: new Date(h.checkedAt).toISOString() });
+  // 503, so an uptime monitor sees an outage (A43/A45)
+  res.status(503).json({ ok: false, db: config.isProduction ? 'unreachable' : h.error.message });
+});
+
 // A30: Global rate limiting (300 req / 15 min per IP) on /api routes
 app.use('/api', apiLimiter);
 
-app.get('/api/health', async (_req, res) => {
-  try { await query('SELECT 1 AS ok'); res.json({ ok: true, db: 'connected' }); }
-  catch (e) { res.status(503).json({ ok: false, db: config.isProduction ? 'unreachable' : e.message }); } // 503, so an uptime monitor sees an outage (A43/A45)
-});
 // A30: Auth rate limiting (10 attempts / 15 min per IP) on login and register
 app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/login', authLimiter);
@@ -36,10 +45,11 @@ app.use('/api', api);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
 // PostgreSQL error codes -> friendly HTTP errors (details are shown only outside production)
-app.use((err, _req, res, _next) => {
+app.use((err, req, res, _next) => {
   const detail = config.isProduction ? undefined : err.message;
   // A43: the database is stopped, restarting or unreachable: a clean 503 and one short log line, not a 500 with a stack trace
   if (isDbDown(err)) {
+    dbHealth.forget(); // A45: the next health check asks the database again
     console.error(`[database] unavailable: ${err.code || err.message}`);
     res.set('Retry-After', '5');
     return res.status(503).json({ error: 'The service is temporarily unavailable. Please try again in a moment.', code: 'DB_UNAVAILABLE' });
@@ -52,6 +62,6 @@ app.use((err, _req, res, _next) => {
   if (err.code === '23514' || err.code === '23502') return res.status(400).json({ error: 'Constraint violation (CHECK or NOT NULL)', detail });
   if (err.code === '22P02') return res.status(400).json({ error: 'Invalid input format', detail });
   const status = err.status || 500;
-  if (status === 500) console.error(err);
+  if (status === 500) console.error(errorLine(err, req));
   res.status(status).json({ error: status === 500 && config.isProduction ? 'Server error' : (err.message || 'Server error') });
 });
