@@ -21,7 +21,7 @@ function buildConfig() {
   const common = {
     max: 10,
     idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 15000,
+    connectionTimeoutMillis: 8000, // A43: was 15 s. When the database is down a request now fails after at most 8 s
     statement_timeout: 60000, // a blocked query waits up to 60 s, and is logged below
     // Hosted databases usually need SSL. Set DB_SSL=true there (finished in task A28).
     ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined,

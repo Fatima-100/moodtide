@@ -5,6 +5,12 @@ import rateLimit from 'express-rate-limit';
 // Detect whether we are running tests (NODE_ENV === 'test' or under node:test runner)
 const isTest = process.env.NODE_ENV === 'test' || process.argv.some((arg) => arg.includes('test'));
 
+// A43: for load tests only. One computer sending 50 users' traffic looks like one IP, so the limits would block
+// the test at once. Set RATE_LIMIT_DISABLED=true on the server for the length of the test, then REMOVE it.
+// It is never set in .env.example, and the server logs a warning at start-up while it is on.
+const loadTestMode = process.env.RATE_LIMIT_DISABLED === 'true';
+if (loadTestMode) console.warn('[rate limit] DISABLED by RATE_LIMIT_DISABLED=true (load test mode). Remove it when the test is over.');
+
 /**
  * Auth rate limiter: 10 attempts per 15 minutes per IP on login and register.
  * Returns 429 Too Many Requests with readable JSON.
@@ -14,7 +20,7 @@ export const authLimiter = rateLimit({
   limit: 10,                 // 10 attempts per window
   standardHeaders: true,     // Return standard RateLimit-* headers
   legacyHeaders: false,      // Disable X-RateLimit-* headers
-  skip: () => isTest,
+  skip: () => isTest || loadTestMode,
   message: {
     error: 'Too many authentication attempts from this IP, please try again after 15 minutes.',
     code: 'RATE_LIMIT_EXCEEDED',
@@ -31,7 +37,7 @@ export const apiLimiter = rateLimit({
   limit: 300,                // 300 requests per window
   standardHeaders: true,
   legacyHeaders: false,
-  skip: () => isTest,
+  skip: () => isTest || loadTestMode,
   message: {
     error: 'Too many requests from this IP, please try again after 15 minutes.',
     code: 'RATE_LIMIT_EXCEEDED',
