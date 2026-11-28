@@ -8,3 +8,4 @@ coverage/
 !.env.example
 dryrun.txt
 catalog.sql
+moodtide-backend/server/scripts/.load-users.json
