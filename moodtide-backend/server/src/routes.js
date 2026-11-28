@@ -13,6 +13,7 @@ import { adminSaas } from './admin-saas.js';
 import { getClipFeed } from './feed.js';
 import { moderation } from './moderation.js';
 import { betaAdmin } from './beta.js';
+import { generateNext, DEFAULT_PICKS, MAX_PICKS, NEXT_PREFIX } from './next.js';
 import {
   validateBody,
   preferencesSchema,
@@ -393,9 +394,27 @@ async function loadBatch(batchId, tx = null) {
 }
 
 api.get('/suggestions', wrap(async (req, res) => {
-  const [latest] = await query('SELECT batch_id FROM Suggestion_Batches WHERE user_id = @u ORDER BY created_at DESC LIMIT 1', { u: req.user.id });
+  // the short "next picks" batches (A40) never replace the main list
+  const [latest] = await query(
+    'SELECT batch_id FROM Suggestion_Batches WHERE user_id = @u AND left(batch_id, 4) <> @p ORDER BY created_at DESC LIMIT 1',
+    { u: req.user.id, p: `${NEXT_PREFIX}_` });
   if (!latest) return res.json({ batch: null, suggestions: [] });
   res.json(await loadBatch(latest.batch_id));
+}));
+
+/** A40: what to play next in this session. ?session=<id>&after=<songId>&limit=1..10 (default 5). */
+api.get('/suggestions/next', wrap(async (req, res) => {
+  const { session, after = null, limit } = req.query;
+  if (typeof session !== 'string' || !session.trim() || session.length > 64) {
+    throw new HttpError(400, 'session is required: the session_id you send with events (at most 64 characters)');
+  }
+  if (after !== null && (typeof after !== 'string' || after.length > 100)) throw new HttpError(400, 'after must be one song id');
+  const picks = clamp(parseInt(limit, 10) || DEFAULT_PICKS, 1, MAX_PICKS);
+  const out = await withTx(async (tx) => {
+    const { batchId, rule } = await generateNext(req.user.id, { sessionId: session.trim(), after, limit: picks }, tx);
+    return { rule, ...(await loadBatch(batchId, tx)) };
+  });
+  res.json(out);
 }));
 
 api.post('/suggestions/generate', wrap(async (req, res) => {
