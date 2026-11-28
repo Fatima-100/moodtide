@@ -8,14 +8,14 @@
 // Run it from: moodtide-backend/server   (needs DATABASE_URL or the DB_* variables, like the API)
 //
 // JOBS (in this order; one failing job does not stop the others, but the script then exits with an error):
-//   1. Recompute user_similarity (computeUserSimilarity from src/engine.js)
+//   1. Recompute user_similarity (computeUserSimilarity from src/engine.js, inside one transaction)
 //   2. Check the metric views still work, refresh materialized views, ANALYZE the busy tables
 //   3. Check stream links and hide dead ones (same code and outage rule as catalog-report.mjs)
 // =====================================================================
 import 'dotenv/config';
 import { runScript } from './lib/db.js';
 import { getFlags } from './lib/flags.js';
-import { query } from '../src/db.js';
+import { query, withTx } from '../src/db.js';
 import * as engine from '../src/engine.js';
 import { streamsToCheck, markDead } from './lib/report.js';
 import { checkAll, looksLikeOutage } from './lib/linkcheck.js';
@@ -24,19 +24,15 @@ import { runJobs, summary, deadLinksJob, metricsJob } from './lib/nightly.js';
 const f = getFlags();
 const DRY_RUN = f.dryRun;
 
-/** Job 1. computeUserSimilarity may work on everyone at once or on one user at a time; handle both. */
+/**
+ * Job 1. computeUserSimilarity(tx) rebuilds the whole table (DELETE, then one INSERT per pair) and returns
+ * how many pairs it saved. It runs inside a transaction, so if anything fails halfway the old table stays.
+ */
 async function similarityJob(log) {
-  const fn = engine.computeUserSimilarity;
-  if (typeof fn !== 'function') throw new Error('computeUserSimilarity is not exported by src/engine.js');
   if (DRY_RUN) return { ok: true, detail: 'dry run, skipped' };
-  if (fn.length === 0) {
-    await fn();
-    return { ok: true, detail: 'recomputed for all users' };
-  }
-  const users = await query(`SELECT user_id FROM users`);
-  for (const u of users) await fn(u.user_id);
-  log(`  recomputed for ${users.length} users`);
-  return { ok: true, detail: `${users.length} users` };
+  const pairs = await withTx((tx) => engine.computeUserSimilarity(tx));
+  log(`  saved ${pairs} user pairs`);
+  return { ok: true, detail: `${pairs} user pairs` };
 }
 
 async function main() {
