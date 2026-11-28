@@ -135,8 +135,10 @@ export function moodMatch(song, target, tagScore, wTag) {
   return (1 - wTag) * featureScore + wTag * tagScore;
 }
 
-/* ------------------------------------------------------------ generateSuggestions */
-export async function generateSuggestions(userId, tx) {
+/* ------------------------------------------------------------------- scoreSongs */
+// Every active music song scored for this user, best first (the user's region ahead). Used by the
+// 20-song batch below and by the skip-aware next picks (A40, next.js).
+export async function scoreSongs(userId, tx) {
   const [user] = await query('SELECT user_id, experiment_group, region_pref FROM Users WHERE user_id = @u', { u: userId }, tx);
   if (!user) throw new HttpError(404, 'User not found');
   // which kind of music the user chose: all / pakistani / punjabi / asian / international ...
@@ -201,7 +203,7 @@ export async function generateSuggestions(userId, tx) {
     if (similar_s > 0.8) reasons.push(['similar_users', 'Users with similar listening taste rated this 4+ stars', 0.2]);
     if (fresh_s > 0.8) reasons.push(['freshness', 'Fresh discovery outside your recent replay loop', 0.15]);
 
-    return { song_id: s.song_id, total: +total.toFixed(3), taste_s: +taste_s.toFixed(2), mood_s: +mood_s.toFixed(2),
+    return { song_id: s.song_id, genre_id: genreId, energy: s.energy, total: +total.toFixed(3), taste_s: +taste_s.toFixed(2), mood_s: +mood_s.toFixed(2),
       similar_s: +similar_s.toFixed(2), fresh_s: +fresh_s.toFixed(2), penalty, explore: topGenres.size > 0 && !topGenres.has(genreId), reasons,
       // songs of the kind the user chose always rank ahead; other songs only fill gaps
       in_region: regionPref === 'all' || prefRegions.includes(s.region) };
@@ -209,13 +211,26 @@ export async function generateSuggestions(userId, tx) {
 
   const byRegionThenScore = (a, b) => (Number(b.in_region) - Number(a.in_region)) || (b.total - a.total);
   scored.sort(byRegionThenScore);
+  return { user, latest, scored, topGenres, regionPref, byRegionThenScore };
+}
+
+/* ------------------------------------------------------------ generateSuggestions */
+export async function generateSuggestions(userId, tx) {
+  const ranking = await scoreSongs(userId, tx);
+  const { scored, byRegionThenScore } = ranking;
 
   // ~20% exploration: familiar songs + a few outside the user's top genres, then fill
   const top = [...scored.filter((s) => !s.explore).slice(0, BATCH_FAMILIAR), ...scored.filter((s) => s.explore).slice(0, BATCH_EXPLORE)];
   for (const s of scored) { if (top.length >= BATCH_SIZE) break; if (!top.includes(s)) top.push(s); }
   top.sort(byRegionThenScore);
 
-  const batchId = newId('bat');
+  return saveBatch(tx, userId, ranking, top);
+}
+
+/* ------------------------------------------------------------------ saveBatch */
+// Saves the picks (in order) with their reasons. Returns the batch id.
+export async function saveBatch(tx, userId, { user, latest, regionPref }, top, idPrefix = 'bat') {
+  const batchId = newId(idPrefix);
   await query(
     `INSERT INTO Suggestion_Batches (batch_id, user_id, experiment_id, variant, score_id, created_at)
      VALUES (@b, @u, 'exp_1', @v, @s, now())`,
