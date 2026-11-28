@@ -1,0 +1,32 @@
+{
+  "groups": {
+    "real": {
+      "min_interactions": 20,
+      "sessions_evaluated": 0,
+      "users_evaluated": 0,
+      "users_with_enough_history": 0
+    },
+    "simulated": {
+      "min_interactions": 20,
+      "sessions_evaluated": 488,
+      "sessions_with_known_mood": 488,
+      "train_share_of_interactions": 0.79,
+      "users_evaluated": 60,
+      "users_with_enough_history": 60
+    }
+  },
+  "k": 10,
+  "mood_max_age_hours": 6.0,
+  "pool_negatives": 100,
+  "seed": 42,
+  "session_gap_minutes": 30,
+  "train_frac": 0.8,
+  "weights": {
+    "w_fresh": 0.1,
+    "w_mood": 0.3,
+    "w_recent": 0.2,
+    "w_similar": 0.15,
+    "w_tag": 0.4,
+    "w_taste": 0.35
+  }
+}
