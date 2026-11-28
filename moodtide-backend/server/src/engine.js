@@ -9,6 +9,7 @@ import { query } from './db.js';
 import { HttpError, audit, clamp, newId } from './util.js';
 import { userLocalHour, timeOfDayForHour } from './tz.js';
 import { checkAndCount } from './plans.js';
+import { exploreCountFor, isRealPlay, maybeRaiseExploreRate, stepDownExploreRate } from './explore.js';
 
 // The frontend keeps a copy in src/lib/mood.ts: change both files together.
 export const MOOD_COORDINATES = {
@@ -22,10 +23,9 @@ export const MOOD_COORDINATES = {
 // If your Implicit_Signals CHECK constraint uses a different word, change it here only.
 const SIGNAL_ADD = 'add_to_playlist';
 
-// How many songs one suggestion batch holds (about 80% familiar, 20% exploration)
+// How many songs one suggestion batch holds. The exploration share is the user's own explore_rate (A41, explore.js):
+// 0.20 at the start, so 4 of 20 songs.
 const BATCH_SIZE = 20;
-const BATCH_FAMILIAR = 16;
-const BATCH_EXPLORE = 4;
 
 // "asian" is a group: it covers every Asian region the importer can tag
 const REGION_GROUPS = { asian: ['indian', 'korean', 'japanese'] };
@@ -139,7 +139,7 @@ export function moodMatch(song, target, tagScore, wTag) {
 // Every active music song scored for this user, best first (the user's region ahead). Used by the
 // 20-song batch below and by the skip-aware next picks (A40, next.js).
 export async function scoreSongs(userId, tx) {
-  const [user] = await query('SELECT user_id, experiment_group, region_pref FROM Users WHERE user_id = @u', { u: userId }, tx);
+  const [user] = await query('SELECT user_id, experiment_group, region_pref, explore_rate FROM Users WHERE user_id = @u', { u: userId }, tx);
   if (!user) throw new HttpError(404, 'User not found');
   // which kind of music the user chose: all / pakistani / punjabi / asian / international ...
   const regionPref = user.region_pref ?? 'all';
@@ -216,25 +216,28 @@ export async function scoreSongs(userId, tx) {
 
 /* ------------------------------------------------------------ generateSuggestions */
 export async function generateSuggestions(userId, tx) {
+  await maybeRaiseExploreRate(tx, userId); // A41: a week of low variety raises the user's explore_rate (at most once a week)
   const ranking = await scoreSongs(userId, tx);
-  const { scored, byRegionThenScore } = ranking;
+  const { scored, byRegionThenScore, user } = ranking;
 
-  // ~20% exploration: familiar songs + a few outside the user's top genres, then fill
-  const top = [...scored.filter((s) => !s.explore).slice(0, BATCH_FAMILIAR), ...scored.filter((s) => s.explore).slice(0, BATCH_EXPLORE)];
+  // exploration share = the user's explore_rate: familiar songs + that many outside the user's top genres, then fill
+  const rate = user.explore_rate;
+  const nExplore = exploreCountFor(rate, BATCH_SIZE);
+  const top = [...scored.filter((s) => !s.explore).slice(0, BATCH_SIZE - nExplore), ...scored.filter((s) => s.explore).slice(0, nExplore)];
   for (const s of scored) { if (top.length >= BATCH_SIZE) break; if (!top.includes(s)) top.push(s); }
   top.sort(byRegionThenScore);
 
-  return saveBatch(tx, userId, ranking, top);
+  return saveBatch(tx, userId, { ...ranking, exploreRate: rate }, top);
 }
 
 /* ------------------------------------------------------------------ saveBatch */
 // Saves the picks (in order) with their reasons. Returns the batch id.
-export async function saveBatch(tx, userId, { user, latest, regionPref }, top, idPrefix = 'bat') {
+export async function saveBatch(tx, userId, { user, latest, regionPref, exploreRate = null }, top, idPrefix = 'bat') {
   const batchId = newId(idPrefix);
   await query(
-    `INSERT INTO Suggestion_Batches (batch_id, user_id, experiment_id, variant, score_id, created_at)
-     VALUES (@b, @u, 'exp_1', @v, @s, now())`,
-    { b: batchId, u: userId, v: user.experiment_group, s: latest?.score_id ?? null }, tx);
+    `INSERT INTO Suggestion_Batches (batch_id, user_id, experiment_id, variant, score_id, created_at, explore_rate_used)
+     VALUES (@b, @u, 'exp_1', @v, @s, now(), @er)`,
+    { b: batchId, u: userId, v: user.experiment_group, s: latest?.score_id ?? null, er: exploreRate }, tx);
 
   // A21: one INSERT for all suggestions and one for all reasons (unnest turns the arrays into rows),
   // instead of one round trip to the database per row.
@@ -354,6 +357,8 @@ export async function recordPlay(tx, userId, { songId, listenedSec = 0, complete
   if (type === 'skip') await checkAndCount(tx, userId, 'skips');
   await insertSignal(tx, userId, songId, suggestionId, type, value);
   await bumpTaste(tx, userId, songId, value * 0.1, 1);
+  // A41: every 20th real play lowers the user's explore_rate by 0.02 (never below 0.10)
+  if (isRealPlay({ completed, listenedSec })) await stepDownExploreRate(tx, userId);
 
   if (suggestionId)
     await query('UPDATE Suggestions SET outcome = @o WHERE suggestion_id = @id', { o: type === 'skip' ? 'skipped' : 'played', id: suggestionId }, tx);

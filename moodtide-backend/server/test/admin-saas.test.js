@@ -173,8 +173,12 @@ describe('A27 admin endpoints for SaaS', () => {
 
     const r = await get(admin, '/metrics');
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.deepEqual(Object.keys(r.body).sort(), ['active_users_7d', 'premium_users', 'revenue_month_mock', 'users_total']);
-    for (const v of Object.values(r.body)) assert.ok(Number.isInteger(v) && v >= 0, JSON.stringify(r.body));
+    assert.deepEqual(Object.keys(r.body).sort(), ['active_users_7d', 'exploration_acceptance_rate', 'exploration_liked', 'exploration_played',
+      'exploration_shown', 'premium_users', 'revenue_month_mock', 'users_total']);
+    for (const [k, v] of Object.entries(r.body)) {
+      if (k === 'exploration_acceptance_rate') assert.ok(v === null || (v >= 0 && v <= 1), `${k} ${v}`);   // null while nothing was shown
+      else assert.ok(Number.isInteger(v) && v >= 0, `${k} ${v}`);
+    }
     // other test files run at the same time, so these are lower bounds, not exact counts
     assert.ok(r.body.users_total >= 4);
     assert.ok(r.body.active_users_7d >= 1, 'a user who just played is active');
