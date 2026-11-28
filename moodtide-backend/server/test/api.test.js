@@ -69,9 +69,18 @@ describe('MoodTide API', () => {
   });
 
   test('5. song search is case-insensitive, respects limit, and finds nothing for nonsense', async () => {
-    const hit = await request(app).get('/api/songs?q=SAMPLE&limit=3');
-    assert.equal(hit.status, 200);
-    assert.equal(hit.body.length, 3);
+    // the word comes from a real song in the catalog, so the test does not depend on demo songs
+    const first = await request(app).get('/api/songs?limit=1');
+    assert.equal(first.status, 200);
+    assert.equal(first.body.length, 1, 'the catalog needs at least one song');
+    const word = first.body[0].title.slice(0, 4);
+    const search = (w, limit) => request(app).get('/api/songs?q=' + encodeURIComponent(w) + '&limit=' + limit);
+    const upper = await search(word.toUpperCase(), 3);
+    const lower = await search(word.toLowerCase(), 3);
+    assert.equal(upper.status, 200);
+    assert.ok(upper.body.length >= 1 && upper.body.length <= 3);
+    assert.equal(upper.body.length, lower.body.length, 'upper and lower case find the same number of songs');
+    assert.equal((await search(word, 1)).body.length, 1, 'limit=1 gives one song');
     const none = await request(app).get('/api/songs?q=zzzz-nothing');
     assert.equal(none.status, 200);
     assert.equal(none.body.length, 0);
