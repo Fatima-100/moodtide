@@ -9,6 +9,7 @@ export const registerSchema = z.object({
   password: z.string().min(6, 'password must be at least 6 characters long'),
   region: z.enum(['all', 'pakistani', 'punjabi', 'asian', 'indian', 'korean', 'japanese', 'international']).optional(),
   tz: z.string().max(64).optional(),
+  invite_code: z.string().trim().max(64, 'invite_code cannot exceed 64 characters').optional(), // A39: closed beta
 });
 
 export const loginSchema = z.object({

@@ -6,6 +6,7 @@ import { HttpError, audit, newId, sha256, wrap } from './util.js';
 import { config } from './config.js';
 import { tryNormalizeTimeZone, DEFAULT_TZ } from './tz.js';
 import { startFreeSubscription } from './plans.js';
+import { redeemInvite } from './beta.js';
 import { validateBody, registerSchema, loginSchema } from './schemas.js';
 
 const SECRET = config.jwtSecret; // validated at startup (config.js): no built-in fallback
@@ -49,7 +50,7 @@ const publicUser = (u) => ({
 export const authRouter = Router();
 
 authRouter.post('/register', validateBody(registerSchema), wrap(async (req, res) => {
-  const { username, email, password, tz } = req.body || {};
+  const { username, email, password, tz, invite_code } = req.body || {};
   if (!username || !email || !password || password.length < 6)
     throw new HttpError(400, 'username, email and a password of 6+ characters are required');
   const userId = newId('usr');
@@ -63,6 +64,7 @@ authRouter.post('/register', validateBody(registerSchema), wrap(async (req, res)
       { id: userId, n: username, e: email.toLowerCase(), p: bcrypt.hashSync(password, 10), g: group, tz: zone }, tx
     );
     await audit(tx, userId, 'Users', userId, 'INSERT', null, { email, group });
+    await redeemInvite(tx, userId, invite_code); // A39: invite code (required only when BETA_INVITE_REQUIRED=true), same transaction
     await startFreeSubscription(tx, userId); // A24: every new user starts on the Free plan, in the same transaction
   });
   const token = await startSession(userId, 'user');
