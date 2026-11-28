@@ -115,3 +115,47 @@ Run with Person B on the **public** link, on a phone as well as a desktop. Tick 
 | 10 | Open the public link on a phone | the app loads and steps 2 to 5 work | [ ] |
 
 **Done when** the public link works on a phone and every line passes.
+
+## 9. Backups and restore
+
+**Back up once a week (Fridays, with the weekly report), and before any database change on Neon.** In PowerShell, from the project folder, with Docker Desktop running:
+
+```powershell
+& "C:\Program Files\Git\bin\bash.exe" moodtide-backend/server/scripts/backup.sh
+```
+
+Paste the direct Neon connection string at the prompt (nothing is shown). The dump and its row counts go to `backups/`.
+
+- A dump holds **emails and password hashes**. Keep it private and copy it somewhere other than this computer. Never commit it, attach it to an issue or upload it as a GitHub Actions artifact: this repository is public, which is why the backup is run by hand.
+
+**Test a restore** (monthly, and after changes to the backup scripts):
+
+```powershell
+& "C:\Program Files\Git\bin\bash.exe" moodtide-backend/server/scripts/restore-test.sh
+```
+
+It starts an empty PostgreSQL container (`moodtide-restore`, port 5433), restores the newest dump, checks that every table has the same number of rows as at backup time, logs in with the demo account you enter, adds a line to the table below and removes the container. `moodtide-db` is not touched.
+
+**After a real data loss**
+
+1. In Neon, create a new database (or project) with the same PostgreSQL version.
+2. Restore into it (the dump file must be in the `backups` folder):
+
+```powershell
+$NEW = (Read-Host "Paste the NEW database's direct connection string").Trim().Trim("'", '"')
+docker run -d --name moodtide-recover -e POSTGRES_PASSWORD=temporary pgvector/pgvector:pg<version>
+docker cp backups\<file>.dump moodtide-recover:/tmp/r.dump
+docker exec moodtide-recover pg_restore -d "$NEW" --no-owner --no-privileges --exit-on-error /tmp/r.dump
+docker rm -f -v moodtide-recover
+```
+
+   Replace `<version>` with the number in the backup's `.version.txt` file, and `<file>` with the backup's name.
+3. Put the new string in `DATABASE_URL` on Render, redeploy, and check `/api/health` and a login.
+
+Data written after the backup is lost, so a weekly backup can lose up to a week.
+
+### Restore tests
+
+| Date | Backup file | Postgres | Tables | Rows | Songs | Users | Demo login | Time |
+|---|---|---|---|---|---|---|---|---|
+| 2026-11-29 04:28 | moodtide-20261129-042638.dump | 16 | 43 | 33527 | 2859 | 3 | passed | 13 s |
