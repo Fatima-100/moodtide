@@ -10,7 +10,7 @@
       "min_interactions": 20,
       "sessions_evaluated": 488,
       "sessions_with_known_mood": 488,
-      "train_share_of_interactions": 0.79,
+      "train_share_of_interactions": 0.789,
       "users_evaluated": 60,
       "users_with_enough_history": 60
     }
