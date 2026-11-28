@@ -14,9 +14,9 @@ Users evaluated: 60 of 60 with enough history; sessions: 488; sessions with a kn
 
 | system | Users | Hit rate @10 | NDCG @10 | Skip rate |
 |---|---|---|---|---|
-| Popularity only | 60 | 0.438 [0.395, 0.481] | 0.100 [0.088, 0.112] | 0.478 [0.429, 0.528] |
-| Taste only (cohort A) | 60 | 0.474 [0.423, 0.528] | 0.110 [0.095, 0.126] | 0.304 [0.246, 0.368] |
-| Mood-aware (cohort B) | 60 | 0.463 [0.415, 0.510] | 0.110 [0.097, 0.124] | 0.281 [0.225, 0.338] |
+| Popularity only | 60 | 0.462 [0.415, 0.508] | 0.114 [0.099, 0.129] | 0.471 [0.424, 0.519] |
+| Taste only (cohort A) | 60 | 0.464 [0.417, 0.514] | 0.116 [0.100, 0.132] | 0.252 [0.193, 0.313] |
+| Mood-aware (cohort B) | 60 | 0.469 [0.423, 0.516] | 0.114 [0.098, 0.129] | 0.270 [0.215, 0.328] |
 
 Values are the mean over users with a 95% bootstrap interval in brackets.
 
@@ -24,6 +24,6 @@ Paired differences (positive hit rate or NDCG difference means the first system 
 
 | comparison | Hit rate @10 | NDCG @10 | Skip rate |
 |---|---|---|---|
-| mood minus taste | -0.011 [-0.055, 0.034] | -0.000 [-0.011, 0.011] | -0.023 [-0.078, 0.035] |
-| mood minus popularity | 0.025 [-0.025, 0.076] | 0.011 [-0.005, 0.027] | -0.197 [-0.262, -0.139] |
-| taste minus popularity | 0.036 [-0.027, 0.098] | 0.011 [-0.010, 0.031] | -0.174 [-0.254, -0.097] |
+| mood minus taste | 0.005 [-0.042, 0.054] | -0.002 [-0.015, 0.011] | 0.019 [-0.039, 0.073] |
+| mood minus popularity | 0.007 [-0.042, 0.056] | -0.001 [-0.017, 0.015] | -0.200 [-0.260, -0.139] |
+| taste minus popularity | 0.002 [-0.061, 0.066] | 0.001 [-0.018, 0.020] | -0.219 [-0.286, -0.151] |

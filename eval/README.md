@@ -5,7 +5,7 @@ Replays the recommender on past listening history and compares three systems wit
 | System | What it ranks by |
 |---|---|
 | **Popularity only** | `songs.popularity` |
-| **Taste only (cohort A)** | genre taste + similar users + freshness (`w_taste`, `w_similar`, `w_fresh`) |
+| **Taste only (cohort A)** | genre taste + similar users + freshness - recent penalty (`w_taste`, `w_similar`, `w_fresh`, `w_recent`) |
 | **Mood-aware (cohort B)** | cohort A + mood match (`w_mood`) using the user's latest check-in |
 
 ## Run it (PowerShell, from the repo root)
@@ -24,7 +24,8 @@ The seed is fixed (`--seed 42`). Running `python eval/run.py` twice gives identi
 
 ## What is measured
 
-1. **Interactions.** From `events` and `ratings`:
+1. **Interactions.** From `events` and `ratings` of beta testers (admins, `@example.com` and `.invalid`
+   accounts are left out):
    - *strong positive*: `like`, `add_to_playlist`, rating 4 or 5
    - *positive*: `play_end`, `replay`
    - *negative*: `skip`, rating 1 or 2
@@ -36,8 +37,12 @@ The seed is fixed (`--seed 42`). Running `python eval/run.py` twice gives identi
 4. **Ranking.** For every test session that has at least one positive, each system ranks a pool made of:
    the songs the user played or liked in that session, the songs they skipped, and 100 random songs the user
    never touched. Songs seen in training are excluded.
-5. **Mood.** The mood for a session is the user's latest check-in before the session, at most 6 hours old.
-   Without one, the mood-aware system falls back to the taste-only score.
+5. **Mood.** The mood for a session is what the user last told us before it (a check-in or a "not my mood"
+   correction), at most 6 hours old. A check-in's energy level nudges the target, as in the app. Without
+   one, the mood-aware system falls back to the taste-only score.
+6. **List building.** For cohorts A and B the pool is ordered as the app builds a batch: songs of the user's
+   chosen region first, then by score, with at most 4 of 20 places for genres outside the top 3 (unless
+   there are not enough others). Songs with equal scores are put in random order (fixed by the seed).
 
 ### Metrics (top 10 of the pool)
 
@@ -67,10 +72,13 @@ Groups are `real` and `simulated`; they are never mixed. Use `--no-simulated` to
   three systems equally, but absolute numbers are higher than they would be against the full catalog; compare
   systems, not the raw values.
 - **Small samples.** With a few users the intervals are very wide. The report warns below 10 users.
-- **The scoring here is a copy.** `scoring.py` re-implements the engine's components in Python. Check the block
-  of constants at the top (mood targets, taste update values, freshness) against `engine.js`. Weights are read
-  from `scoring_weights`, so admin changes are picked up after a new export. `w_recent` is unused because songs
-  already played are excluded from the candidates.
+- **The scoring here is a copy.** `scoring.py` re-implements `engine.js`. A test checks the mood targets,
+  fallback weights and batch sizes against it; formula changes in `engine.js` must be copied by hand.
+- **Differences from the live app.** Taste starts empty and is rebuilt from training events only (onboarding
+  answers are not replayed). Without a recent check-in the app guesses a mood from listening history; the
+  harness does not. Similar users are computed from training ratings; the app uses the last
+  `computeUserSimilarity` run. Freshness and the recent penalty are the same for every candidate here,
+  because songs heard in training are excluded.
 - **Offline is not an A/B test.** Real cohort A and B results come from the live experiment (A49).
 
 ## Files

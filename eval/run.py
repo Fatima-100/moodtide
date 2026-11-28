@@ -8,7 +8,7 @@ MoodTide offline evaluation harness (task A38).
 
 Three systems are compared on the same held-out sessions:
     popularity : rank by songs.popularity
-    taste      : cohort A formula  (taste + similar users + freshness)
+    taste      : cohort A formula  (taste + similar users + freshness - recent penalty)
     mood       : cohort B formula  (cohort A + mood match, using the user's latest check-in)
 """
 from __future__ import annotations
@@ -24,8 +24,9 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from scoring import (MOODS, Catalog, freshness_vector, score_systems,  # noqa: E402
-                     similar_users_matrix, taste_vector)
+from scoring import (MOODS, PLAY_DELTA, REPLAY_DELTA, SKIP_DELTA, STAR_DELTA, Catalog,  # noqa: E402
+                     batch_order, history_vectors, liked_by_neighbours, score_systems, similar_vector,
+                     taste_affinity, taste_vector)
 
 HERE = Path(__file__).resolve().parent
 SYSTEMS = ["popularity", "taste", "mood"]
@@ -41,20 +42,27 @@ RANK_LABEL = {v: k for k, v in LABEL_RANK.items()}
 CATALOG_FILES = ["songs", "song_features", "song_genres", "song_tags", "tag_mood_map", "scoring_weights"]
 ACTIVITY_FILES = ["events", "ratings", "mood_checkins", "users"]
 
+# real activity counts only beta testers: no admins and no test accounts
+TESTERS = ("SELECT u.user_id FROM users u JOIN roles r ON r.role_id = u.role_id WHERE r.role_name = 'user' "
+           "AND lower(u.email) NOT LIKE '%@example.com' AND lower(u.email) NOT LIKE '%.invalid'")
+
 EXPORT_QUERIES = {
     "songs": "SELECT song_id, popularity, region, content_type FROM songs WHERE is_active",
     "song_features": "SELECT song_id, energy::float AS energy, happiness::float AS happiness, tempo, "
                      "danceability::float AS danceability, acousticness::float AS acousticness, feature_source "
                      "FROM song_features",
-    "song_genres": "SELECT song_id, genre_id FROM song_genres",
+    "song_genres": "SELECT song_id, genre_id FROM song_genres ORDER BY song_id, genre_id",
     "song_tags": "SELECT song_id, tag, weight::float AS weight FROM song_tags",
     "tag_mood_map": "SELECT tag, mood, weight::float AS weight FROM tag_mood_map",
     "scoring_weights": "SELECT weight_name, weight_value::float AS weight_value FROM scoring_weights",
-    "events": "SELECT user_id, event_type, song_id, created_at FROM events",
-    "ratings": "SELECT user_id, song_id, stars, rated_at FROM ratings",
-    "mood_checkins": "SELECT user_id, mood_label, checked_at FROM mood_checkins",
+    "events": f"SELECT user_id, event_type, song_id, created_at FROM events WHERE user_id IN ({TESTERS})",
+    "ratings": f"SELECT user_id, song_id, stars, rated_at FROM ratings WHERE user_id IN ({TESTERS})",
+    # what the user told us: check-ins, and "not my mood" corrections (no energy level)
+    "mood_checkins": f"SELECT user_id, mood_label, energy_level, checked_at FROM mood_checkins WHERE user_id IN ({TESTERS}) "
+                     "UNION ALL SELECT user_id, corrected_mood, NULL::int, created_at FROM mood_corrections "
+                     f"WHERE user_id IN ({TESTERS})",
     # no emails or password hashes are exported
-    "users": "SELECT user_id, experiment_group, created_at FROM users",
+    "users": f"SELECT user_id, experiment_group, region_pref, created_at FROM users WHERE user_id IN ({TESTERS})",
 }
 
 
@@ -98,18 +106,27 @@ def load_activity(folder: Path):
 
 # ------------------------------------------------------------------ interactions and split
 def build_interactions(events: pd.DataFrame, ratings: pd.DataFrame, gap_minutes: int = 30) -> pd.DataFrame:
-    """Columns: user_id, song_id, ts, session, label (pos | strong | neg). One row per user, song and session."""
+    """One row per user, song and session. Columns: user_id, song_id, ts, session,
+    label (pos | strong | neg), played (True if it was listened to), delta (taste change, NaN if none)."""
     ev = events.dropna(subset=["song_id"]).copy()
     ev["label"] = ev["event_type"].map(EVENT_LABEL)
-    ev = ev.dropna(subset=["label"]).rename(columns={"created_at": "ts"})[["user_id", "song_id", "ts", "label"]]
+    ev = ev.dropna(subset=["label"]).rename(columns={"created_at": "ts"})
+    ev["n_play"] = (ev["event_type"] == "play_end").astype(int)
+    ev["n_replay"] = (ev["event_type"] == "replay").astype(int)
+    ev["n_skip"] = (ev["event_type"] == "skip").astype(int)
+    ev["stars_delta"] = np.nan
 
     rt = ratings.copy()
     rt["label"] = np.where(rt["stars"] >= 4, "strong", np.where(rt["stars"] <= 2, "neg", None))
-    rt = rt.dropna(subset=["label"]).rename(columns={"rated_at": "ts"})[["user_id", "song_id", "ts", "label"]]
+    rt = rt.dropna(subset=["label"]).rename(columns={"rated_at": "ts"})
+    rt["stars_delta"] = (rt["stars"] - 3) * STAR_DELTA
+    rt[["n_play", "n_replay", "n_skip"]] = 0
 
-    df = pd.concat([ev, rt], ignore_index=True)
-    if df.empty:
-        return pd.DataFrame(columns=["user_id", "song_id", "ts", "session", "label"])
+    cols = ["user_id", "song_id", "ts", "label", "n_play", "n_replay", "n_skip", "stars_delta"]
+    parts = [p[cols] for p in (ev, rt) if len(p)]
+    if not parts:
+        return pd.DataFrame(columns=["user_id", "song_id", "ts", "session", "label", "played", "delta"])
+    df = pd.concat(parts, ignore_index=True)
     df["ts"] = pd.to_datetime(df["ts"], utc=True, format="mixed")
     df["user_id"] = df["user_id"].astype(str)
     df["song_id"] = df["song_id"].astype(str)
@@ -122,9 +139,17 @@ def build_interactions(events: pd.DataFrame, ratings: pd.DataFrame, gap_minutes:
 
     df["rank"] = df["label"].map(LABEL_RANK)
     out = (df.groupby(["user_id", "session", "song_id"], as_index=False)
-             .agg(ts=("ts", "min"), rank=("rank", "max")))
+             .agg(ts=("ts", "min"), rank=("rank", "max"), n_play=("n_play", "sum"), n_replay=("n_replay", "sum"),
+                  n_skip=("n_skip", "sum"), stars_delta=("stars_delta", lambda x: x.sum(min_count=1))))
     out["label"] = out["rank"].map(RANK_LABEL)
-    return out.drop(columns="rank").sort_values(["user_id", "session", "ts", "song_id"], kind="stable").reset_index(drop=True)
+    out["played"] = (out["n_play"] + out["n_replay"] + out["n_skip"]) > 0
+    # like the app: a skipped play counts as one skip, whatever else was logged for it
+    listen = np.where(out["n_skip"] > 0, SKIP_DELTA,
+                      out["n_play"] * PLAY_DELTA + out["n_replay"] * REPLAY_DELTA)
+    delta = np.where(out["played"], listen, 0.0) + out["stars_delta"].fillna(0.0)
+    out["delta"] = np.where(out["played"] | out["stars_delta"].notna(), delta, np.nan)
+    out = out.drop(columns=["rank", "n_play", "n_replay", "n_skip", "stars_delta"])
+    return out.sort_values(["user_id", "session", "ts", "song_id"], kind="stable").reset_index(drop=True)
 
 
 def split_by_time(inter: pd.DataFrame, train_frac: float = 0.8):
@@ -163,15 +188,17 @@ def skip_rate_at_k(top_idx, positives, negatives, k=10) -> float:
 
 
 def latest_mood(checkins_u: pd.DataFrame, when, max_age_hours: float):
+    """(mood, energy level) the user last told us before `when`, or (None, None)."""
     if checkins_u is None or checkins_u.empty:
-        return None
+        return None, None
     before = checkins_u[checkins_u["checked_at"] <= when]
     if before.empty:
-        return None
+        return None, None
     last = before.iloc[-1]
-    if (when - last["checked_at"]) > pd.Timedelta(hours=max_age_hours):
-        return None
-    return last["mood_label"] if last["mood_label"] in MOODS else None
+    if (when - last["checked_at"]) > pd.Timedelta(hours=max_age_hours) or last["mood_label"] not in MOODS:
+        return None, None
+    level = last.get("energy_level")
+    return last["mood_label"], (None if level is None or pd.isna(level) else float(level))
 
 
 # ------------------------------------------------------------------ evaluation of one group of users
@@ -187,15 +214,20 @@ def evaluate_group(cat: Catalog, activity: dict, args) -> tuple[pd.DataFrame, di
 
     train, test = split_by_time(inter, args.train_frac)
     train_users = sorted(set(train["user_id"]))
-    user_pos = {u: i for i, u in enumerate(train_users)}
-
-    # training matrix of positives: users x songs
-    X = np.zeros((len(train_users), cat.n))
-    for u, s, lab in zip(train["user_id"], train["song_id"], train["label"]):
-        if lab in ("pos", "strong"):
-            X[user_pos[u], cat.index[s]] = 1.0
-    similar = similar_users_matrix(X)
-    fresh = freshness_vector(X)
+    # ratings each user had given before their own test period began (used for similar users)
+    cut = test.groupby("user_id")["ts"].min()
+    rt = activity["ratings"].copy()
+    rt["user_id"] = rt["user_id"].astype(str)
+    rt["song_id"] = rt["song_id"].astype(str)
+    rt["rated_at"] = pd.to_datetime(rt["rated_at"], utc=True, format="mixed") if len(rt) else rt["rated_at"]
+    ratings_by_user = {}
+    for u, g in rt[rt["user_id"].isin(train_users)].groupby("user_id"):
+        if u in cut.index:
+            g = g[g["rated_at"] < cut[u]]
+        ratings_by_user[u] = {s: int(v) for s, v in zip(g.sort_values("rated_at")["song_id"], g.sort_values("rated_at")["stars"])}
+    users = activity["users"]
+    region_of = (dict(zip(users["user_id"].astype(str), users["region_pref"].fillna("all")))
+                 if "region_pref" in users.columns else {})
 
     ck = activity["mood_checkins"].copy()
     ck["checked_at"] = pd.to_datetime(ck["checked_at"], utc=True, format="mixed")
@@ -210,7 +242,12 @@ def evaluate_group(cat: Catalog, activity: dict, args) -> tuple[pd.DataFrame, di
         te = test[test["user_id"] == u]
         if te.empty:
             continue
-        taste = taste_vector(cat, list(zip(tr["song_id"], tr["label"])))
+        history = tr.sort_values(["ts", "song_id"], kind="stable")
+        changes = history.dropna(subset=["delta"])
+        affinity = taste_affinity(cat, zip(changes["song_id"], changes["delta"]))
+        taste = taste_vector(cat, affinity)
+        similar = similar_vector(cat, liked_by_neighbours(u, ratings_by_user))
+        fresh, penalty = history_vectors(cat, history[history["played"].astype(bool)]["song_id"].tolist())
         user_seen = {cat.index[s] for s in seen_all[u]}
         train_seen = {cat.index[s] for s in tr["song_id"]}
         user_seed = zlib.crc32(u.encode("utf-8"))
@@ -224,12 +261,15 @@ def evaluate_group(cat: Catalog, activity: dict, args) -> tuple[pd.DataFrame, di
             n_neg = min(args.pool_negatives, len(candidates))
             sampled = rng.choice(candidates, size=n_neg, replace=False) if n_neg else np.array([], dtype=np.int64)
             pool = np.unique(np.concatenate([sampled, np.fromiter(positives | negatives, dtype=np.int64)]))
+            pool = rng.permutation(pool)      # equal scores are ordered at random (seeded), not by song id
 
-            mood = latest_mood(ck_by_user.get(u), sg["ts"].min(), args.mood_max_age_hours)
-            scores = score_systems(cat, taste, similar[user_pos[u]], fresh, mood)
+            mood, level = latest_mood(ck_by_user.get(u), sg["ts"].min(), args.mood_max_age_hours)
+            scores = score_systems(cat, taste, similar, fresh, penalty, mood, level)
             for name in SYSTEMS:
-                s = scores[name][pool]
-                order = pool[np.argsort(-s, kind="stable")]
+                if name == "popularity":
+                    order = pool[np.argsort(-scores[name][pool], kind="stable")]
+                else:                                   # the list the app would build from these songs
+                    order = batch_order(cat, pool, scores[name], affinity, region_of.get(u, "all"))
                 rows.append({
                     "user_id": u, "session": int(sess), "mood": mood or "", "system": name,
                     "n_positive": len(positives), "n_negative": len(negatives), "pool_size": len(pool),
