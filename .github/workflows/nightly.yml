@@ -1,0 +1,48 @@
+name: Nightly jobs
+
+# Runs every day at 21:00 UTC (02:00 Pakistan time).
+# You can also start it by hand: Actions tab -> Nightly jobs -> Run workflow.
+on:
+  schedule:
+    - cron: '0 21 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never run two nightly jobs at the same time.
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  nightly:
+    name: Similarity, metrics and dead links
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      # Repository secret. Use the direct Neon string (no -pooler, no channel_binding).
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+    defaults:
+      run:
+        working-directory: moodtide-backend/server
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: moodtide-backend/server/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The script exits with an error if any job failed, so the run turns red.
+      - name: Run nightly jobs
+        run: node scripts/nightly.mjs
