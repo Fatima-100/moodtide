@@ -11,6 +11,20 @@ import { userLocalHour, timeOfDayForHour } from './tz.js';
 import { checkAndCount } from './plans.js';
 import { exploreCountFor, isRealPlay, maybeRaiseExploreRate, stepDownExploreRate } from './explore.js';
 
+// A43: a short memory for the two big catalog reads of every check-in (the song list and the tag scores).
+// CATALOG_CACHE_SECONDS=0 (the default, and what the tests use) keeps the old behaviour: read the database every time.
+// On the hosted server set it to 60. A song that is taken down or approved shows up in suggestions within that time.
+const CATALOG_CACHE_MS = Math.max(0, Number(process.env.CATALOG_CACHE_SECONDS || 0)) * 1000;
+const catalogCache = new Map(); // key -> { at, value }
+async function cachedRead(key, read) {
+  if (!CATALOG_CACHE_MS) return read();
+  const hit = catalogCache.get(key);
+  if (hit && Date.now() - hit.at < CATALOG_CACHE_MS) return hit.value;
+  const value = await read();
+  catalogCache.set(key, { at: Date.now(), value });
+  return value;
+}
+
 // The frontend keeps a copy in src/lib/mood.ts: change both files together.
 export const MOOD_COORDINATES = {
   happy:     { energy: 0.75, happiness: 0.85, tempo: 124, label: 'Happy' },
@@ -118,6 +132,9 @@ export async function detectMood(userId, tx, { preferCheckin = true, now = null 
 // It is the weighted share of the song's mapped tags: unmapped tags (country, instrument...) do not count.
 // A song with no mapped tag is not in the result.
 export async function tagScores(mood, tx) {
+  return cachedRead(`tags:${mood}`, () => readTagScores(mood, tx));
+}
+async function readTagScores(mood, tx) {
   const rows = await query(
     `SELECT st.song_id, (SUM(st.weight * COALESCE(m.weight, 0)) / SUM(st.weight))::float8 AS tag_score
      FROM song_tags st LEFT JOIN tag_mood_map m ON m.tag = st.tag AND m.mood = @mood
@@ -178,10 +195,10 @@ export async function scoreSongs(userId, tx) {
   const likedSet = new Set(liked.map((l) => l.song_id));
 
   // music only: the Islamic section is kept out of mood suggestions
-  const songs = await query(
+  const songs = await cachedRead('music-songs', () => query(
     `SELECT s.song_id, f.energy, s.region, f.happiness, f.tempo, gx.genre_id, gx.genre_name
      FROM Songs s JOIN Song_Features f ON f.song_id = s.song_id ${SONG_GENRE_APPLY}
-     WHERE s.is_active = true AND s.content_type = 'music'`, {}, tx);
+     WHERE s.is_active = true AND s.content_type = 'music'`, {}, tx));
   const byTags = await tagScores(mood, tx);
 
   const scored = songs.map((s) => {
