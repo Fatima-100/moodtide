@@ -10,6 +10,10 @@
 //
 // Other flags: --connections 50   --limit 800 (the p95 target in ms)   --no-save (do not write docs/load-results.md)
 //
+// Before every endpoint the script waits until the server answers /api/health in under a second three times in a row (up to 3 minutes),
+// so the backlog of one test cannot spill into the next one. To find where the server stops coping, run the same endpoint
+// with fewer users and compare:  node scripts/load-run.mjs --url ... --only songs --connections 10
+//
 // Times are counted for answers with a 2xx status only. A run where more than 1 percent of requests fail is
 // marked INVALID, because the times are then not a speed result (for example 429 means the rate limit is on).
 // The server must have RATE_LIMIT_DISABLED=true during the test, and you must remove it afterwards.
@@ -70,6 +74,25 @@ async function warmUp() {
   throw new Error(`${BASE}/api/health did not answer OK within 90 s`);
 }
 
+/** After a test the server may still be working through requests that the test already gave up on.
+    Wait until /api/health answers in under 1 second three times in a row, so the next test starts from a calm server. */
+async function settle(maxMs = 180000) {
+  const end = Date.now() + maxMs;
+  let quick = 0, announced = false;
+  while (Date.now() < end) {
+    const t0 = Date.now();
+    try {
+      const r = await fetch(BASE + '/api/health', { signal: AbortSignal.timeout(20000) });
+      quick = r.ok && Date.now() - t0 < 1000 ? quick + 1 : 0;
+    } catch { quick = 0; }
+    if (quick >= 3) { if (announced) console.log(' calm.'); return; }
+    if (!announced) { process.stdout.write('Letting the server recover from the last test '); announced = true; }
+    process.stdout.write('.');
+    await sleep(quick ? 500 : 4000);
+  }
+  console.log(' (still busy after 3 minutes: the next numbers include the leftover load)');
+}
+
 function runScenario(key) {
   const sc = SCENARIOS[key];
   const samples = [];
@@ -92,6 +115,7 @@ async function main() {
 
   const rows = [];
   for (const key of wanted) {
+    await settle();
     console.log(`\n${SCENARIOS[key].title} ...`);
     const r = await runScenario(key);
     const errors = (r.result.errors || 0) + (r.result.timeouts || 0);
