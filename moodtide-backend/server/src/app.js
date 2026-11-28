@@ -9,6 +9,7 @@ import { query } from './db.js';
 import { authLimiter, apiLimiter } from './ratelimit.js';
 import { onboardingRouter } from './onboarding.js';
 import { creatorRouter } from './creator.js';
+import { isDbDown } from './dberrors.js';
 export const app = express();
 // Behind a hosting proxy (Render, etc.) the real visitor address is in a header; needed for rate limiting later (A30).
 app.set('trust proxy', config.isProduction ? 1 : false);
@@ -22,7 +23,7 @@ app.use('/api', apiLimiter);
 
 app.get('/api/health', async (_req, res) => {
   try { await query('SELECT 1 AS ok'); res.json({ ok: true, db: 'connected' }); }
-  catch (e) { res.status(500).json({ ok: false, db: config.isProduction ? 'unreachable' : e.message }); }
+  catch (e) { res.status(503).json({ ok: false, db: config.isProduction ? 'unreachable' : e.message }); } // 503, so an uptime monitor sees an outage (A43/A45)
 });
 // A30: Auth rate limiting (10 attempts / 15 min per IP) on login and register
 app.use('/api/auth/register', authLimiter);
@@ -37,6 +38,12 @@ app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 // PostgreSQL error codes -> friendly HTTP errors (details are shown only outside production)
 app.use((err, _req, res, _next) => {
   const detail = config.isProduction ? undefined : err.message;
+  // A43: the database is stopped, restarting or unreachable: a clean 503 and one short log line, not a 500 with a stack trace
+  if (isDbDown(err)) {
+    console.error(`[database] unavailable: ${err.code || err.message}`);
+    res.set('Retry-After', '5');
+    return res.status(503).json({ error: 'The service is temporarily unavailable. Please try again in a moment.', code: 'DB_UNAVAILABLE' });
+  }
   if (err.code === 'LIMIT_REACHED') return res.status(err.status).json(err.body); // A25: 402 { error, code, metric, limit, used }
   if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Request body too large' });
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Request body is not valid JSON' });
