@@ -183,3 +183,4 @@ The monitor also keeps the free Render service awake. One service running all mo
 
 | Date | What was broken | Down email received | Recovery email received |
 |---|---|---|---|
+| 2026-11-29 | Render web service suspended | 05:07 | 05:17 |
