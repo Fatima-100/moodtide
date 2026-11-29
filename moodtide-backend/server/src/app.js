@@ -11,6 +11,7 @@ import { authLimiter, apiLimiter } from './ratelimit.js';
 import { onboardingRouter } from './onboarding.js';
 import { creatorRouter } from './creator.js';
 import { isDbDown } from './dberrors.js';
+import { docsRouter } from './docs.js';
 export const app = express();
 // Behind a hosting proxy (Render, etc.) the real visitor address is in a header; needed for rate limiting later (A30).
 app.set('trust proxy', config.isProduction ? 1 : false);
@@ -30,6 +31,8 @@ app.get('/api/health', async (_req, res) => {
   // 503, so an uptime monitor sees an outage (A43/A45)
   res.status(503).json({ ok: false, db: config.isProduction ? 'unreachable' : h.error.message });
 });
+
+app.use('/docs', docsRouter); // A46: API documentation (public, outside the /api rate limit)
 
 // A30: Global rate limiting (300 req / 15 min per IP) on /api routes
 app.use('/api', apiLimiter);

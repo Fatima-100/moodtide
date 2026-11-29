@@ -1,0 +1,3854 @@
+# MoodTide API (A46). Shown at /docs. test/openapi.test.js fails when a route is added without being described here.
+openapi: 3.0.3
+info:
+  title: MoodTide API
+  version: 1.0.0
+  description: |-
+    The API of MoodTide, a music recommender that follows your mood.
+
+    ## Try it: three calls
+
+    Open a call below, press **Try it out**, then **Execute**.
+
+    1. `GET /api/genres`: no login needed.
+    2. `GET /api/songs`: set `limit` to 3 and copy a `song_id` from the answer.
+    3. `GET /api/songs/{id}`: paste that `song_id`.
+
+    The same from a terminal (use the server you are reading this on):
+
+    ```
+    curl "https://moodtide.onrender.com/api/songs?limit=3"
+    ```
+
+    The free server sleeps when unused, so a first call can take about a minute.
+
+    ## Calls that need a login
+
+    1. Call `POST /api/auth/login` (or register) and copy `token` from the answer.
+    2. Press **Authorize**, paste the token and confirm. In your own code send the header `Authorization: Bearer <token>`.
+
+    Tokens last 7 days. Never share yours.
+
+    ## Errors
+
+    Errors are JSON with an `error` message; some also have a `code` or `details`.
+
+    | Status | Meaning |
+    |---|---|
+    | 400 | the request is not valid |
+    | 401 | missing, expired or logged-out token |
+    | 402 | `LIMIT_REACHED` (daily limit of the Free plan) or `CARD_DECLINED` |
+    | 403 | not allowed (not an admin, not a creator, bad invite code) |
+    | 404 | not found |
+    | 409 | already exists |
+    | 413 | request body over 100 KB |
+    | 429 | `RATE_LIMIT_EXCEEDED`: over 300 requests (10 for login and register) in 15 minutes from one IP address |
+    | 503 | `DB_UNAVAILABLE`: try again after a moment |
+
+    ## Free plan limits per day
+
+    refreshes 5, skips 10, journeys 2, playlists 3. Premium has none. A refused call changes nothing.
+
+    The examples come from a test database with sample songs. Long lists are shortened.
+servers:
+  - url: /
+    description: This server
+tags:
+  - name: Health
+    description: Monitoring
+  - name: Auth
+    description: Accounts and tokens
+  - name: Catalog
+    description: Songs, artists and genres. No login needed.
+  - name: Profile
+    description: Preferences and onboarding
+  - name: Mood
+    description: Check-ins and detected mood
+  - name: Suggestions
+    description: Recommendations and the clip feed
+  - name: Listening
+    description: Plays, ratings, events and reports
+  - name: Playlists
+    description: Playlists and mood journeys
+  - name: Plans and billing
+    description: Free and Premium (demo payments)
+  - name: Creator
+    description: Uploading your own music
+  - name: Admin
+    description: Needs an account with the admin role
+paths:
+  /api/health/live:
+    get:
+      tags:
+        - Health
+      summary: Is the server running?
+      operationId: getHealthLive
+      description: Does not touch the database.
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+  /api/health:
+    get:
+      tags:
+        - Health
+      summary: Are the server and database working?
+      operationId: getHealth
+      description: 503 when the database fails. In production a successful database check is reused for 30 minutes; `checked_at` is the time of the real check.
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                db: connected
+                checked_at: 2026-11-29T06:10:33.721Z
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              example:
+                ok: false
+                db: unreachable
+  /api/auth/register:
+    post:
+      tags:
+        - Auth
+      summary: Create an account
+      operationId: postAuthRegister
+      description: "Returns a token, so the user is logged in. New accounts start on the Free plan. During the closed beta `invite_code` is required (403 without a usable one). `tz` is an IANA time zone such as `Asia/Karachi`. Limit: 10 attempts per 15 minutes per IP address (shared with login)."
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username:
+                  type: string
+                  minLength: 1
+                  maxLength: 50
+                email:
+                  type: string
+                  maxLength: 255
+                  format: email
+                  pattern: ^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$
+                password:
+                  type: string
+                  minLength: 6
+                tz:
+                  type: string
+                  maxLength: 64
+                invite_code:
+                  type: string
+                  maxLength: 64
+              required:
+                - username
+                - email
+                - password
+            example:
+              username: ayesha
+              email: ayesha@example.com
+              password: example-password-1
+              tz: Asia/Karachi
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                token: <token from login>
+                user:
+                  user_id: usr_b573534fab6f
+                  username: ayesha
+                  email: ayesha@example.com
+                  role: user
+                  experiment_group: A
+                  tz: Asia/Karachi
+        "400":
+          description: The request is not valid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: "email: Invalid email address"
+                details:
+                  - field: email
+                    message: Invalid email address
+        "403":
+          description: Not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: This invite code is not valid, has expired or has been used up
+        "409":
+          description: Conflicts with what already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Already exists (unique/primary key violation)
+  /api/auth/login:
+    post:
+      tags:
+        - Auth
+      summary: Log in
+      operationId: postAuthLogin
+      description: "Returns a token that is valid for 7 days. Send it as `Authorization: Bearer <token>`. Limit: 10 attempts per 15 minutes per IP address."
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  format: email
+                  pattern: ^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$
+                password:
+                  type: string
+                  minLength: 1
+                tz:
+                  type: string
+                  maxLength: 64
+              required:
+                - email
+                - password
+            example:
+              email: ayesha@example.com
+              password: example-password-1
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                token: <token from login>
+                user:
+                  user_id: usr_b573534fab6f
+                  username: ayesha
+                  email: ayesha@example.com
+                  role: user
+                  experiment_group: A
+                  tz: Asia/Karachi
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: No valid login
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid email or password
+  /api/auth/logout:
+    post:
+      tags:
+        - Auth
+      summary: Log out (the token stops working)
+      operationId: postAuthLogout
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/auth/me:
+    get:
+      tags:
+        - Auth
+      summary: The logged-in user
+      operationId: getAuthMe
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                user_id: usr_b573534fab6f
+                username: ayesha
+                email: ayesha@example.com
+                role: user
+                experiment_group: A
+                tz: Asia/Karachi
+        "401":
+          description: No valid login
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Missing token
+  /api/genres:
+    get:
+      tags:
+        - Catalog
+      summary: List genres
+      operationId: getGenres
+      security: []
+      parameters:
+        - name: type
+          in: query
+          required: false
+          description: "`islamic` lists the Islamic categories instead of music genres."
+          schema:
+            type: string
+            enum:
+              - islamic
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                - genre_id: gen_1
+                  name: Ambient & Drone
+                - genre_id: gen_bollywood
+                  name: Bollywood
+  /api/songs:
+    get:
+      tags:
+        - Catalog
+      summary: Search and list songs
+      operationId: getSongs
+      description: Returns an array.
+      security: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Text found in the title, artist, album or genre.
+          schema:
+            type: string
+        - name: genre
+          in: query
+          required: false
+          description: A genre_id from /api/genres.
+          schema:
+            type: string
+        - name: region
+          in: query
+          required: false
+          description: "`asian` means indian, korean and japanese."
+          schema:
+            type: string
+            enum:
+              - all
+              - pakistani
+              - punjabi
+              - asian
+              - indian
+              - korean
+              - japanese
+              - international
+        - name: artist
+          in: query
+          required: false
+          description: An artist_id from /api/artists.
+          schema:
+            type: string
+        - name: year
+          in: query
+          required: false
+          description: Release year.
+          schema:
+            type: integer
+        - name: type
+          in: query
+          required: false
+          description: Default `music`.
+          schema:
+            type: string
+            enum:
+              - music
+              - islamic
+        - name: sort
+          in: query
+          required: false
+          description: Default `popular`.
+          schema:
+            type: string
+            enum:
+              - popular
+              - newest
+              - oldest
+              - title
+              - artist
+        - name: limit
+          in: query
+          required: false
+          description: 1 to 200 (default 50).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+        - name: offset
+          in: query
+          required: false
+          description: Rows to skip.
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                - song_id: dev_s_04
+                  region: punjabi
+                  content_type: music
+                  title: Sample Punjabi Beat
+                  duration_sec: 190
+                  release_year: 2022
+                  audio_url: https://audio.example.com/dev_s_04.mp3
+                  popularity: 90
+                  external_id: null
+                  external_url: null
+                  source: jamendo
+                  license: CC BY
+                  attribution_text: Sample Punjabi Beat (sample, CC BY)
+                  source_url: null
+                  length_class: standard
+                  artist_id: dev_ar_1
+                  artist: Sample Artist One
+                  album: null
+                  cover_url: null
+                  genre_id: gen_punjabi_folk
+                  genre: Punjabi Folk
+                  energy: 0.9
+                  happiness: 0.85
+                  tempo: 128
+                  danceability: 0.85
+                  acousticness: 0.3
+                - song_id: dev_s_06
+                  region: korean
+                  content_type: music
+                  title: Sample K-Pop Energy
+                  duration_sec: 200
+                  release_year: 2023
+                  audio_url: https://audio.example.com/dev_s_06.mp3
+                  popularity: 88
+                  external_id: null
+                  external_url: null
+                  source: jamendo
+                  license: CC BY
+                  attribution_text: Sample K-Pop Energy (sample, CC BY)
+                  source_url: null
+                  length_class: standard
+                  artist_id: dev_ar_4
+                  artist: Sample Artist Four
+                  album: null
+                  cover_url: null
+                  genre_id: gen_7
+                  genre: Dream Pop
+                  energy: 0.82
+                  happiness: 0.78
+                  tempo: 118
+                  danceability: 0.88
+                  acousticness: 0.15
+  /api/songs/{id}:
+    get:
+      tags:
+        - Catalog
+      summary: One song
+      operationId: getSongsId
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: A song_id.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                song_id: dev_s_01
+                region: pakistani
+                content_type: music
+                title: Sample Calm Morning
+                duration_sec: 210
+                release_year: 2021
+                audio_url: https://audio.example.com/dev_s_01.mp3
+                popularity: 70
+                external_id: null
+                external_url: null
+                source: jamendo
+                license: CC BY
+                attribution_text: Sample Calm Morning (sample, CC BY)
+                source_url: null
+                length_class: standard
+                artist_id: dev_ar_1
+                artist: Sample Artist One
+                album: Sample Album One
+                cover_url: null
+                genre_id: gen_1
+                genre: Ambient & Drone
+                energy: 0.25
+                happiness: 0.6
+                tempo: 70
+                danceability: 0.3
+                acousticness: 0.8
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Song not found
+  /api/songs/{id}/stream:
+    get:
+      tags:
+        - Catalog
+      summary: Where to play a song
+      operationId: getSongsIdStream
+      description: For creator uploads the address is signed and expires after `expires_in` seconds. Otherwise `expires_in` is null.
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: A song_id.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                stream_url: https://audio.example.com/dev_s_01.mp3
+                expires_in: null
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/songs/{id}/similar:
+    get:
+      tags:
+        - Catalog
+      summary: Songs like this one
+      operationId: getSongsIdSimilar
+      description: Best match first. The `X-Similar-Engine` response header is `pgvector` or `sql`.
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: A song_id.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: 1 to 20 (default 10).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                - song_id: dev_s_02
+                  region: pakistani
+                  content_type: music
+                  title: Sample Evening Ghazal
+                  duration_sec: 300
+                  release_year: 2018
+                  audio_url: https://audio.example.com/dev_s_02.mp3
+                  popularity: 65
+                  external_id: null
+                  external_url: null
+                  source: jamendo
+                  license: CC BY
+                  attribution_text: Sample Evening Ghazal (sample, CC BY)
+                  source_url: null
+                  length_class: standard
+                  artist_id: dev_ar_2
+                  artist: Sample Artist Two
+                  album: Sample Album Two
+                  cover_url: null
+                  genre_id: gen_ghazal
+                  genre: Ghazal
+                  energy: 0.3
+                  happiness: 0.45
+                  tempo: 72
+                  danceability: 0.25
+                  acousticness: 0.85
+                  similarity: 0.9577
+                  distance: 0.0423
+                  shared_tags: []
+                  same_genre: false
+                - song_id: dev_s_14
+                  region: pakistani
+                  content_type: music
+                  title: Sample Short Clip
+                  duration_sec: 75
+                  release_year: 2024
+                  audio_url: https://audio.example.com/dev_s_14.mp3
+                  popularity: 50
+                  external_id: null
+                  external_url: null
+                  source: jamendo
+                  license: CC BY
+                  attribution_text: Sample Short Clip (sample, CC BY)
+                  source_url: null
+                  length_class: short
+                  artist_id: dev_ar_1
+                  artist: Sample Artist One
+                  album: null
+                  cover_url: null
+                  genre_id: gen_2
+                  genre: Lo-Fi Chillhop
+                  energy: 0.35
+                  happiness: 0.5
+                  tempo: 85
+                  danceability: 0.4
+                  acousticness: 0.6
+                  similarity: 0.9323
+                  distance: 0.0677
+                  shared_tags: []
+                  same_genre: false
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/artists:
+    get:
+      tags:
+        - Catalog
+      summary: Artists with music, most songs first
+      operationId: getArtists
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                - artist_id: dev_ar_5
+                  name: Sample Artist Five
+                  song_count: 4
+                  cover_url: null
+                - artist_id: dev_ar_1
+                  name: Sample Artist One
+                  song_count: 3
+                  cover_url: null
+  /api/charts/pakistan:
+    get:
+      tags:
+        - Catalog
+      summary: Trending on Last.fm in Pakistan
+      operationId: getChartsPakistan
+      description: "`song_id` is null when the track is not in the catalog."
+      security: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: 1 to 50 (default 20).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                country: Pakistan
+                source: Last.fm
+                fetched_at: 2026-11-29T06:10:33.691Z
+                tracks:
+                  - position: 1
+                    title: Sample Calm Morning
+                    artist: Sample Artist One
+                    lastfm_url: https://www.last.fm/music/example
+                    song_id: dev_s_01
+                  - position: 2
+                    title: Sample Evening Ghazal
+                    artist: Sample Artist Two
+                    lastfm_url: https://www.last.fm/music/example
+                    song_id: dev_s_02
+  /api/preferences:
+    get:
+      tags:
+        - Profile
+      summary: Region preference and time zone
+      operationId: getPreferences
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                region: all
+                tz: Asia/Karachi
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      tags:
+        - Profile
+      summary: Change region preference or time zone
+      operationId: putPreferences
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                region:
+                  type: string
+                  enum:
+                    - all
+                    - pakistani
+                    - punjabi
+                    - asian
+                    - indian
+                    - korean
+                    - japanese
+                    - international
+                tz:
+                  type: string
+                  maxLength: 64
+              description: Send region, tz or both.
+            example:
+              region: pakistani
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                region: pakistani
+                tz: Asia/Karachi
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/onboarding:
+    get:
+      tags:
+        - Profile
+      summary: The saved onboarding answers
+      operationId: getOnboarding
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              examples:
+                example_1:
+                  value:
+                    completed: false
+                after_answering:
+                  value:
+                    completed: true
+                    languages:
+                      - urdu
+                      - english
+                    genres:
+                      - gen_ghazal
+                    listening_times:
+                      - evening
+                    completed_at: 2026-11-29T06:10:34.356Z
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags:
+        - Profile
+      summary: Save onboarding answers and make the first suggestions
+      operationId: postOnboarding
+      description: Choose at least one language or genre. Genre ids come from /api/genres.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                languages:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - urdu
+                      - punjabi
+                      - english
+                      - hindi
+                      - korean
+                      - japanese
+                genres:
+                  type: array
+                  maxItems: 30
+                  items:
+                    type: string
+                listening_times:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - morning
+                      - afternoon
+                      - evening
+                      - night
+            example:
+              languages:
+                - urdu
+                - english
+              genres:
+                - gen_ghazal
+              listening_times:
+                - evening
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                batch_id: bat_16243663d098
+                region: all
+                genres:
+                  - gen_ghazal
+                taste_rows_seeded: 19
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/checkins:
+    post:
+      tags:
+        - Mood
+      summary: Check in with a mood
+      operationId: postCheckins
+      description: Saves the check-in, detects the mood and builds new suggestions. `energy` defaults to 3.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mood:
+                  type: string
+                  enum:
+                    - happy
+                    - calm
+                    - sad
+                    - energetic
+                    - stressed
+                energy:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+              required:
+                - mood
+            example:
+              mood: calm
+              energy: 2
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                checkin_id: chk_27a858a84359
+                detected:
+                  score_id: msc_cd1e579d0764
+                  detected_mood: calm
+                  mood_score: 40
+                  rule: You told us you feel calm (energy 2/5).
+                  time_of_day: morning
+                  avg_energy: 0.5
+                  avg_tempo: 100
+                  latest_checkin:
+                    checkin_id: chk_27a858a84359
+                    mood_label: calm
+                    energy_level: 2
+                batch_id: bat_6f0a4636ccd3
+        "400":
+          description: The request is not valid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: 'mood: Invalid option: expected one of "happy"|"calm"|"sad"|"energetic"|"stressed"'
+                details:
+                  - field: mood
+                    message: 'Invalid option: expected one of "happy"|"calm"|"sad"|"energetic"|"stressed"'
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/mood/checkins:
+    get:
+      tags:
+        - Mood
+      summary: My last 50 check-ins
+      operationId: getMoodCheckins
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                - checkin_id: chk_27a858a84359
+                  mood_label: calm
+                  energy_level: 2
+                  checked_at: 2026-11-29T06:10:34.383Z
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/mood/detect:
+    post:
+      tags:
+        - Mood
+      summary: Detect the mood from recent listening
+      operationId: postMoodDetect
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                score_id: msc_93e9653ee22f
+                detected_mood: calm
+                mood_score: 75
+                rule: Default baseline mood
+                time_of_day: morning
+                avg_energy: 0.5
+                avg_tempo: 100
+                latest_checkin:
+                  checkin_id: chk_27a858a84359
+                  mood_label: calm
+                  energy_level: 2
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/mood/current:
+    get:
+      tags:
+        - Mood
+      summary: Latest detected mood (null if none)
+      operationId: getMoodCurrent
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                score_id: msc_93e9653ee22f
+                user_id: usr_b573534fab6f
+                calculated_at: 2026-11-29T06:10:34.403Z
+                detected_mood: calm
+                mood_score: 75
+                skip_count: 0
+                replay_count: 0
+                time_of_day: morning
+                avg_energy: 0.5
+                avg_tempo: 100
+                checkin_id: chk_27a858a84359
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/mood/history:
+    get:
+      tags:
+        - Mood
+      summary: The last 60 detected moods
+      operationId: getMoodHistory
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                - score_id: msc_93e9653ee22f
+                  calculated_at: 2026-11-29T06:10:34.403Z
+                  detected_mood: calm
+                  mood_score: 75
+                  skip_count: 0
+                  replay_count: 0
+                  time_of_day: morning
+                  avg_energy: 0.5
+                  avg_tempo: 100
+                - score_id: msc_cd1e579d0764
+                  calculated_at: 2026-11-29T06:10:34.383Z
+                  detected_mood: calm
+                  mood_score: 40
+                  skip_count: 0
+                  replay_count: 0
+                  time_of_day: morning
+                  avg_energy: 0.5
+                  avg_tempo: 100
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/mood/correct:
+    post:
+      tags:
+        - Mood
+      summary: '"Not my mood": correct it and rebuild suggestions'
+      operationId: postMoodCorrect
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mood:
+                  type: string
+                  enum:
+                    - happy
+                    - calm
+                    - sad
+                    - energetic
+                    - stressed
+              required:
+                - mood
+            example:
+              mood: happy
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                correction_id: cor_cb8a5b6c02b4
+                detected:
+                  score_id: msc_3cc3af6b3dba
+                  detected_mood: happy
+                  mood_score: 60
+                  rule: You corrected your mood to happy.
+                  time_of_day: morning
+                  avg_energy: 0.5
+                  avg_tempo: 100
+                  latest_checkin:
+                    checkin_id: chk_27a858a84359
+                    mood_label: calm
+                    energy_level: 2
+                batch:
+                  batch_id: bat_2638cc11aad1
+                  variant: A
+                  created_at: 2026-11-29T06:10:34.422Z
+                  target_mood: happy
+                suggestions:
+                  - suggestion_id: sug_8cb8b8a97137
+                    rank_position: 1
+                    total_score: 0.4
+                    taste_score: 0.8
+                    mood_match_score: 0.4
+                    similar_users_score: 0.2
+                    freshness_score: 0.9
+                    recent_penalty: 0
+                    is_exploration: false
+                    outcome: pending
+                    song_id: dev_s_02
+                    region: pakistani
+                    content_type: music
+                    title: Sample Evening Ghazal
+                    duration_sec: 300
+                    release_year: 2018
+                    audio_url: https://audio.example.com/dev_s_02.mp3
+                    popularity: 65
+                    external_id: null
+                    external_url: null
+                    source: jamendo
+                    license: CC BY
+                    attribution_text: Sample Evening Ghazal (sample, CC BY)
+                    source_url: null
+                    length_class: standard
+                    artist_id: dev_ar_2
+                    artist: Sample Artist Two
+                    album: Sample Album Two
+                    cover_url: null
+                    genre_id: gen_ghazal
+                    genre: Ghazal
+                    energy: 0.3
+                    happiness: 0.45
+                    tempo: 72
+                    danceability: 0.25
+                    acousticness: 0.85
+                    reasons:
+                      - suggestion_id: sug_8cb8b8a97137
+                        reason_type: taste
+                        reason_text: Matches your high affinity for Ghazal (Taste-Only Cohort A)
+                        contribution: 0.7
+                      - suggestion_id: sug_8cb8b8a97137
+                        reason_type: freshness
+                        reason_text: Fresh discovery outside your recent replay loop
+                        contribution: 0.15
+                  - suggestion_id: sug_17eb2d8a2345
+                    rank_position: 2
+                    total_score: 0.295
+                    taste_score: 0.5
+                    mood_match_score: 0.44
+                    similar_users_score: 0.2
+                    freshness_score: 0.9
+                    recent_penalty: 0
+                    is_exploration: false
+                    outcome: pending
+                    song_id: dev_s_07
+                    region: international
+                    content_type: music
+                    title: Sample Lo-Fi Study
+                    duration_sec: 180
+                    release_year: 2023
+                    audio_url: https://audio.example.com/dev_s_07.mp3
+                    popularity: 75
+                    external_id: null
+                    external_url: null
+                    source: jamendo
+                    license: CC BY
+                    attribution_text: Sample Lo-Fi Study (sample, CC BY)
+                    source_url: null
+                    length_class: standard
+                    artist_id: dev_ar_5
+                    artist: Sample Artist Five
+                    album: Sample Album Three
+                    cover_url: null
+                    genre_id: gen_2
+                    genre: Lo-Fi Chillhop
+                    energy: 0.28
+                    happiness: 0.55
+                    tempo: 78
+                    danceability: 0.45
+                    acousticness: 0.55
+                    reasons:
+                      - suggestion_id: sug_17eb2d8a2345
+                        reason_type: taste
+                        reason_text: Matches your high affinity for Lo-Fi Chillhop (Taste-Only Cohort A)
+                        contribution: 0.7
+                      - suggestion_id: sug_17eb2d8a2345
+                        reason_type: freshness
+                        reason_text: Fresh discovery outside your recent replay loop
+                        contribution: 0.15
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/suggestions/generate:
+    post:
+      tags:
+        - Suggestions
+      summary: Build a new batch of suggestions
+      operationId: postSuggestionsGenerate
+      description: Counts as one `refreshes` use.
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                batch_id: bat_88942651da51
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/LimitReached"
+  /api/suggestions:
+    get:
+      tags:
+        - Suggestions
+      summary: The latest batch with scores and reasons
+      operationId: getSuggestions
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                batch:
+                  batch_id: bat_88942651da51
+                  variant: A
+                  created_at: 2026-11-29T06:10:34.442Z
+                  target_mood: happy
+                suggestions:
+                  - suggestion_id: sug_fb2b5af34e27
+                    rank_position: 1
+                    total_score: 0.4
+                    taste_score: 0.8
+                    mood_match_score: 0.4
+                    similar_users_score: 0.2
+                    freshness_score: 0.9
+                    recent_penalty: 0
+                    is_exploration: false
+                    outcome: pending
+                    song_id: dev_s_02
+                    region: pakistani
+                    content_type: music
+                    title: Sample Evening Ghazal
+                    duration_sec: 300
+                    release_year: 2018
+                    audio_url: https://audio.example.com/dev_s_02.mp3
+                    popularity: 65
+                    external_id: null
+                    external_url: null
+                    source: jamendo
+                    license: CC BY
+                    attribution_text: Sample Evening Ghazal (sample, CC BY)
+                    source_url: null
+                    length_class: standard
+                    artist_id: dev_ar_2
+                    artist: Sample Artist Two
+                    album: Sample Album Two
+                    cover_url: null
+                    genre_id: gen_ghazal
+                    genre: Ghazal
+                    energy: 0.3
+                    happiness: 0.45
+                    tempo: 72
+                    danceability: 0.25
+                    acousticness: 0.85
+                    reasons:
+                      - suggestion_id: sug_fb2b5af34e27
+                        reason_type: taste
+                        reason_text: Matches your high affinity for Ghazal (Taste-Only Cohort A)
+                        contribution: 0.7
+                      - suggestion_id: sug_fb2b5af34e27
+                        reason_type: freshness
+                        reason_text: Fresh discovery outside your recent replay loop
+                        contribution: 0.15
+                  - suggestion_id: sug_9e4ad79cd0df
+                    rank_position: 2
+                    total_score: 0.295
+                    taste_score: 0.5
+                    mood_match_score: 0.44
+                    similar_users_score: 0.2
+                    freshness_score: 0.9
+                    recent_penalty: 0
+                    is_exploration: false
+                    outcome: pending
+                    song_id: dev_s_07
+                    region: international
+                    content_type: music
+                    title: Sample Lo-Fi Study
+                    duration_sec: 180
+                    release_year: 2023
+                    audio_url: https://audio.example.com/dev_s_07.mp3
+                    popularity: 75
+                    external_id: null
+                    external_url: null
+                    source: jamendo
+                    license: CC BY
+                    attribution_text: Sample Lo-Fi Study (sample, CC BY)
+                    source_url: null
+                    length_class: standard
+                    artist_id: dev_ar_5
+                    artist: Sample Artist Five
+                    album: Sample Album Three
+                    cover_url: null
+                    genre_id: gen_2
+                    genre: Lo-Fi Chillhop
+                    energy: 0.28
+                    happiness: 0.55
+                    tempo: 78
+                    danceability: 0.45
+                    acousticness: 0.55
+                    reasons:
+                      - suggestion_id: sug_9e4ad79cd0df
+                        reason_type: taste
+                        reason_text: Matches your high affinity for Lo-Fi Chillhop (Taste-Only Cohort A)
+                        contribution: 0.7
+                      - suggestion_id: sug_9e4ad79cd0df
+                        reason_type: freshness
+                        reason_text: Fresh discovery outside your recent replay loop
+                        contribution: 0.15
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/suggestions/next:
+    get:
+      tags:
+        - Suggestions
+      summary: What to play next in this session
+      operationId: getSuggestionsNext
+      description: "`rule` is null unless the skip rule is on (two skips in a row)."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: session
+          in: query
+          required: true
+          description: The session_id you send with events, at most 64 characters.
+          schema:
+            type: string
+            maxLength: 64
+        - name: after
+          in: query
+          required: false
+          description: The song playing now; it is left out.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: 1 to 10 (default 5).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                rule:
+                  name: skip_streak
+                  text: "Two skips in a row: songs of the same genre or similar energy scored 40% lower, exploration raised to 40%"
+                  skipped_song_ids:
+                    - dev_s_02
+                    - dev_s_07
+                batch:
+                  batch_id: nxt_240efdeabd17
+                  variant: A
+                  created_at: 2026-11-29T06:10:34.475Z
+                  target_mood: happy
+                suggestions:
+                  - suggestion_id: sug_e234f5b177d8
+                    rank_position: 1
+                    total_score: 0.295
+                    taste_score: 0.5
+                    mood_match_score: 0.86
+                    similar_users_score: 0.2
+                    freshness_score: 0.9
+                    recent_penalty: 0
+                    is_exploration: true
+                    outcome: pending
+                    song_id: dev_s_05
+                    region: indian
+                    content_type: music
+                    title: Sample Bollywood Dance
+                    duration_sec: 240
+                    release_year: 2019
+                    audio_url: https://audio.example.com/dev_s_05.mp3
+                    popularity: 85
+                    external_id: null
+                    external_url: null
+                    source: jamendo
+                    license: CC BY
+                    attribution_text: Sample Bollywood Dance (sample, CC BY)
+                    source_url: null
+                    length_class: standard
+                    artist_id: dev_ar_3
+                    artist: Sample Artist Three
+                    album: null
+                    cover_url: null
+                    genre_id: gen_3
+                    genre: Synthwave & Retrowave
+                    energy: 0.88
+                    happiness: 0.8
+                    tempo: 125
+                    danceability: 0.9
+                    acousticness: 0.2
+                    reasons:
+                      - suggestion_id: sug_e234f5b177d8
+                        reason_type: skip_rule
+                        reason_text: "Two skips in a row: songs of the same genre or similar energy scored 40% lower, exploration raised to 40%"
+                        contribution: 0.4
+                      - suggestion_id: sug_e234f5b177d8
+                        reason_type: taste
+                        reason_text: Matches your high affinity for Synthwave & Retrowave (Taste-Only Cohort A)
+                        contribution: 0.7
+                  - suggestion_id: sug_4a1f93921e0f
+                    rank_position: 2
+                    total_score: 0.295
+                    taste_score: 0.5
+                    mood_match_score: 0.79
+                    similar_users_score: 0.2
+                    freshness_score: 0.9
+                    recent_penalty: 0
+                    is_exploration: true
+                    outcome: pending
+                    song_id: dev_s_08
+                    region: international
+                    content_type: music
+                    title: Sample Synth Drive
+                    duration_sec: 230
+                    release_year: 2020
+                    audio_url: https://audio.example.com/dev_s_08.mp3
+                    popularity: 72
+                    external_id: null
+                    external_url: null
+                    source: jamendo
+                    license: CC BY
+                    attribution_text: Sample Synth Drive (sample, CC BY)
+                    source_url: null
+                    length_class: standard
+                    artist_id: dev_ar_5
+                    artist: Sample Artist Five
+                    album: Sample Album Three
+                    cover_url: null
+                    genre_id: gen_3
+                    genre: Synthwave & Retrowave
+                    energy: 0.8
+                    happiness: 0.65
+                    tempo: 120
+                    danceability: 0.7
+                    acousticness: 0.1
+                    reasons:
+                      - suggestion_id: sug_4a1f93921e0f
+                        reason_type: skip_rule
+                        reason_text: "Two skips in a row: songs of the same genre or similar energy scored 40% lower, exploration raised to 40%"
+                        contribution: 0.4
+                      - suggestion_id: sug_4a1f93921e0f
+                        reason_type: taste
+                        reason_text: Matches your high affinity for Synthwave & Retrowave (Taste-Only Cohort A)
+                        contribution: 0.7
+        "400":
+          description: The request is not valid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: "session is required: the session_id you send with events (at most 64 characters)"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/feed/clips:
+    get:
+      tags:
+        - Suggestions
+      summary: Short preview clips
+      operationId: getFeedClips
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: 1 to 30 (default 10).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 30
+        - name: cursor
+          in: query
+          required: false
+          description: "`next_cursor` of the previous answer."
+          schema:
+            type: string
+        - name: mood
+          in: query
+          required: false
+          description: "Default: the detected mood."
+          schema:
+            type: string
+            enum:
+              - happy
+              - calm
+              - sad
+              - energetic
+              - stressed
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                clips:
+                  - song_id: dev_s_06
+                    title: Sample K-Pop Energy
+                    artist: Sample Artist Four
+                    artist_id: dev_ar_4
+                    album: null
+                    cover_url: null
+                    audio_url: https://audio.example.com/dev_s_06.mp3
+                    source: jamendo
+                    genre: Dream Pop
+                    duration_sec: 200
+                    clip_start_sec: 50
+                    clip_len_sec: 30
+                    target_mood: happy
+                    is_exploration: false
+                    license: CC BY
+                    attribution_text: Sample K-Pop Energy (sample, CC BY)
+                    source_url: null
+                  - song_id: dev_s_04
+                    title: Sample Punjabi Beat
+                    artist: Sample Artist One
+                    artist_id: dev_ar_1
+                    album: null
+                    cover_url: null
+                    audio_url: https://audio.example.com/dev_s_04.mp3
+                    source: jamendo
+                    genre: Punjabi Folk
+                    duration_sec: 190
+                    clip_start_sec: 47
+                    clip_len_sec: 30
+                    target_mood: happy
+                    is_exploration: true
+                    license: CC BY
+                    attribution_text: Sample Punjabi Beat (sample, CC BY)
+                    source_url: null
+                target_mood: happy
+                limit: 2
+                cursor: null
+                next_cursor: eyJzZWVuIjpbImRldl9zXzA2IiwiZGV2X3NfMDQiXSwib2Zmc2V0IjoyfQ==
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/plays:
+    post:
+      tags:
+        - Listening
+      summary: Record that a song was played or skipped
+      operationId: postPlays
+      description: A play that is not completed and shorter than 30 seconds counts as a skip and uses one `skips` use.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                songId:
+                  type: string
+                  minLength: 1
+                completed:
+                  type: boolean
+                listenedSec:
+                  type: number
+                  minimum: 0
+                source:
+                  type: string
+                  maxLength: 50
+                signal:
+                  type: string
+                  enum:
+                    - play
+                    - skip
+                    - complete
+                    - replay
+                    - add_to_playlist
+              required:
+                - songId
+            example:
+              songId: dev_s_01
+              listenedSec: 180
+              completed: true
+              source: search
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                history_id: his_c9a464218b88
+                signal: full_play
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/LimitReached"
+  /api/history:
+    get:
+      tags:
+        - Listening
+      summary: My last 100 plays
+      operationId: getHistory
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                - history_id: his_c9a464218b88
+                  played_at: 2026-11-29T06:10:34.501Z
+                  listened_sec: 180
+                  completed: true
+                  source: search
+                  song_id: dev_s_01
+                  title: Sample Calm Morning
+                  artist: Sample Artist One
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/ratings:
+    post:
+      tags:
+        - Listening
+      summary: Rate a song from 1 to 5
+      operationId: postRatings
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                songId:
+                  type: string
+                  minLength: 1
+                stars:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                suggestionId:
+                  type:
+                    - string
+                    - "null"
+              required:
+                - songId
+                - stars
+            example:
+              songId: dev_s_01
+              stars: 5
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                rating_id: rat_009d2f497ba5
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    get:
+      tags:
+        - Listening
+      summary: My ratings
+      operationId: getRatings
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                - song_id: dev_s_01
+                  stars: 5
+                  rated_at: 2026-11-29T06:10:34.508Z
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/events:
+    post:
+      tags:
+        - Listening
+      summary: Send up to 50 app events
+      operationId: postEvents
+      description: 'A JSON array, or `{ "session_id": "...", "events": [...] }`. One bad event rejects the whole request. `song_id` is required for every type except `checkin`.'
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                session_id:
+                  type: string
+                  maxLength: 64
+                events:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    type: object
+                    properties:
+                      event_type:
+                        type: string
+                        enum:
+                          - impression
+                          - play_start
+                          - play_end
+                          - skip
+                          - replay
+                          - like
+                          - add_to_playlist
+                          - share
+                          - checkin
+                          - not_my_mood
+                      song_id:
+                        type: string
+                      suggestion_id:
+                        type: string
+                      session_id:
+                        type: string
+                        maxLength: 64
+                      position:
+                        type: integer
+                        minimum: 0
+                        maximum: 10000
+                      value:
+                        type: number
+                      context:
+                        type: object
+                      at:
+                        type: string
+                        format: date-time
+                    required:
+                      - event_type
+              required:
+                - events
+            example:
+              session_id: sess-1
+              events:
+                - event_type: play_start
+                  song_id: dev_s_02
+                  suggestion_id: sug_fb2b5af34e27
+                  position: 1
+                - event_type: skip
+                  song_id: dev_s_02
+                  value: 8
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                accepted: 2
+        "400":
+          description: The request is not valid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: "event 0: song_id is required for skip"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/reports:
+    post:
+      tags:
+        - Listening
+      summary: Report a problem with a track
+      operationId: postReports
+      description: "`note` is at most 500 characters and required when the reason is `other`. Repeating an open report returns 200 instead of 201."
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                songId:
+                  type: string
+                  minLength: 1
+                reason:
+                  type: string
+                  enum:
+                    - cannot_play
+                    - wrong_info
+                    - copyright
+                    - inappropriate
+                    - duplicate
+                    - other
+                note:
+                  default: ""
+                  type: string
+                  maxLength: 1000
+              required:
+                - songId
+                - reason
+            example:
+              songId: dev_s_01
+              reason: wrong_info
+              note: The release year is wrong.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                report_id: rep_4048195ba9b7
+                already_reported: true
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                report_id: rep_4048195ba9b7
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/feedback:
+    post:
+      tags:
+        - Listening
+      summary: Tester feedback
+      operationId: postFeedback
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                page:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                rating:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                text:
+                  anyOf:
+                    - type: string
+                      maxLength: 2000
+                    - type: "null"
+              required:
+                - page
+                - rating
+            example:
+              page: home
+              rating: 4
+              text: Suggestions fit my mood.
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                feedback_id: fb_f3a5dbe900c5
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/playlists:
+    post:
+      tags:
+        - Playlists
+      summary: Create a playlist
+      operationId: postPlaylists
+      description: Counts as one `playlists` use.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                description:
+                  default: ""
+                  type: string
+                  maxLength: 500
+              required:
+                - name
+            example:
+              name: Evening calm
+              description: Slow songs
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                playlist_id: pl_4b2b105b2f82
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/LimitReached"
+    get:
+      tags:
+        - Playlists
+      summary: My playlists
+      operationId: getPlaylists
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                - playlist_id: pl_4b2b105b2f82
+                  user_id: usr_b573534fab6f
+                  name: Evening calm
+                  description: Slow songs
+                  playlist_type: normal
+                  start_mood: null
+                  target_mood: null
+                  created_at: 2026-11-29T06:10:34.532Z
+                  song_count: 1
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/playlists/{id}:
+    get:
+      tags:
+        - Playlists
+      summary: A playlist with its songs
+      operationId: getPlaylistsId
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: A playlist_id of yours.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                playlist_id: pl_4b2b105b2f82
+                user_id: usr_b573534fab6f
+                name: Evening calm
+                description: Slow songs
+                playlist_type: normal
+                start_mood: null
+                target_mood: null
+                created_at: 2026-11-29T06:10:34.532Z
+                songs:
+                  - position: 1
+                    song_id: dev_s_01
+                    region: pakistani
+                    content_type: music
+                    title: Sample Calm Morning
+                    duration_sec: 210
+                    release_year: 2021
+                    audio_url: https://audio.example.com/dev_s_01.mp3
+                    popularity: 70
+                    external_id: null
+                    external_url: null
+                    source: jamendo
+                    license: CC BY
+                    attribution_text: Sample Calm Morning (sample, CC BY)
+                    source_url: null
+                    length_class: standard
+                    artist_id: dev_ar_1
+                    artist: Sample Artist One
+                    album: Sample Album One
+                    cover_url: null
+                    genre_id: gen_1
+                    genre: Ambient & Drone
+                    energy: 0.25
+                    happiness: 0.6
+                    tempo: 70
+                    danceability: 0.3
+                    acousticness: 0.8
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Playlist not found
+    delete:
+      tags:
+        - Playlists
+      summary: Delete a playlist
+      operationId: deletePlaylistsId
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: A playlist_id of yours.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/playlists/{id}/songs:
+    post:
+      tags:
+        - Playlists
+      summary: Add a song
+      operationId: postPlaylistsIdSongs
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: A playlist_id of yours.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                songId:
+                  type: string
+                  minLength: 1
+              required:
+                - songId
+            example:
+              songId: dev_s_01
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                position: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Conflicts with what already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Song is already in this playlist
+  /api/playlists/{id}/songs/{songId}:
+    delete:
+      tags:
+        - Playlists
+      summary: Remove a song
+      operationId: deletePlaylistsIdSongsSongId
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: A playlist_id of yours.
+          schema:
+            type: string
+        - name: songId
+          in: path
+          required: true
+          description: The song to remove.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/playlists/journey:
+    post:
+      tags:
+        - Playlists
+      summary: Build a mood journey playlist
+      operationId: postPlaylistsJourney
+      description: Counts as one `journeys` use.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                from:
+                  type: string
+                  enum:
+                    - happy
+                    - calm
+                    - sad
+                    - energetic
+                    - stressed
+                to:
+                  type: string
+                  enum:
+                    - happy
+                    - calm
+                    - sad
+                    - energetic
+                    - stressed
+                region:
+                  type: string
+                  enum:
+                    - all
+                    - pakistani
+                    - punjabi
+                    - asian
+                    - indian
+                    - korean
+                    - japanese
+                    - international
+                    - not_pakistani
+              required:
+                - from
+                - to
+            example:
+              from: sad
+              to: calm
+              region: all
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                playlist_id: pl_297a44213be0
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/LimitReached"
+  /api/me/plan:
+    get:
+      tags:
+        - Plans and billing
+      summary: My plan, limits and use today
+      operationId: getMePlan
+      description: A limit of null means unlimited. "Today" is the day in the user's time zone.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                plan:
+                  plan_id: plan_free
+                  name: Free
+                  price_pkr_mock: 0
+                subscription:
+                  status: active
+                  started_at: 2026-11-29T06:10:33.758Z
+                  ends_at: null
+                  cancel_at_period_end: false
+                limits:
+                  refreshes: 5
+                  skips: 10
+                  journeys: 2
+                  playlists: 3
+                usage:
+                  refreshes: 1
+                  skips: 0
+                  journeys: 1
+                  playlists: 1
+                day: 2026-11-29
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/billing/checkout:
+    post:
+      tags:
+        - Plans and billing
+      summary: Upgrade (demo payment, no real money)
+      operationId: postBillingCheckout
+      description: "Only test cards work: `4242 4242 4242 4242` succeeds and `4000 0000 0000 0002` is declined. Never send a real card number. `expiry` is MM/YY in the future, `cvc` is 3 digits. Card fields are not stored."
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                plan_id:
+                  type: string
+                  minLength: 1
+                card_number:
+                  type: string
+                  minLength: 1
+                expiry:
+                  type: string
+                  minLength: 1
+                cvc:
+                  type: string
+                  minLength: 1
+              required:
+                - plan_id
+                - card_number
+                - expiry
+                - cvc
+            example:
+              plan_id: plan_premium
+              card_number: 4242 4242 4242 4242
+              expiry: 12/30
+              cvc: "123"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                invoice:
+                  invoice_id: inv_56d8c7144149
+                  amount_mock: 499
+                  status: paid
+                  created_at: 2026-11-29T06:10:34.719Z
+                subscription:
+                  subscription_id: sub_88350279586b
+                  plan_id: plan_premium
+                  status: active
+                  started_at: 2026-11-29T06:10:34.719Z
+                  ends_at: 2026-12-29T06:10:34.719Z
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          description: Payment required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Your card was declined
+                code: CARD_DECLINED
+                invoice:
+                  invoice_id: inv_f55e60609e34
+                  amount_mock: 499
+                  status: failed
+                  created_at: 2026-11-29T06:10:34.711Z
+        "409":
+          description: Conflicts with what already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You already have Premium until 2026-12-29
+  /api/billing/cancel:
+    post:
+      tags:
+        - Plans and billing
+      summary: Cancel at the end of the paid period
+      operationId: postBillingCancel
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                status: cancelled
+                cancel_at_period_end: true
+                ends_at: 2026-12-29T06:10:34.719Z
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/billing/invoices:
+    get:
+      tags:
+        - Plans and billing
+      summary: My invoices
+      operationId: getBillingInvoices
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                - invoice_id: inv_56d8c7144149
+                  amount_mock: 499
+                  status: paid
+                  created_at: 2026-11-29T06:10:34.719Z
+                - invoice_id: inv_f55e60609e34
+                  amount_mock: 499
+                  status: failed
+                  created_at: 2026-11-29T06:10:34.711Z
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/creator/register:
+    post:
+      tags:
+        - Creator
+      summary: Become a creator
+      operationId: postCreatorRegister
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display_name:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                bio:
+                  default: ""
+                  type: string
+                  maxLength: 1000
+              required:
+                - display_name
+            example:
+              display_name: Ayesha Sings
+              bio: Lahore
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                creator:
+                  creator_id: crt_1fb18e3baf7d
+                  display_name: Ayesha Sings
+                  bio: Lahore
+                  created_at: 2026-11-29T06:10:34.740Z
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/creator/consent:
+    get:
+      tags:
+        - Creator
+      summary: Consent text and licence choices
+      operationId: getCreatorConsent
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                consent_text: I made this recording or hold all the rights needed to share it, including the music, lyrics and performance. I allow MoodTide to store and stream it under the licence I selected.
+                licenses:
+                  - CC0
+                  - CC BY
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/creator/uploads:
+    post:
+      tags:
+        - Creator
+      summary: Ask to upload a track
+      operationId: postCreatorUploads
+      description: Send the file with `PUT` to `signed_upload.url` within 10 minutes, then call the complete endpoint. `signed_upload` is null if the server has no file storage.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                genre_id:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                license:
+                  type: string
+                  enum:
+                    - CC0
+                    - CC BY
+                    - CC BY-SA
+                    - CC BY-NC
+                    - CC BY-NC-SA
+                consent:
+                  type: boolean
+                  const: true
+                content_type:
+                  default: audio/mpeg
+                  type: string
+                  enum:
+                    - audio/mpeg
+                    - audio/aac
+                size_bytes:
+                  type: integer
+                  minimum: 1
+                  maximum: 15728640
+              required:
+                - title
+                - genre_id
+                - license
+                - consent
+            example:
+              title: My first song
+              genre_id: gen_ghazal
+              license: CC BY
+              consent: true
+              content_type: audio/mpeg
+              size_bytes: 3000000
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                upload:
+                  upload_id: upl_059c824a1a3f
+                  title: My first song
+                  genre_id: gen_ghazal
+                  genre: Ghazal
+                  license: CC BY
+                  consent_text: I made this recording or hold all the rights needed to share it, including the music, lyrics and performance. I allow MoodTide to store and stream it under the licence I selected.
+                  consent_at: 2026-11-29T06:10:34.746Z
+                  status: uploading
+                  rejection_reason: null
+                  file_key: creator/crt_1fb18e3baf7d/upl_059c824a1a3f.mp3
+                  content_type: audio/mpeg
+                  size_bytes: 3000000
+                  created_at: 2026-11-29T06:10:34.746Z
+                signed_upload:
+                  url: https://storage.example.com/creator/crt_1fb18e3baf7d/upl_059c824a1a3f.mp3?signature=EXAMPLE
+                  method: PUT
+                  headers:
+                    Content-Type: audio/mpeg
+                  expires_in: 600
+                  max_bytes: 15728640
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    get:
+      tags:
+        - Creator
+      summary: My uploads
+      operationId: getCreatorUploads
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                - upload_id: upl_e5ca78f3ac92
+                  title: Second song
+                  genre_id: gen_ghazal
+                  genre: Ghazal
+                  license: CC BY
+                  consent_text: I made this recording or hold all the rights needed to share it, including the music, lyrics and performance. I allow MoodTide to store and stream it under the licence I selected.
+                  consent_at: 2026-11-29T06:10:34.755Z
+                  status: uploading
+                  rejection_reason: null
+                  file_key: creator/crt_1fb18e3baf7d/upl_e5ca78f3ac92.mp3
+                  content_type: audio/mpeg
+                  size_bytes: 3000000
+                  created_at: 2026-11-29T06:10:34.755Z
+                - upload_id: upl_059c824a1a3f
+                  title: My first song
+                  genre_id: gen_ghazal
+                  genre: Ghazal
+                  license: CC BY
+                  consent_text: I made this recording or hold all the rights needed to share it, including the music, lyrics and performance. I allow MoodTide to store and stream it under the licence I selected.
+                  consent_at: 2026-11-29T06:10:34.746Z
+                  status: pending
+                  rejection_reason: null
+                  file_key: creator/crt_1fb18e3baf7d/upl_059c824a1a3f.mp3
+                  content_type: audio/mpeg
+                  size_bytes: 3000000
+                  created_at: 2026-11-29T06:10:34.746Z
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Register as a creator first (POST /api/creator/register)
+  /api/creator/uploads/{id}/complete:
+    post:
+      tags:
+        - Creator
+      summary: Confirm the file was uploaded
+      operationId: postCreatorUploadsIdComplete
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: An upload_id of yours.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                upload:
+                  upload_id: upl_059c824a1a3f
+                  title: My first song
+                  genre_id: gen_ghazal
+                  genre: Ghazal
+                  license: CC BY
+                  consent_text: I made this recording or hold all the rights needed to share it, including the music, lyrics and performance. I allow MoodTide to store and stream it under the licence I selected.
+                  consent_at: 2026-11-29T06:10:34.746Z
+                  status: pending
+                  rejection_reason: null
+                  file_key: creator/crt_1fb18e3baf7d/upl_059c824a1a3f.mp3
+                  content_type: audio/mpeg
+                  size_bytes: 3000000
+                  created_at: 2026-11-29T06:10:34.746Z
+        "400":
+          description: The request is not valid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: File has not been uploaded to storage yet
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/admin/users:
+    get:
+      tags:
+        - Admin
+      summary: Users with plan and last login
+      operationId: getAdminUsers
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Part of a name or email.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Rows per page, 1 to 200 (default 50).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+        - name: offset
+          in: query
+          required: false
+          description: Rows to skip (default 0).
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                total: 5
+                limit: 2
+                offset: 0
+                users:
+                  - user_id: usr_1d09e6c84c2b
+                    username: sara
+                    email: sara@example.com
+                    role: user
+                    experiment_group: B
+                    tz: Asia/Karachi
+                    created_at: 2026-11-29T06:10:34.854Z
+                    last_login: null
+                    explore_rate: 0.2
+                    plan_id: plan_free
+                    plan: Free
+                    subscription_status: active
+                    plan_ends_at: null
+                  - user_id: usr_b573534fab6f
+                    username: ayesha
+                    email: ayesha@example.com
+                    role: admin
+                    experiment_group: A
+                    tz: Asia/Karachi
+                    created_at: 2026-11-29T06:10:33.758Z
+                    last_login: 2026-11-29T06:10:34.850Z
+                    explore_rate: 0.2
+                    plan_id: plan_premium
+                    plan: Premium
+                    subscription_status: cancelled
+                    plan_ends_at: 2026-12-29T06:10:34.719Z
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not allowed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Admin only
+  /api/admin/users/{id}/plan:
+    put:
+      tags:
+        - Admin
+      summary: Put a user on a plan
+      operationId: putAdminUsersIdPlan
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: A user_id.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                plan_id:
+                  type: string
+                  enum:
+                    - plan_free
+                    - plan_premium
+              required:
+                - plan_id
+            example:
+              plan_id: plan_premium
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                changed: true
+                plan_id: plan_premium
+                ends_at: 2026-12-29T06:10:34.946Z
+                subscription_id: sub_35b0719e292e
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/admin/usage:
+    get:
+      tags:
+        - Admin
+      summary: Uses per day and metric
+      operationId: getAdminUsage
+      description: "Default: the last 14 days. At most 366 days."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: from
+          in: query
+          required: false
+          description: YYYY-MM-DD
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          description: YYYY-MM-DD
+          schema:
+            type: string
+            format: date
+        - name: user_id
+          in: query
+          required: false
+          description: One user only.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                - day: 2026-11-29
+                  metric: journeys
+                  total: 2
+                  users: 1
+                - day: 2026-11-29
+                  metric: playlists
+                  total: 3
+                  users: 1
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+  /api/admin/subscriptions:
+    get:
+      tags:
+        - Admin
+      summary: Subscriptions
+      operationId: getAdminSubscriptions
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Default `any`.
+          schema:
+            type: string
+            enum:
+              - any
+              - active
+              - cancelled
+              - expired
+        - name: plan_id
+          in: query
+          required: false
+          description: One plan only.
+          schema:
+            type: string
+        - name: user_id
+          in: query
+          required: false
+          description: One user only.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Rows per page, 1 to 200 (default 50).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+        - name: offset
+          in: query
+          required: false
+          description: Rows to skip (default 0).
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                total: 7
+                limit: 2
+                offset: 0
+                subscriptions:
+                  - subscription_id: sub_35b0719e292e
+                    user_id: usr_1d09e6c84c2b
+                    username: sara
+                    email: sara@example.com
+                    plan_id: plan_premium
+                    plan: Premium
+                    status: active
+                    started_at: 2026-11-29T06:10:34.946Z
+                    ends_at: 2026-12-29T06:10:34.946Z
+                    in_force: true
+                  - subscription_id: sub_061a2d6c9fa4
+                    user_id: usr_1d09e6c84c2b
+                    username: sara
+                    email: sara@example.com
+                    plan_id: plan_free
+                    plan: Free
+                    status: cancelled
+                    started_at: 2026-11-29T06:10:34.854Z
+                    ends_at: 2026-11-29T06:10:34.946Z
+                    in_force: false
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+  /api/admin/metrics:
+    get:
+      tags:
+        - Admin
+      summary: Users, activity, revenue and exploration
+      operationId: getAdminMetrics
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                users_total: 5
+                active_users_7d: 1
+                premium_users: 2
+                revenue_month_mock: 499
+                exploration_shown: 62
+                exploration_played: 0
+                exploration_liked: 0
+                exploration_acceptance_rate: 0
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+  /api/admin/ab-stats:
+    get:
+      tags:
+        - Admin
+      summary: Results per A/B group
+      operationId: getAdminAbStats
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                - cohort: A
+                  users: 2
+                  plays: 11
+                  completion_pct: 9.1
+                  avg_stars: 5
+                - cohort: B
+                  users: 3
+                  plays: 0
+                  completion_pct: null
+                  avg_stars: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+  /api/admin/weights:
+    get:
+      tags:
+        - Admin
+      summary: Suggestion scoring weights
+      operationId: getAdminWeights
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                - weight_id: w_1
+                  weight_name: w_taste
+                  weight_value: 0.35
+                  updated_by: usr_admin
+                  updated_at: 2025-01-01T00:00:00.000Z
+                - weight_id: w_2
+                  weight_name: w_mood
+                  weight_value: 0.3
+                  updated_by: usr_admin
+                  updated_at: 2025-01-01T00:00:00.000Z
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+    put:
+      tags:
+        - Admin
+      summary: Change scoring weights
+      operationId: putAdminWeights
+      description: Send any of the weights, each from 0 to 1.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                w_taste:
+                  type: number
+                  minimum: 0
+                  maximum: 1
+                w_mood:
+                  type: number
+                  minimum: 0
+                  maximum: 1
+                w_similar:
+                  type: number
+                  minimum: 0
+                  maximum: 1
+                w_fresh:
+                  type: number
+                  minimum: 0
+                  maximum: 1
+                w_recent:
+                  type: number
+                  minimum: 0
+                  maximum: 1
+                w_tag:
+                  type: number
+                  minimum: 0
+                  maximum: 1
+            example:
+              w_mood: 0.3
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+  /api/admin/similarity:
+    post:
+      tags:
+        - Admin
+      summary: Recompute user similarity
+      operationId: postAdminSimilarity
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                pairs: 0
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+  /api/admin/audit:
+    get:
+      tags:
+        - Admin
+      summary: Latest audit log rows
+      operationId: getAdminAudit
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: At most 500 (default 100).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                - log_id: aud_b9e7cbb31493
+                  user_id: null
+                  table_name: User_Similarity
+                  record_id: BATCH_RECOMPUTE
+                  action: UPDATE
+                  old_data: null
+                  new_data:
+                    count: 0
+                  changed_at: 2026-11-29T06:10:34.971Z
+                - log_id: aud_206a7495c766
+                  user_id: usr_b573534fab6f
+                  table_name: Scoring_Weights
+                  record_id: w_2
+                  action: UPDATE
+                  old_data:
+                    w_mood: 0.3
+                  new_data:
+                    w_mood: 0.3
+                  changed_at: 2026-11-29T06:10:34.967Z
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+  /api/admin/uploads:
+    get:
+      tags:
+        - Admin
+      summary: Creator uploads to review
+      operationId: getAdminUploads
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Default `pending`.
+          schema:
+            type: string
+            enum:
+              - uploading
+              - pending
+              - approved
+              - rejected
+              - all
+        - name: limit
+          in: query
+          required: false
+          description: Rows per page, 1 to 200 (default 50).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+        - name: offset
+          in: query
+          required: false
+          description: Rows to skip (default 0).
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                total: 1
+                limit: 50
+                offset: 0
+                uploads:
+                  - upload_id: upl_059c824a1a3f
+                    creator_id: crt_1fb18e3baf7d
+                    creator_name: Ayesha Sings
+                    creator_user_id: usr_b573534fab6f
+                    title: My first song
+                    genre_id: gen_ghazal
+                    genre: Ghazal
+                    license: CC BY
+                    consent_text: I made this recording or hold all the rights needed to share it, including the music, lyrics and performance. I allow MoodTide to store and stream it under the licence I selected.
+                    consent_at: 2026-11-29T06:10:34.746Z
+                    status: pending
+                    rejection_reason: null
+                    file_key: creator/crt_1fb18e3baf7d/upl_059c824a1a3f.mp3
+                    content_type: audio/mpeg
+                    size_bytes: 3000000
+                    created_at: 2026-11-29T06:10:34.746Z
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+  /api/admin/uploads/{id}:
+    put:
+      tags:
+        - Admin
+      summary: Approve or reject an upload
+      operationId: putAdminUploadsId
+      description: "`reason` is required when rejecting."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: An upload_id.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - approved
+                    - rejected
+                reason:
+                  type: string
+                  maxLength: 500
+              required:
+                - status
+            example:
+              status: approved
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              examples:
+                example_1:
+                  value:
+                    upload:
+                      upload_id: upl_059c824a1a3f
+                      creator_id: crt_1fb18e3baf7d
+                      title: My first song
+                      genre_id: gen_ghazal
+                      license: CC BY
+                      consent_text: I made this recording or hold all the rights needed to share it, including the music, lyrics and performance. I allow MoodTide to store and stream it under the licence I selected.
+                      consent_at: 2026-11-29T06:10:34.746Z
+                      status: approved
+                      rejection_reason: null
+                      file_key: creator/crt_1fb18e3baf7d/upl_059c824a1a3f.mp3
+                      created_at: 2026-11-29T06:10:34.746Z
+                      content_type: audio/mpeg
+                      size_bytes: 3000000
+                    song_id: sng_6991f2f48c40
+                rejected:
+                  value:
+                    upload:
+                      upload_id: upl_e5ca78f3ac92
+                      creator_id: crt_1fb18e3baf7d
+                      title: Second song
+                      genre_id: gen_ghazal
+                      license: CC BY
+                      consent_text: I made this recording or hold all the rights needed to share it, including the music, lyrics and performance. I allow MoodTide to store and stream it under the licence I selected.
+                      consent_at: 2026-11-29T06:10:34.755Z
+                      status: rejected
+                      rejection_reason: The audio is silent.
+                      file_key: creator/crt_1fb18e3baf7d/upl_e5ca78f3ac92.mp3
+                      created_at: 2026-11-29T06:10:34.755Z
+                      content_type: audio/mpeg
+                      size_bytes: 3000000
+                    song_id: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/admin/songs/{id}/takedown:
+    put:
+      tags:
+        - Admin
+      summary: Hide a song
+      operationId: putAdminSongsIdTakedown
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: A song_id.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+              required:
+                - reason
+            example:
+              reason: Copyright complaint
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                song_id: sng_6991f2f48c40
+                is_active: false
+                reason: Copyright complaint
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/admin/reports:
+    get:
+      tags:
+        - Admin
+      summary: Reported tracks
+      operationId: getAdminReports
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Default `open`.
+          schema:
+            type: string
+            enum:
+              - open
+              - resolved
+              - dismissed
+              - all
+        - name: limit
+          in: query
+          required: false
+          description: Rows per page, 1 to 200 (default 50).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+        - name: offset
+          in: query
+          required: false
+          description: Rows to skip (default 0).
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                total: 1
+                limit: 50
+                offset: 0
+                reports:
+                  - report_id: rep_4048195ba9b7
+                    song_id: dev_s_01
+                    song_title: Sample Calm Morning
+                    song_source: jamendo
+                    song_active: true
+                    artist: Sample Artist One
+                    reporter_id: usr_b573534fab6f
+                    reporter_username: ayesha
+                    reason: wrong_info
+                    note: The release year is wrong.
+                    status: open
+                    created_at: 2026-11-29T06:10:34.518Z
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+  /api/admin/reports/{id}:
+    put:
+      tags:
+        - Admin
+      summary: Resolve or dismiss a report
+      operationId: putAdminReportsId
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: A report_id.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - resolved
+                    - dismissed
+              required:
+                - status
+            example:
+              status: resolved
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                report:
+                  report_id: rep_4048195ba9b7
+                  song_id: dev_s_01
+                  user_id: usr_b573534fab6f
+                  reason: wrong_info
+                  note: The release year is wrong.
+                  status: resolved
+                  created_at: 2026-11-29T06:10:34.518Z
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/admin/invites:
+    post:
+      tags:
+        - Admin
+      summary: Create invite codes
+      operationId: postAdminInvites
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                count:
+                  type: integer
+                  minimum: 1
+                  maximum: 50
+                max_uses:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+                expires_in_days:
+                  type: integer
+                  minimum: 1
+                  maximum: 365
+                note:
+                  type: string
+                  maxLength: 200
+            example:
+              count: 2
+              max_uses: 1
+              expires_in_days: 14
+              note: beta batch
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                invites:
+                  - invite_id: inv_bba90fed8fc8
+                    code: MT-TV4Q-AY5U
+                    note: beta batch
+                    max_uses: 1
+                    used_count: 0
+                    expires_at: 2026-12-13T06:10:34.999Z
+                    is_active: true
+                    created_at: 2026-11-29T06:10:34.999Z
+                  - invite_id: inv_7669c622af00
+                    code: MT-J53A-5QKD
+                    note: beta batch
+                    max_uses: 1
+                    used_count: 0
+                    expires_at: 2026-12-13T06:10:34.999Z
+                    is_active: true
+                    created_at: 2026-11-29T06:10:34.999Z
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+    get:
+      tags:
+        - Admin
+      summary: Invite codes
+      operationId: getAdminInvites
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: state
+          in: query
+          required: false
+          description: Filter.
+          schema:
+            type: string
+            enum:
+              - usable
+              - used_up
+              - expired
+              - disabled
+        - name: limit
+          in: query
+          required: false
+          description: Rows per page, 1 to 200 (default 50).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+        - name: offset
+          in: query
+          required: false
+          description: Rows to skip (default 0).
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                total: 2
+                invites:
+                  - invite_id: inv_7669c622af00
+                    code: MT-J53A-5QKD
+                    note: beta batch
+                    max_uses: 1
+                    used_count: 0
+                    remaining: 1
+                    expires_at: 2026-12-13T06:10:34.999Z
+                    is_active: true
+                    created_at: 2026-11-29T06:10:34.999Z
+                    state: usable
+                  - invite_id: inv_bba90fed8fc8
+                    code: MT-TV4Q-AY5U
+                    note: beta batch
+                    max_uses: 1
+                    used_count: 0
+                    remaining: 1
+                    expires_at: 2026-12-13T06:10:34.999Z
+                    is_active: true
+                    created_at: 2026-11-29T06:10:34.999Z
+                    state: usable
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+  /api/admin/invites/{id}:
+    put:
+      tags:
+        - Admin
+      summary: Switch an invite on or off
+      operationId: putAdminInvitesId
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: An invite_id.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                is_active:
+                  type: boolean
+              required:
+                - is_active
+            example:
+              is_active: false
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                invite_id: inv_bba90fed8fc8
+                code: MT-TV4Q-AY5U
+                is_active: false
+                used_count: 0
+                max_uses: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/admin/bugs:
+    post:
+      tags:
+        - Admin
+      summary: Log a beta bug
+      operationId: postAdminBugs
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  maxLength: 200
+                details:
+                  type: string
+                  maxLength: 4000
+                page:
+                  type: string
+                  maxLength: 100
+                reporter:
+                  type: string
+                  maxLength: 100
+                severity:
+                  type: string
+                  enum:
+                    - low
+                    - medium
+                    - high
+                    - blocker
+              required:
+                - title
+            example:
+              title: Player stops after one song
+              page: player
+              reporter: tester 1
+              severity: high
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                bug_id: bug_b96f5f7f41ed
+                title: Player stops after one song
+                details: null
+                page: player
+                reporter: tester 1
+                severity: high
+                status: open
+                fixed_in: null
+                created_by: usr_b573534fab6f
+                created_at: 2026-11-29T06:10:35.008Z
+                updated_at: 2026-11-29T06:10:35.008Z
+                resolved_at: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+    get:
+      tags:
+        - Admin
+      summary: The beta bug log
+      operationId: getAdminBugs
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Filter.
+          schema:
+            type: string
+            enum:
+              - open
+              - investigating
+              - fixed
+              - wontfix
+              - duplicate
+        - name: severity
+          in: query
+          required: false
+          description: Filter.
+          schema:
+            type: string
+            enum:
+              - low
+              - medium
+              - high
+              - blocker
+        - name: limit
+          in: query
+          required: false
+          description: Rows per page, 1 to 200 (default 50).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+        - name: offset
+          in: query
+          required: false
+          description: Rows to skip (default 0).
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                total: 1
+                bugs:
+                  - bug_id: bug_b96f5f7f41ed
+                    title: Player stops after one song
+                    details: null
+                    page: player
+                    reporter: tester 1
+                    severity: high
+                    status: open
+                    fixed_in: null
+                    created_by: usr_b573534fab6f
+                    created_at: 2026-11-29T06:10:35.008Z
+                    updated_at: 2026-11-29T06:10:35.008Z
+                    resolved_at: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+  /api/admin/bugs/{id}:
+    put:
+      tags:
+        - Admin
+      summary: Update a bug
+      operationId: putAdminBugsId
+      description: Send at least one field.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: A bug_id.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - open
+                    - investigating
+                    - fixed
+                    - wontfix
+                    - duplicate
+                severity:
+                  type: string
+                  enum:
+                    - low
+                    - medium
+                    - high
+                    - blocker
+                details:
+                  type: string
+                  maxLength: 4000
+                fixed_in:
+                  type: string
+                  maxLength: 100
+            example:
+              status: fixed
+              fixed_in: v1.0.1
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                bug_id: bug_b96f5f7f41ed
+                title: Player stops after one song
+                details: null
+                page: player
+                reporter: tester 1
+                severity: high
+                status: fixed
+                fixed_in: v1.0.1
+                created_by: usr_b573534fab6f
+                created_at: 2026-11-29T06:10:35.008Z
+                updated_at: 2026-11-29T06:10:35.013Z
+                resolved_at: 2026-11-29T06:10:35.013Z
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+        "404":
+          $ref: "#/components/responses/NotFound"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+        details:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+      required:
+        - error
+    LimitReached:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          enum:
+            - LIMIT_REACHED
+        metric:
+          type: string
+          enum:
+            - refreshes
+            - skips
+            - journeys
+            - playlists
+        limit:
+          type: integer
+        used:
+          type: integer
+      required:
+        - error
+        - code
+        - metric
+        - limit
+        - used
+  responses:
+    LimitReached:
+      description: "`LIMIT_REACHED`: the Free plan's daily limit is used up. Offer an upgrade. Nothing was changed."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/LimitReached"
+          examples:
+            refreshes:
+              summary: refreshes limit
+              value:
+                error: Daily limit reached for refreshes (5). Upgrade to Premium for unlimited use.
+                code: LIMIT_REACHED
+                metric: refreshes
+                limit: 5
+                used: 5
+            skips:
+              summary: skips limit
+              value:
+                error: Daily limit reached for skips (10). Upgrade to Premium for unlimited use.
+                code: LIMIT_REACHED
+                metric: skips
+                limit: 10
+                used: 10
+            playlists:
+              summary: playlists limit
+              value:
+                error: Daily limit reached for playlists (3). Upgrade to Premium for unlimited use.
+                code: LIMIT_REACHED
+                metric: playlists
+                limit: 3
+                used: 3
+            journeys:
+              summary: journeys limit
+              value:
+                error: Daily limit reached for journeys (2). Upgrade to Premium for unlimited use.
+                code: LIMIT_REACHED
+                metric: journeys
+                limit: 2
+                used: 2
+    Unauthorized:
+      description: No valid login
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: Missing token
+    AdminOnly:
+      description: Admin only
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: Admin only
+    BadRequest:
+      description: The request is not valid
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: "name: name required"
+            details:
+              - field: name
+                message: name required
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: Not found
