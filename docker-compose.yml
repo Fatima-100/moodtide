@@ -1,22 +1,60 @@
+# A48: the whole MoodTide app with demo data, for a computer that only has Docker.
+#   docker compose up --build          then open http://localhost:8080
+# Separate from development: its own project name and data volume, so it never touches moodtide-db.
+# (The development database is in docker-compose.dev.yml.)
+# For ONE computer only: the passwords here are public and the website listens only on this machine. Never host this file.
+name: moodtide-demo
+
 services:
   db:
-    image: pgvector/pgvector:pg16-trixie   # postgres:16 plus pgvector (task A37)
-    container_name: moodtide-db
-    restart: unless-stopped
+    image: pgvector/pgvector:pg16-trixie
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-moodtide}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the .env file}
-      POSTGRES_DB: ${POSTGRES_DB:-moodtide}
-    ports:
-      - "127.0.0.1:5432:5432"
+      POSTGRES_USER: moodtide
+      POSTGRES_PASSWORD: demo-only-database      # not reachable from outside Docker
+      POSTGRES_DB: moodtide
     volumes:
-      - moodtide_pgdata:/var/lib/postgresql/data
-      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - demo_pgdata:/var/lib/postgresql/data
+      - ./db:/seed:ro                            # demo.dump
+      - ./docker/restore-demo.sh:/docker-entrypoint-initdb.d/restore-demo.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      # -h 127.0.0.1: the temporary server that runs while the dump is restored does not listen on the network
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U moodtide -d moodtide"]
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 60
+
+  api:
+    build: ./moodtide-backend/server
+    environment:
+      DB_SERVER: db
+      DB_PORT: "5432"
+      DB_NAME: moodtide
+      DB_USER: moodtide
+      DB_PASSWORD: demo-only-database
+      CLIENT_ORIGIN: http://localhost:${DEMO_PORT:-8080}
+      # every browser request reaches the API from the web container, so one shared limit would block a demo
+            # Demo only: everyone reaches the API through the website's proxy, so they share one address and the login
+      # limit would lock a demo out. Never use this setting on a public server.
+            # Demo only: rate limiting is off so the demo never blocks. Do NOT copy this to production.
+      RATE_LIMIT_DISABLED: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    ports:
+      - "127.0.0.1:${DEMO_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
-  moodtide_pgdata:
+  demo_pgdata:

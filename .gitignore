@@ -13,3 +13,6 @@ moodtide-backend/server/scripts/.load-users.json
 # database backups hold emails and password hashes (A44)
 backups/
 *.dump
+
+# A48: demo package (db/demo.dump is already covered by *.dump)
+moodtide-demo.zip

@@ -1,0 +1,25 @@
+# DEVELOPMENT database only (the container moodtide-db and its data volume), as before A48:
+#   docker compose -f docker-compose.dev.yml up -d
+# The whole app with demo data is docker-compose.yml.
+services:
+  db:
+    image: pgvector/pgvector:pg16-trixie   # postgres:16 plus pgvector (task A37)
+    container_name: moodtide-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-moodtide}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the .env file}
+      POSTGRES_DB: ${POSTGRES_DB:-moodtide}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - moodtide_pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  moodtide_pgdata:
