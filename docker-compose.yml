@@ -33,6 +33,9 @@ services:
       DB_PASSWORD: demo-only-database
       CLIENT_ORIGIN: http://localhost:${DEMO_PORT:-8080}
       # every browser request reaches the API from the web container, so one shared limit would block a demo
+            # Demo only: everyone reaches the API through the website's proxy, so they share one address and the login
+      # limit would lock a demo out. Never use this setting on a public server.
+            # Demo only: rate limiting is off so the demo never blocks. Do NOT copy this to production.
       RATE_LIMIT_DISABLED: "true"
     depends_on:
       db:
