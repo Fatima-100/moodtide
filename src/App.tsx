@@ -20,6 +20,7 @@ import { IslamicPage } from './pages/IslamicPage';
 import { AdminDashboard } from './pages/AdminDashboard';
 import { MOOD_COORDINATES } from './lib/mood';
 import { BrowsePage } from './pages/BrowsePage';
+import { UiShowcasePage } from './pages/UiShowcasePage';
 
 const MainLayout: React.FC = () => {
   const { currentMood, currentUser } = useApp();
@@ -83,6 +84,9 @@ const MainLayout: React.FC = () => {
 };
 
 export default function App() {
+  if (typeof window !== 'undefined' && window.location.pathname === '/ui') {
+    return <UiShowcasePage />;
+  }
   return (
     <AppProvider>
       <MainLayout />
