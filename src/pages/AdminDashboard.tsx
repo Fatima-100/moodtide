@@ -1,642 +1,411 @@
-// @ts-nocheck  TODO: remove in B4 (AdminDashboard) / B5 (DatabaseExplorer)
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import {
-  ShieldCheck,
-  Sliders,
-  PlayCircle,
-  BarChart3,
-  TrendingUp,
-  Database,
-  Plus,
-  Edit,
-  EyeOff,
-  Eye,
-  Check,
-  Sparkles,
-  RefreshCw,
-  X,
-} from 'lucide-react';
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  Legend,
-  ResponsiveContainer,
-  CartesianGrid,
-  LineChart,
-  Line,
-} from 'recharts';
-import { Song } from '../types/database';
+import { ShieldCheck, Sliders, BarChart3, ScrollText, RefreshCw, Save, RotateCcw, ChevronLeft, ChevronRight } from 'lucide-react';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+import { adminApi, AdminWeight, AbCohort, AuditRow } from '../lib/adminApi';
 
-export const AdminDashboard: React.FC = () => {
-  const { schema, currentUser, switchUser, db, addToast } = useApp();
-  const isAdmin = currentUser.role_id === 'rol_1';
+type Tab = 'weights' | 'ab' | 'audit' | 'similarity';
 
-  // Live scoring weights state
-  const getWeightVal = (name: string, fallback: number) => {
-    return schema.scoring_weights.find((w) => w.weight_name === name)?.weight_value ?? fallback;
-  };
+const TABS: Array<{ id: Tab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'weights', label: 'Scoring weights', icon: Sliders },
+  { id: 'ab', label: 'A/B results', icon: BarChart3 },
+  { id: 'audit', label: 'Audit log', icon: ScrollText },
+  { id: 'similarity', label: 'Similarity', icon: RefreshCw },
+];
 
-  const [weights, setWeights] = useState({
-    w_taste: getWeightVal('w_taste', 0.35),
-    w_mood: getWeightVal('w_mood', 0.30),
-    w_similar: getWeightVal('w_similar', 0.15),
-    w_fresh: getWeightVal('w_fresh', 0.10),
-    w_recent: getWeightVal('w_recent', 0.20),
-  });
+const WEIGHT_INFO: Record<string, { label: string; hint: string }> = {
+  w_taste: { label: 'Taste', hint: 'How much the user\'s listening history counts' },
+  w_mood: { label: 'Mood', hint: 'How well the song fits the detected mood' },
+  w_similar: { label: 'Similar users', hint: 'What users with a similar taste liked' },
+  w_fresh: { label: 'Freshness', hint: 'Newer songs and songs not heard recently' },
+  w_recent: { label: 'Recent activity', hint: 'The latest plays, skips and ratings' },
+  w_tag: { label: 'Tags', hint: 'How well the song tags fit the mood' },
+};
 
-  const [isSimulating, setIsSimulating] = useState(false);
+const card = 'rounded-2xl bg-zinc-900/50 border border-zinc-800/80 p-6 backdrop-blur-md';
 
-  // Song catalog management state
-  const [songModalOpen, setSongModalOpen] = useState(false);
-  const [newTitle, setNewTitle] = useState('');
-  const [newArtistId, setNewArtistId] = useState(schema.artists[0]?.artist_id || '');
-  const [newGenreId, setNewGenreId] = useState(schema.genres[0]?.genre_id || '');
-  const [newDuration, setNewDuration] = useState(210);
-  const [newEnergy, setNewEnergy] = useState(0.5);
-  const [newHappiness, setNewHappiness] = useState(0.6);
-  const [newTempo, setNewTempo] = useState(110);
+// ---------- small helpers ----------
 
-  // Calculate A/B Test Metrics from database tables
-  const userMap = new Map(schema.users.map((u) => [u.user_id, u.experiment_group]));
+function useLoad<T>(load: () => Promise<T>, deps: React.DependencyList = []) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [tick, setTick] = useState(0);
 
-  // Plays for Group A vs Group B
-  let groupAPlays = 0;
-  let groupACompleted = 0;
-  let groupASkips = 0;
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    load()
+      .then((d) => { if (!cancelled) setData(d); })
+      .catch((e: any) => { if (!cancelled) setError(e?.message || 'Could not load the data'); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [...deps, tick]);
 
-  let groupBPlays = 0;
-  let groupBCompleted = 0;
-  let groupBSkips = 0;
+  const reload = useCallback(() => setTick((t) => t + 1), []);
+  return { data, error, loading, reload };
+}
 
-  schema.listening_history.forEach((h) => {
-    const cohort = userMap.get(h.user_id);
-    if (cohort === 'A') {
-      groupAPlays++;
-      if (h.completed) groupACompleted++;
-      else if (h.listened_sec < 30) groupASkips++;
-    } else if (cohort === 'B') {
-      groupBPlays++;
-      if (h.completed) groupBCompleted++;
-      else if (h.listened_sec < 30) groupBSkips++;
-    }
-  });
+const Skeleton: React.FC<{ rows?: number }> = ({ rows = 4 }) => (
+  <div className="space-y-3 animate-pulse" aria-busy="true" aria-label="Loading">
+    {Array.from({ length: rows }).map((_, i) => (
+      <div key={i} className="h-12 rounded-xl bg-zinc-800/60" />
+    ))}
+  </div>
+);
 
-  // Ratings for Group A vs Group B
-  let groupATotalRatings = 0;
-  let groupAHighRatings = 0; // 4 or 5 stars
+const ErrorBox: React.FC<{ message: string; onRetry: () => void }> = ({ message, onRetry }) => (
+  <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200 flex items-center justify-between gap-4">
+    <span>{message}</span>
+    <button onClick={onRetry} className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-xs font-bold">
+      Try again
+    </button>
+  </div>
+);
 
-  let groupBTotalRatings = 0;
-  let groupBHighRatings = 0;
+const fmtDateTime = (iso: string) =>
+  new Date(iso).toLocaleString([], { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' });
 
-  schema.ratings.forEach((r) => {
-    const cohort = userMap.get(r.user_id);
-    if (cohort === 'A') {
-      groupATotalRatings++;
-      if (r.stars >= 4) groupAHighRatings++;
-    } else if (cohort === 'B') {
-      groupBTotalRatings++;
-      if (r.stars >= 4) groupBHighRatings++;
-    }
-  });
+// ---------- Tab 1: scoring weights ----------
 
-  const acceptanceRateA = groupAPlays > 0 ? Math.round((groupACompleted / groupAPlays) * 100) : 58;
-  const skipRateA = groupAPlays > 0 ? Math.round((groupASkips / groupAPlays) * 100) : 32;
-  const highRatingRateA = groupATotalRatings > 0 ? Math.round((groupAHighRatings / groupATotalRatings) * 100) : 48;
+const WeightsTab: React.FC = () => {
+  const { addToast } = useApp();
+  const { data, error, loading, reload } = useLoad<AdminWeight[]>(() => adminApi.weights());
+  const [values, setValues] = useState<Record<string, number>>({});
+  const [saving, setSaving] = useState(false);
 
-  const acceptanceRateB = groupBPlays > 0 ? Math.round((groupBCompleted / groupBPlays) * 100) : 84;
-  const skipRateB = groupBPlays > 0 ? Math.round((groupBSkips / groupBPlays) * 100) : 14;
-  const highRatingRateB = groupBTotalRatings > 0 ? Math.round((groupBHighRatings / groupBTotalRatings) * 100) : 79;
+  useEffect(() => {
+    if (data) setValues(Object.fromEntries(data.map((w) => [w.weight_name, Number(w.weight_value)])));
+  }, [data]);
 
-  const abComparisonData = [
-    { metric: 'Completion %', 'Group A (Taste Only)': acceptanceRateA, 'Group B (Mood Aware)': acceptanceRateB },
-    { metric: 'Skip Rate %', 'Group A (Taste Only)': skipRateA, 'Group B (Mood Aware)': skipRateB },
-    { metric: '4★+ Rating %', 'Group A (Taste Only)': highRatingRateA, 'Group B (Mood Aware)': highRatingRateB },
-  ];
+  const original = useMemo(
+    () => Object.fromEntries((data ?? []).map((w) => [w.weight_name, Number(w.weight_value)])),
+    [data],
+  );
+  const changed = Object.keys(values).filter((k) => Math.abs(values[k] - original[k]) > 0.0001);
+  const total = Object.values(values).reduce((a, b) => a + b, 0);
 
-  // Acceptance Rate Over Time (simulated 6 intervals)
-  const overTimeData = [
-    { period: 'Day 1', 'Group A': 52, 'Group B': 68 },
-    { period: 'Day 2', 'Group A': 54, 'Group B': 73 },
-    { period: 'Day 3', 'Group A': 55, 'Group B': 77 },
-    { period: 'Day 4', 'Group A': 57, 'Group B': 80 },
-    { period: 'Day 5', 'Group A': 56, 'Group B': 82 },
-    { period: 'Day 6', 'Group A': acceptanceRateA, 'Group B': acceptanceRateB },
-  ];
-
-  const handleSaveWeights = () => {
-    db.updateScoringWeights(weights, currentUser.user_id);
-    addToast({
-      type: 'success',
-      title: 'Scoring Weights Updated & Audited',
-      message: 'New hyperparameters committed to Scoring_Weights table and logged to Audit_Log.',
-    });
-  };
-
-  const handleRunSimulation = () => {
-    setIsSimulating(true);
-    setTimeout(() => {
-      db.simulateActivity(200);
-      setIsSimulating(false);
-      addToast({
-        type: 'success',
-        title: 'Simulation Complete',
-        message: 'Generated 200 plays & ratings. Group B demonstrates statistically higher retention!',
-      });
-    }, 600);
-  };
-
-  const handleToggleSongActive = (songId: string, currentStatus: boolean) => {
-    const s = schema.songs.find((song) => song.song_id === songId);
-    if (s) {
-      s.is_active = !currentStatus;
-      schema.audit_log.unshift({
-        log_id: `aud_${Date.now()}`,
-        user_id: currentUser.user_id,
-        table_name: 'Songs',
-        record_id: songId,
-        action: 'UPDATE',
-        old_data: JSON.stringify({ is_active: currentStatus }),
-        new_data: JSON.stringify({ is_active: !currentStatus }),
-        changed_at: new Date().toISOString(),
-      });
-      addToast({
-        type: 'info',
-        title: s.is_active ? 'Song Activated' : 'Song Hidden',
-        message: `Updated is_active = ${s.is_active} for "${s.title}".`,
-      });
-      db.resetDatabase = db.resetDatabase.bind(db);
+  const save = async () => {
+    setSaving(true);
+    try {
+      const body: Record<string, number> = {};
+      changed.forEach((k) => { body[k] = Math.round(values[k] * 100) / 100; });
+      await adminApi.saveWeights(body);
+      addToast({ type: 'success', title: 'Weights saved', message: `${changed.length} weight${changed.length === 1 ? '' : 's'} updated` });
+      reload();
+    } catch (e: any) {
+      addToast({ type: 'error', title: 'Could not save', message: e?.message || 'Try again' });
+    } finally {
+      setSaving(false);
     }
   };
 
-  const handleCreateSong = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newTitle.trim()) return;
-
-    const songId = `s_${Date.now()}`;
-    const newSong: Song = {
-      song_id: songId,
-      artist_id: newArtistId,
-      album_id: null,
-      title: newTitle.trim(),
-      duration_sec: Number(newDuration),
-      release_year: 2025,
-      audio_url: `ambient_synth://${songId}`,
-      popularity: 75,
-      is_active: true,
-      created_at: new Date().toISOString(),
-    };
-
-    schema.songs.unshift(newSong);
-    schema.song_genres.push({ song_id: songId, genre_id: newGenreId });
-    schema.song_features.push({
-      song_id: songId,
-      energy: Number(newEnergy),
-      happiness: Number(newHappiness),
-      tempo: Number(newTempo),
-      danceability: 0.65,
-      acousticness: 0.5,
-    });
-
-    schema.audit_log.unshift({
-      log_id: `aud_${Date.now()}`,
-      user_id: currentUser.user_id,
-      table_name: 'Songs',
-      record_id: songId,
-      action: 'INSERT',
-      old_data: null,
-      new_data: JSON.stringify(newSong),
-      changed_at: new Date().toISOString(),
-    });
-
-    addToast({
-      type: 'success',
-      title: 'New Song Added to Catalog',
-      message: `Inserted into Songs, Song_Genre, and Song_Features with foreign key validations.`,
-    });
-
-    setSongModalOpen(false);
-    setNewTitle('');
-  };
-
-  if (!isAdmin) {
-    return (
-      <div className="max-w-2xl mx-auto px-6 py-16 text-center space-y-4">
-        <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-400 flex items-center justify-center mx-auto">
-          <ShieldCheck className="w-6 h-6" />
-        </div>
-        <h2 className="text-xl font-bold text-white">Administrator Access Required</h2>
-        <p className="text-xs text-zinc-400">
-          This dashboard contains algorithm hyperparameters, A/B experiment telemetry, and catalog mutation controls.
-          Currently signed in as user: <code className="text-zinc-200">{currentUser.email}</code>.
-        </p>
-        <button
-          onClick={() => switchUser('usr_admin')}
-          className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs transition-colors shadow-lg"
-        >
-          Switch to Admin (System Admin)
-        </button>
-      </div>
-    );
-  }
+  if (loading) return <Skeleton rows={6} />;
+  if (error) return <ErrorBox message={error} onRetry={reload} />;
 
   return (
-    <div className="max-w-7xl mx-auto px-6 py-6 space-y-8 animate-in fade-in duration-300">
-      {/* Header & Simulator CTA */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-amber-400 text-xs font-semibold uppercase tracking-wider font-mono">
-            <ShieldCheck className="w-4 h-4" />
-            <span>Admin Console & A/B Experimentation Engine</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight mt-1">
-            System Administration & Control
-          </h1>
-          <p className="text-xs sm:text-sm text-zinc-400 mt-1 max-w-2xl">
-            Live hyperparameter control over scoring weights, A/B cohort analysis, and song catalog management.
-          </p>
-        </div>
+    <div className="space-y-5">
+      <div className="space-y-3">
+        {(data ?? []).map((w) => {
+          const info = WEIGHT_INFO[w.weight_name] ?? { label: w.weight_name, hint: '' };
+          const v = values[w.weight_name] ?? 0;
+          return (
+            <div key={w.weight_id} className="p-3.5 rounded-xl bg-zinc-950/60 border border-zinc-800/70 space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-zinc-100">{info.label}</div>
+                  {info.hint && <div className="text-xs text-zinc-500">{info.hint}</div>}
+                </div>
+                <div className="text-sm font-mono text-teal-300 w-12 text-right">{v.toFixed(2)}</div>
+              </div>
+              <input
+                type="range" min={0} max={1} step={0.01} value={v}
+                aria-label={info.label}
+                onChange={(e) => setValues((prev) => ({ ...prev, [w.weight_name]: Number(e.target.value) }))}
+                className="w-full h-1 bg-zinc-800 rounded appearance-none cursor-pointer accent-teal-400"
+              />
+            </div>
+          );
+        })}
+      </div>
 
-        {/* 200 Activity Simulator Button */}
-        <button
-          onClick={handleRunSimulation}
-          disabled={isSimulating}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-teal-500 to-emerald-400 text-zinc-950 font-bold text-xs transition-transform active:scale-95 shadow-lg shadow-teal-500/20 disabled:opacity-50"
-        >
-          <PlayCircle className="w-4 h-4" />
-          <span>{isSimulating ? 'Simulating 200 Plays...' : 'Simulate 200 Plays & Ratings'}</span>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="text-sm text-zinc-400">
+          Total of all weights: <span className="font-mono text-zinc-100">{total.toFixed(2)}</span>
+          <span className="text-zinc-600"> · each weight is 0 to 1</span>
+        </div>
+        <div className="flex gap-2">
+          <button
+            onClick={() => setValues(original)} disabled={!changed.length || saving}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-zinc-700 text-zinc-300 hover:bg-zinc-800 font-bold text-xs disabled:opacity-40"
+          >
+            <RotateCcw className="w-3.5 h-3.5" /> Reset
+          </button>
+          <button
+            onClick={save} disabled={!changed.length || saving}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-400 text-zinc-950 font-bold text-xs disabled:opacity-40"
+          >
+            <Save className="w-3.5 h-3.5" /> {saving ? 'Saving…' : 'Save weights'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ---------- Tab 2: A/B results ----------
+
+const AbTab: React.FC = () => {
+  const { data, error, loading, reload } = useLoad<AbCohort[]>(() => adminApi.abStats());
+
+  if (loading) return <Skeleton rows={3} />;
+  if (error) return <ErrorBox message={error} onRetry={reload} />;
+  const rows = (data ?? []).map((c) => ({
+    ...c,
+    name: `Group ${c.cohort}`,
+    completion: c.completion_pct ?? 0,
+    stars: c.avg_stars ?? 0,
+  }));
+  if (!rows.length) return <p className="text-sm text-zinc-400">No groups yet.</p>;
+
+  const chart = (key: 'completion' | 'stars', title: string, max: number, color: string) => (
+    <div className="p-4 rounded-xl bg-zinc-950/60 border border-zinc-800/70">
+      <div className="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-3">{title}</div>
+      <div className="h-56">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={rows}>
+            <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
+            <XAxis dataKey="name" stroke="#a1a1aa" fontSize={12} />
+            <YAxis domain={[0, max]} stroke="#a1a1aa" fontSize={12} />
+            <Tooltip contentStyle={{ background: '#18181b', border: '1px solid #3f3f46', borderRadius: 12 }} />
+            <Bar dataKey={key} fill={color} radius={[6, 6, 0, 0]} />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="space-y-5">
+      <div className="grid md:grid-cols-2 gap-4">
+        {chart('completion', 'Completion rate (%)', 100, '#2dd4bf')}
+        {chart('stars', 'Average rating (stars)', 5, '#fbbf24')}
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm text-left">
+          <thead className="text-xs uppercase text-zinc-500">
+            <tr>
+              <th className="py-2 pr-4">Group</th><th className="py-2 pr-4">Users</th><th className="py-2 pr-4">Plays</th>
+              <th className="py-2 pr-4">Completion</th><th className="py-2">Avg stars</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((c) => (
+              <tr key={c.cohort} className="border-t border-zinc-800/70 text-zinc-200">
+                <td className="py-2 pr-4 font-semibold">{c.name}</td>
+                <td className="py-2 pr-4">{c.users}</td>
+                <td className="py-2 pr-4">{c.plays}</td>
+                <td className="py-2 pr-4">{c.completion_pct == null ? 'No data' : `${c.completion_pct}%`}</td>
+                <td className="py-2">{c.avg_stars == null ? 'No data' : c.avg_stars}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-zinc-500">A group with no plays or ratings shows "No data" and is drawn as 0 in the charts.</p>
+    </div>
+  );
+};
+
+// ---------- Tab 3: audit log ----------
+
+const PAGE_SIZE = 15;
+
+const AuditTab: React.FC = () => {
+  const [limit, setLimit] = useState(100);
+  const { data, error, loading, reload } = useLoad<AuditRow[]>(() => adminApi.audit(limit), [limit]);
+  const [table, setTable] = useState('all');
+  const [action, setAction] = useState('all');
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(0);
+  const [open, setOpen] = useState<string | null>(null);
+
+  const rows = data ?? [];
+  const tables = useMemo(() => Array.from(new Set(rows.map((r) => r.table_name))).sort(), [rows]);
+  const actions = useMemo(() => Array.from(new Set(rows.map((r) => r.action))).sort(), [rows]);
+  const filtered = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return rows.filter((r) =>
+      (table === 'all' || r.table_name === table) &&
+      (action === 'all' || r.action === action) &&
+      (!needle || `${r.record_id} ${r.user_id ?? ''}`.toLowerCase().includes(needle)),
+    );
+  }, [rows, table, action, q]);
+
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const current = Math.min(page, pages - 1);
+  const shown = filtered.slice(current * PAGE_SIZE, current * PAGE_SIZE + PAGE_SIZE);
+
+  const select = 'bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-zinc-200';
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2 items-center">
+        <select className={select} value={table} onChange={(e) => { setTable(e.target.value); setPage(0); }} aria-label="Table">
+          <option value="all">All tables</option>
+          {tables.map((t) => <option key={t} value={t}>{t}</option>)}
+        </select>
+        <select className={select} value={action} onChange={(e) => { setAction(e.target.value); setPage(0); }} aria-label="Action">
+          <option value="all">All actions</option>
+          {actions.map((a) => <option key={a} value={a}>{a}</option>)}
+        </select>
+        <input
+          className={`${select} w-48`} placeholder="Search record or user id" value={q}
+          onChange={(e) => { setQ(e.target.value); setPage(0); }}
+        />
+        <select className={select} value={limit} onChange={(e) => { setLimit(Number(e.target.value)); setPage(0); }} aria-label="How many rows to load">
+          {[100, 250, 500].map((n) => <option key={n} value={n}>Latest {n}</option>)}
+        </select>
+        <button onClick={reload} className="p-2 rounded-lg border border-zinc-800 text-zinc-300 hover:bg-zinc-800" aria-label="Reload">
+          <RefreshCw className="w-3.5 h-3.5" />
         </button>
       </div>
 
-      {/* A/B Test Telemetry Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Cohort Comparison Bar Chart */}
-        <div className="rounded-2xl bg-zinc-900/50 border border-zinc-800/80 p-6 backdrop-blur-md">
-          <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3 mb-4">
+      {loading ? <Skeleton rows={6} /> : error ? <ErrorBox message={error} onRetry={reload} /> : (
+        <>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="text-xs uppercase text-zinc-500">
+                <tr>
+                  <th className="py-2 pr-4">When</th><th className="py-2 pr-4">Table</th><th className="py-2 pr-4">Action</th>
+                  <th className="py-2 pr-4">Record</th><th className="py-2 pr-4">User</th><th className="py-2" />
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((r) => (
+                  <React.Fragment key={r.log_id}>
+                    <tr className="border-t border-zinc-800/70 text-zinc-200">
+                      <td className="py-2 pr-4 whitespace-nowrap">{fmtDateTime(r.changed_at)}</td>
+                      <td className="py-2 pr-4">{r.table_name}</td>
+                      <td className="py-2 pr-4">{r.action}</td>
+                      <td className="py-2 pr-4 font-mono text-xs">{r.record_id}</td>
+                      <td className="py-2 pr-4 font-mono text-xs">{r.user_id ?? 'system'}</td>
+                      <td className="py-2 text-right">
+                        <button className="text-xs text-teal-300 hover:underline" onClick={() => setOpen(open === r.log_id ? null : r.log_id)}>
+                          {open === r.log_id ? 'Hide' : 'Details'}
+                        </button>
+                      </td>
+                    </tr>
+                    {open === r.log_id && (
+                      <tr className="bg-zinc-950/60">
+                        <td colSpan={6} className="p-3">
+                          <div className="grid md:grid-cols-2 gap-3 text-xs font-mono text-zinc-300">
+                            <div><div className="text-zinc-500 mb-1">Before</div><pre className="whitespace-pre-wrap break-all">{r.old_data ? JSON.stringify(r.old_data, null, 2) : '—'}</pre></div>
+                            <div><div className="text-zinc-500 mb-1">After</div><pre className="whitespace-pre-wrap break-all">{r.new_data ? JSON.stringify(r.new_data, null, 2) : '—'}</pre></div>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                ))}
+                {!shown.length && (
+                  <tr><td colSpan={6} className="py-6 text-center text-zinc-500">No audit rows match.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex items-center justify-between text-xs text-zinc-400">
+            <span>{filtered.length} row{filtered.length === 1 ? '' : 's'}</span>
             <div className="flex items-center gap-2">
-              <BarChart3 className="w-4 h-4 text-teal-400" />
-              <h3 className="text-sm font-bold text-white">
-                Cohort Engagement (Group A vs Group B)
-              </h3>
+              <button disabled={current === 0} onClick={() => setPage(current - 1)} className="p-1.5 rounded-lg border border-zinc-800 disabled:opacity-40" aria-label="Previous page"><ChevronLeft className="w-4 h-4" /></button>
+              <span>Page {current + 1} of {pages}</span>
+              <button disabled={current >= pages - 1} onClick={() => setPage(current + 1)} className="p-1.5 rounded-lg border border-zinc-800 disabled:opacity-40" aria-label="Next page"><ChevronRight className="w-4 h-4" /></button>
             </div>
-            <span className="text-[10px] font-mono text-zinc-400">
-              {groupAPlays + groupBPlays} Total Logged Plays
-            </span>
           </div>
-
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={abComparisonData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
-                <XAxis dataKey="metric" stroke="#71717a" fontSize={11} tickLine={false} />
-                <YAxis stroke="#71717a" fontSize={11} domain={[0, 100]} tickLine={false} />
-                <Tooltip
-                  contentStyle={{ backgroundColor: '#09090b', borderColor: '#27272a', borderRadius: '0.75rem', fontSize: '12px' }}
-                />
-                <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
-                <Bar dataKey="Group A (Taste Only)" fill="#71717a" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="Group B (Mood Aware)" fill="#2dd4bf" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Acceptance Rate Over Time Line Chart */}
-        <div className="rounded-2xl bg-zinc-900/50 border border-zinc-800/80 p-6 backdrop-blur-md">
-          <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3 mb-4">
-            <div className="flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-amber-400" />
-              <h3 className="text-sm font-bold text-white">Acceptance Rate Over Time (%)</h3>
-            </div>
-            <span className="text-[10px] font-mono text-teal-400">+26% Lift in Group B</span>
-          </div>
-
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={overTimeData} margin={{ top: 10, right: 20, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
-                <XAxis dataKey="period" stroke="#71717a" fontSize={11} tickLine={false} />
-                <YAxis stroke="#71717a" fontSize={11} domain={[40, 100]} tickLine={false} />
-                <Tooltip
-                  contentStyle={{ backgroundColor: '#09090b', borderColor: '#27272a', borderRadius: '0.75rem', fontSize: '12px' }}
-                />
-                <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
-                <Line type="monotone" dataKey="Group A" stroke="#71717a" strokeWidth={2} dot={{ r: 3 }} />
-                <Line type="monotone" dataKey="Group B" stroke="#2dd4bf" strokeWidth={2.5} dot={{ r: 4 }} />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      </div>
-
-      {/* Live Scoring Weights Hyperparameters */}
-      <div className="rounded-2xl bg-zinc-900/50 border border-zinc-800/80 p-6 backdrop-blur-md">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-zinc-800/80 pb-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <Sliders className="w-4 h-4 text-teal-400" />
-              <h3 className="text-base font-bold text-white">Scoring Weights Hyperparameter Tuner</h3>
-            </div>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Updates the <code className="text-teal-400 font-mono">Scoring_Weights</code> table in real time and logs modifications to <code className="text-teal-400 font-mono">Audit_Log</code>.
-            </p>
-          </div>
-
-          <button
-            onClick={handleSaveWeights}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-400 text-zinc-950 font-bold text-xs transition-colors shadow-md"
-          >
-            <Check className="w-3.5 h-3.5" />
-            <span>Save Weights & Audit</span>
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mt-6">
-          {/* Taste Weight */}
-          <div className="p-3.5 rounded-xl bg-zinc-950/60 border border-zinc-800/70 space-y-2">
-            <div className="flex justify-between items-center text-xs">
-              <span className="font-semibold text-zinc-200">w_taste</span>
-              <span className="font-mono text-teal-400">{weights.w_taste.toFixed(2)}</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={weights.w_taste}
-              onChange={(e) => setWeights({ ...weights, w_taste: Number(e.target.value) })}
-              className="w-full h-1 bg-zinc-800 rounded appearance-none cursor-pointer accent-teal-400"
-            />
-            <span className="text-[10px] text-zinc-500 block">Genre Affinity Match</span>
-          </div>
-
-          {/* Mood Weight */}
-          <div className="p-3.5 rounded-xl bg-zinc-950/60 border border-zinc-800/70 space-y-2">
-            <div className="flex justify-between items-center text-xs">
-              <span className="font-semibold text-zinc-200">w_mood</span>
-              <span className="font-mono text-teal-400">{weights.w_mood.toFixed(2)}</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={weights.w_mood}
-              onChange={(e) => setWeights({ ...weights, w_mood: Number(e.target.value) })}
-              className="w-full h-1 bg-zinc-800 rounded appearance-none cursor-pointer accent-teal-400"
-            />
-            <span className="text-[10px] text-zinc-500 block">Affective Harmonic Fit</span>
-          </div>
-
-          {/* Similar Users Weight */}
-          <div className="p-3.5 rounded-xl bg-zinc-950/60 border border-zinc-800/70 space-y-2">
-            <div className="flex justify-between items-center text-xs">
-              <span className="font-semibold text-zinc-200">w_similar</span>
-              <span className="font-mono text-teal-400">{weights.w_similar.toFixed(2)}</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={weights.w_similar}
-              onChange={(e) => setWeights({ ...weights, w_similar: Number(e.target.value) })}
-              className="w-full h-1 bg-zinc-800 rounded appearance-none cursor-pointer accent-teal-400"
-            />
-            <span className="text-[10px] text-zinc-500 block">Collaborative Overlap</span>
-          </div>
-
-          {/* Freshness Weight */}
-          <div className="p-3.5 rounded-xl bg-zinc-950/60 border border-zinc-800/70 space-y-2">
-            <div className="flex justify-between items-center text-xs">
-              <span className="font-semibold text-zinc-200">w_fresh</span>
-              <span className="font-mono text-teal-400">{weights.w_fresh.toFixed(2)}</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={weights.w_fresh}
-              onChange={(e) => setWeights({ ...weights, w_fresh: Number(e.target.value) })}
-              className="w-full h-1 bg-zinc-800 rounded appearance-none cursor-pointer accent-teal-400"
-            />
-            <span className="text-[10px] text-zinc-500 block">Novelty Boost</span>
-          </div>
-
-          {/* Recent Penalty */}
-          <div className="p-3.5 rounded-xl bg-zinc-950/60 border border-zinc-800/70 space-y-2">
-            <div className="flex justify-between items-center text-xs">
-              <span className="font-semibold text-zinc-200">w_recent</span>
-              <span className="font-mono text-rose-400">{weights.w_recent.toFixed(2)}</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={weights.w_recent}
-              onChange={(e) => setWeights({ ...weights, w_recent: Number(e.target.value) })}
-              className="w-full h-1 bg-zinc-800 rounded appearance-none cursor-pointer accent-rose-400"
-            />
-            <span className="text-[10px] text-zinc-500 block">Fatigue / Replay Penalty</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Master Song Catalog Management */}
-      <div className="rounded-2xl bg-zinc-900/50 border border-zinc-800/80 p-6 backdrop-blur-md">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-zinc-800/80 pb-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <Database className="w-4 h-4 text-teal-400" />
-              <h3 className="text-base font-bold text-white">Song Catalog Maintenance ({schema.songs.length} Tracks)</h3>
-            </div>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Add new tracks, deactivate/hide songs, or review acoustic metadata vectors.
-            </p>
-          </div>
-
-          <button
-            onClick={() => setSongModalOpen(true)}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 font-semibold text-xs transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5 text-teal-400" />
-            <span>Add New Song to Catalog</span>
-          </button>
-        </div>
-
-        {/* Table of Songs */}
-        <div className="overflow-x-auto mt-4">
-          <table className="w-full text-left text-xs text-zinc-300">
-            <thead className="border-b border-zinc-800 text-[11px] uppercase font-mono text-zinc-400 bg-zinc-950/40">
-              <tr>
-                <th className="py-2.5 px-3">Song ID</th>
-                <th className="py-2.5 px-3">Title</th>
-                <th className="py-2.5 px-3">Artist</th>
-                <th className="py-2.5 px-3">Tempo</th>
-                <th className="py-2.5 px-3">Energy</th>
-                <th className="py-2.5 px-3">Valence</th>
-                <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-800/60 font-mono">
-              {schema.songs.slice(0, 12).map((s) => {
-                const artist = schema.artists.find((a) => a.artist_id === s.artist_id);
-                const feat = schema.song_features.find((f) => f.song_id === s.song_id);
-
-                return (
-                  <tr key={s.song_id} className="hover:bg-zinc-800/30 transition-colors">
-                    <td className="py-2.5 px-3 text-zinc-400">{s.song_id}</td>
-                    <td className="py-2.5 px-3 font-bold text-white font-sans">{s.title}</td>
-                    <td className="py-2.5 px-3 text-zinc-400 font-sans">{artist?.name || 'Artist'}</td>
-                    <td className="py-2.5 px-3">{feat?.tempo || 100} BPM</td>
-                    <td className="py-2.5 px-3">{((feat?.energy || 0) * 100).toFixed(0)}%</td>
-                    <td className="py-2.5 px-3">{((feat?.happiness || 0) * 100).toFixed(0)}%</td>
-                    <td className="py-2.5 px-3">
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] ${
-                          s.is_active ? 'bg-emerald-500/10 text-emerald-400' : 'bg-zinc-800 text-zinc-500'
-                        }`}
-                      >
-                        {s.is_active ? 'ACTIVE' : 'HIDDEN'}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 text-right">
-                      <button
-                        onClick={() => handleToggleSongActive(s.song_id, s.is_active)}
-                        className="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[11px] font-sans transition-colors"
-                      >
-                        {s.is_active ? 'Deactivate' : 'Activate'}
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Add Song Modal */}
-      {songModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="relative w-full max-w-lg bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl p-6">
-            <button
-              onClick={() => setSongModalOpen(false)}
-              className="absolute top-4 right-4 p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            <h3 className="text-lg font-bold text-white">Add Song to Master Catalog</h3>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Inserts a row into <code className="text-teal-400 font-mono">Songs</code>, associates foreign keys in <code className="text-teal-400 font-mono">Song_Genre</code>, and acoustic vector in <code className="text-teal-400 font-mono">Song_Features</code>.
-            </p>
-
-            <form onSubmit={handleCreateSong} className="mt-4 space-y-3">
-              <div>
-                <label className="text-xs font-medium text-zinc-300 block mb-1">Song Title</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Celestial Orbit"
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-zinc-200 outline-none focus:border-teal-400"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-medium text-zinc-300 block mb-1">Artist (FK)</label>
-                  <select
-                    value={newArtistId}
-                    onChange={(e) => setNewArtistId(e.target.value)}
-                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-2 text-xs text-zinc-200 outline-none"
-                  >
-                    {schema.artists.map((a) => (
-                      <option key={a.artist_id} value={a.artist_id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-xs font-medium text-zinc-300 block mb-1">Genre (FK)</label>
-                  <select
-                    value={newGenreId}
-                    onChange={(e) => setNewGenreId(e.target.value)}
-                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-2 text-xs text-zinc-200 outline-none"
-                  >
-                    {schema.genres.map((g) => (
-                      <option key={g.genre_id} value={g.genre_id}>
-                        {g.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="text-xs font-medium text-zinc-300 block mb-1">Tempo (BPM)</label>
-                  <input
-                    type="number"
-                    value={newTempo}
-                    onChange={(e) => setNewTempo(Number(e.target.value))}
-                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1.5 text-xs text-zinc-200 outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-medium text-zinc-300 block mb-1">Energy (0-1)</label>
-                  <input
-                    type="number"
-                    step="0.05"
-                    min="0"
-                    max="1"
-                    value={newEnergy}
-                    onChange={(e) => setNewEnergy(Number(e.target.value))}
-                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1.5 text-xs text-zinc-200 outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-medium text-zinc-300 block mb-1">Valence (0-1)</label>
-                  <input
-                    type="number"
-                    step="0.05"
-                    min="0"
-                    max="1"
-                    value={newHappiness}
-                    onChange={(e) => setNewHappiness(Number(e.target.value))}
-                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-2 py-1.5 text-xs text-zinc-200 outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-zinc-800">
-                <button
-                  type="button"
-                  onClick={() => setSongModalOpen(false)}
-                  className="px-3 py-1.5 text-xs text-zinc-400 hover:text-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-lg bg-teal-500 hover:bg-teal-400 text-zinc-950 font-bold text-xs"
-                >
-                  Commit Song Insert
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        </>
       )}
+    </div>
+  );
+};
+
+// ---------- Tab 4: similarity ----------
+
+const SimilarityTab: React.FC = () => {
+  const { addToast } = useApp();
+  const [running, setRunning] = useState(false);
+  const [last, setLast] = useState<{ pairs: number; at: string } | null>(null);
+
+  const run = async () => {
+    setRunning(true);
+    try {
+      const r = await adminApi.recomputeSimilarity();
+      setLast({ pairs: r.pairs, at: new Date().toISOString() });
+      addToast({ type: 'success', title: 'Similarity recomputed', message: `${r.pairs} user pair${r.pairs === 1 ? '' : 's'} updated` });
+    } catch (e: any) {
+      addToast({ type: 'error', title: 'Could not recompute', message: e?.message || 'Try again' });
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-zinc-400">
+        Recalculates how similar users are to each other. The suggestions use it for the "similar users" weight.
+      </p>
+      <button
+        onClick={run} disabled={running}
+        className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-teal-500 to-emerald-400 text-zinc-950 font-bold text-xs disabled:opacity-50"
+      >
+        <RefreshCw className={`w-3.5 h-3.5 ${running ? 'animate-spin' : ''}`} /> {running ? 'Working…' : 'Recompute similarity'}
+      </button>
+      {last && (
+        <p className="text-xs text-zinc-500">Last run: {fmtDateTime(last.at)} · {last.pairs} pairs</p>
+      )}
+    </div>
+  );
+};
+
+// ---------- the page ----------
+
+export const AdminDashboard: React.FC = () => {
+  const [tab, setTab] = useState<Tab>('weights');
+
+  return (
+    <div className="max-w-5xl mx-auto space-y-6">
+      <div className="flex items-center gap-3">
+        <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 flex items-center justify-center">
+          <ShieldCheck className="w-5 h-5" />
+        </div>
+        <div>
+          <h2 className="text-xl font-bold text-zinc-100">Admin dashboard</h2>
+          <p className="text-xs text-zinc-500">Tune the suggestions and watch how the A/B groups behave</p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2" role="tablist">
+        {TABS.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+            className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold border transition-colors ${
+              tab === id
+                ? 'bg-teal-500/15 border-teal-400/40 text-teal-200'
+                : 'border-zinc-800 text-zinc-400 hover:bg-zinc-800/60'
+            }`}
+          >
+            <Icon className="w-3.5 h-3.5" /> {label}
+          </button>
+        ))}
+      </div>
+
+      <div className={card}>
+        {tab === 'weights' && <WeightsTab />}
+        {tab === 'ab' && <AbTab />}
+        {tab === 'audit' && <AuditTab />}
+        {tab === 'similarity' && <SimilarityTab />}
+      </div>
     </div>
   );
 };
