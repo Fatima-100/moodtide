@@ -116,17 +116,29 @@ def test_mood_system_equals_taste_without_checkin():
 
 
 ENGINE = Path(__file__).resolve().parents[1] / "moodtide-backend" / "server" / "src" / "engine.js"
+EXPLORE = Path(__file__).resolve().parents[1] / "moodtide-backend" / "server" / "src" / "explore.js"
 
 
 def test_constants_match_engine_js():
     js = ENGINE.read_text(encoding="utf-8")
+    ex = EXPLORE.read_text(encoding="utf-8")
     found = {m: (float(e), float(h)) for m, e, h in
              re.findall(r"(\w+):\s*\{ energy: ([\d.]+), happiness: ([\d.]+), tempo", js)}
     assert found == scoring.MOOD_TARGETS
     fallbacks = {n: float(v) for n, v in re.findall(r"W\('(w_\w+)', ([\d.]+)\)", js)}
     assert fallbacks == scoring.DEFAULT_WEIGHTS
-    for name, value in [("BATCH_SIZE", 20), ("BATCH_FAMILIAR", 16), ("BATCH_EXPLORE", 4)]:
-        assert f"const {name} = {value};" in js and getattr(scoring, name) == value
+    assert "const BATCH_SIZE = 20;" in js and scoring.BATCH_SIZE == 20
+    m = re.search(r"export const EXPLORE_START = ([\d.]+);", ex)
+    assert m and round(scoring.BATCH_SIZE * float(m.group(1))) == scoring.BATCH_EXPLORE
+    assert scoring.BATCH_SIZE - scoring.BATCH_EXPLORE == scoring.BATCH_FAMILIAR
+
+
+def test_ab_completion_ci():
+    import ab_ci
+    ci = ab_ci.two_proportion_ci(80, 100, 60, 100)
+    assert ci["diff"] == 0.2 and ci["ci_lo"] > 0 and ci["ci_hi"] < 0.4
+    boot = ab_ci.user_bootstrap_ci(np.array([0.8, 0.85, 0.75]), np.array([0.5, 0.55, 0.45]), seed=42)
+    assert boot["diff"] == 0.3 and boot["ci_lo"] > 0
 
 
 def small_catalog():
