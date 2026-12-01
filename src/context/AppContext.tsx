@@ -3,6 +3,7 @@ import { authApi, setToken, moodApi, suggestionsApi, activityApi, prefsApi } fro
 import { MOOD_COORDINATES, MoodType } from '../lib/mood';
 import { audioSynth } from '../lib/audioSynthesizer';
 import { ytPlayer } from '../lib/youtubePlayer';
+import { audioEngine } from '../lib/audioEngine';
 
 export interface ToastMessage {
   id: string;
@@ -62,6 +63,7 @@ const AppContext = createContext<AppContextType | null>(null);
 const stopAllAudio = () => {
   audioSynth.stop();
   ytPlayer.stop();
+  audioEngine.stop()
 };
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -81,7 +83,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [currentSource, setCurrentSource] = useState('suggestion');
   const [currentSuggestionId, setCurrentSuggestionId] = useState<string | null>(null);
   // which engine is playing the current song: real YouTube video, or the generated-tone fallback
-  const engineRef = useRef<'youtube' | 'synth' | null>(null);
+  const engineRef = useRef<'youtube' | 'html5' | 'synth' | null>(null);
 
   // UI
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -268,12 +270,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setProgressSec(0);
     setIsPlaying(true);
 
-    if (song.external_id) {
-      // real song: play the YouTube video
+        const isYoutube = !!song.external_id && (String(song.source || '').toLowerCase() === 'youtube' || !song.audio_url);
+    if (isYoutube) {
+      // YouTube song: play the video
       engineRef.current = 'youtube';
       ytPlayer.play(String(song.external_id)).catch((e: any) => {
         setIsPlaying(false);
         addToast({ type: 'error', title: 'Player failed', message: e?.message || 'Could not start the YouTube player' });
+      });
+    } else if (song.audio_url) {
+      // Jamendo, Audius or an upload: a normal audio element
+      engineRef.current = 'html5';
+      audioEngine.load(String(song.audio_url));
+      audioEngine.play().catch((e: any) => {
+        setIsPlaying(false);
+        addToast({ type: 'error', title: 'Player failed', message: e?.message || 'Could not play this audio' });
       });
     } else {
       // no video id: fall back to the generated tone
@@ -289,13 +300,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsPlaying(false);
     audioSynth.pause();
     ytPlayer.pause();
+    audioEngine.pause();
   };
 
   const resumeSong = () => {
     if (!currentSong) return;
     setIsPlaying(true);
-    if (engineRef.current === 'youtube') {
+        if (engineRef.current === 'youtube') {
       ytPlayer.resume();
+    } else if (engineRef.current === 'html5') {
+      audioEngine.play().catch(() => setIsPlaying(false));
     } else {
       audioSynth.playTrack({ energy: currentSong.energy, happiness: currentSong.happiness, tempo: currentSong.tempo });
     }
@@ -315,12 +329,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const seekSong = (sec: number) => {
     setProgressSec(sec);
     if (engineRef.current === 'youtube') ytPlayer.seek(sec);
+     else if (engineRef.current === 'html5') audioEngine.seek(sec);
   };
 
   const setVolume = (v: number) => {
     setVolumeState(v);
     audioSynth.setVolume(v);
     ytPlayer.setVolume(v);
+    audioEngine.setVolume(v);
   };
 
   const skipSong = async () => {
@@ -383,10 +399,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, [currentSong, currentSource, currentSuggestionId, suggestions, playSong, addToast]);
 
+    // Listen to the HTML5 audio element (Jamendo, Audius, uploads)
+  useEffect(() => {
+    audioEngine.setHandlers({
+      onEnded: () => {
+        if (engineRef.current !== 'html5' || !currentSong) return;
+        activityApi.recordPlay({
+          songId: currentSong.song_id,
+          listenedSec: currentSong.duration_sec,
+          completed: true,
+          source: currentSource,
+          suggestionId: currentSuggestionId,
+        }).catch(() => {});
+        setIsPlaying(false);
+        setProgressSec(0);
+      },
+      onError: (message) => {
+        if (engineRef.current !== 'html5') return;
+        addToast({ type: 'error', title: "Can't play this song", message: `${message}. Trying the next song.` });
+        const idx = suggestions.findIndex((s) => s.song_id === currentSong?.song_id);
+        if (idx >= 0 && idx < suggestions.length - 1) {
+          playSong(suggestions[idx + 1], 'suggestion', suggestions[idx + 1].suggestion_id);
+        } else {
+          setIsPlaying(false);
+        }
+      },
+    });
+  }, [currentSong, currentSource, currentSuggestionId, suggestions, playSong, addToast]);
+
   // Progress ticker
   useEffect(() => {
     if (!isPlaying || !currentSong) return;
     const id = window.setInterval(() => {
+            if (engineRef.current === 'html5') {
+        setProgressSec(Math.floor(audioEngine.getTime()));
+        return;
+      }
       if (engineRef.current === 'youtube') {
         // real position comes from the YouTube player
         setProgressSec(Math.floor(ytPlayer.getTime()));
