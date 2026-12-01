@@ -54,11 +54,11 @@ export const TourGuide: React.FC<TourGuideProps> = ({ onNavigateTab }) => {
     },
     {
       step: 6,
-      title: 'Step 6: Relational Database Explorer',
+      title: 'Step 6: Technical view (admins)',
       icon: Table,
       description:
-        'Navigate to the Database Explorer tab to inspect all 25 PostgreSQL tables, primary/foreign key relationships, and watch the live Audit_Log update in real time!',
-      actionText: 'Open Database Explorer',
+      'Admins can open the Admin Dashboard and its Technical view tab to inspect the PostgreSQL tables, their keys, and the latest audit log changes.',
+      actionText: 'Finish tour',
     },
   ];
 
@@ -67,7 +67,6 @@ export const TourGuide: React.FC<TourGuideProps> = ({ onNavigateTab }) => {
 
   const handleNext = () => {
     if (tourStep === 6) {
-      onNavigateTab('database');
       exitTour();
     } else {
       nextTourStep();

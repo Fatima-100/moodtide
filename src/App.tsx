@@ -18,7 +18,6 @@ import { MoodJourneyPage } from './pages/MoodJourneyPage';
 import { MoodDiaryPage } from './pages/MoodDiaryPage';
 import { IslamicPage } from './pages/IslamicPage';
 import { AdminDashboard } from './pages/AdminDashboard';
-import { DatabaseExplorer } from './pages/DatabaseExplorer';
 import { MOOD_COORDINATES } from './lib/mood';
 import { BrowsePage } from './pages/BrowsePage';
 
@@ -64,7 +63,6 @@ const MainLayout: React.FC = () => {
         {currentTab === 'journey' && <MoodJourneyPage />}
         {currentTab === 'diary' && <MoodDiaryPage />}
         {currentTab === 'islamic' && <IslamicPage />}
-        {currentTab === 'database' && <DatabaseExplorer />}
         {currentTab === 'admin' && isAdmin && <AdminDashboard />}
       </main>
 
