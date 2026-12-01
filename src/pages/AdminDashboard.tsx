@@ -1,16 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { ShieldCheck, Sliders, BarChart3, ScrollText, RefreshCw, Save, RotateCcw, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ShieldCheck, Sliders, BarChart3, ScrollText, RefreshCw, Save, RotateCcw, ChevronLeft, ChevronRight, Database } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { adminApi, AdminWeight, AbCohort, AuditRow } from '../lib/adminApi';
+import { TABLES_METADATA } from '../lib/tables';
+import { TableMeta } from '../types/database';
 
-type Tab = 'weights' | 'ab' | 'audit' | 'similarity';
-
+type Tab = 'weights' | 'ab' | 'audit' | 'similarity' | 'technical';
 const TABS: Array<{ id: Tab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'weights', label: 'Scoring weights', icon: Sliders },
   { id: 'ab', label: 'A/B results', icon: BarChart3 },
   { id: 'audit', label: 'Audit log', icon: ScrollText },
   { id: 'similarity', label: 'Similarity', icon: RefreshCw },
+  { id: 'technical', label: 'Technical view', icon: Database },
 ];
 
 const WEIGHT_INFO: Record<string, { label: string; hint: string }> = {
@@ -368,6 +370,97 @@ const SimilarityTab: React.FC = () => {
   );
 };
 
+// ---------- Tab 5: technical view (read-only) ----------
+
+const TechnicalTab: React.FC = () => {
+  const [selected, setSelected] = useState(TABLES_METADATA[0].key);
+  const { data, error, loading, reload } = useLoad<AuditRow[]>(() => adminApi.audit(300));
+
+  const meta = TABLES_METADATA.find((m) => m.key === selected) ?? TABLES_METADATA[0];
+  const groups = useMemo(() => {
+    const g: Record<string, TableMeta[]> = {};
+    TABLES_METADATA.forEach((m) => { (g[m.category] ??= []).push(m); });
+    return g;
+  }, []);
+  const changes = (data ?? [])
+    .filter((r) => r.table_name.toLowerCase() === meta.tableName.toLowerCase())
+    .slice(0, 10);
+
+  return (
+    <div className="grid md:grid-cols-[220px_1fr] gap-5">
+      <div className="max-h-[28rem] overflow-y-auto space-y-4 pr-1">
+        {Object.entries(groups).map(([category, tables]) => (
+          <div key={category}>
+            <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 mb-1.5">{category}</div>
+            <div className="space-y-1">
+              {tables.map((m) => (
+                <button
+                  key={m.key} onClick={() => setSelected(m.key)}
+                  className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-mono border ${
+                    m.key === selected
+                      ? 'bg-teal-500/15 border-teal-400/40 text-teal-200'
+                      : 'border-transparent text-zinc-300 hover:bg-zinc-800/60'
+                  }`}
+                >
+                  {m.tableName}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="space-y-4">
+        <div>
+          <h3 className="text-lg font-bold text-zinc-100 font-mono">{meta.tableName}</h3>
+          <p className="text-sm text-zinc-400">{meta.description}</p>
+        </div>
+        <div className="grid sm:grid-cols-2 gap-3 text-xs">
+          <div className="p-3 rounded-xl bg-zinc-950/60 border border-zinc-800/70">
+            <div className="text-zinc-500 mb-1.5">Primary key</div>
+            <div className="flex flex-wrap gap-1.5">
+              {meta.primaryKey.map((c) => (
+                <span key={c} className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 font-mono">{c}</span>
+              ))}
+            </div>
+          </div>
+          <div className="p-3 rounded-xl bg-zinc-950/60 border border-zinc-800/70">
+            <div className="text-zinc-500 mb-1.5">Foreign keys</div>
+            {meta.foreignKeys.length === 0 ? (
+              <span className="text-zinc-600">None</span>
+            ) : (
+              <ul className="space-y-1 font-mono text-zinc-300">
+                {meta.foreignKeys.map((fk) => (
+                  <li key={fk.column}>{fk.column} <span className="text-zinc-600">→</span> {fk.references}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+
+        <div>
+          <div className="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-2">Recent changes to this table</div>
+          {loading ? <Skeleton rows={3} /> : error ? <ErrorBox message={error} onRetry={reload} /> : changes.length === 0 ? (
+            <p className="text-sm text-zinc-500">No changes in the latest 300 audit rows.</p>
+          ) : (
+            <table className="w-full text-xs text-left">
+              <tbody>
+                {changes.map((r) => (
+                  <tr key={r.log_id} className="border-t border-zinc-800/70 text-zinc-300">
+                    <td className="py-1.5 pr-3 whitespace-nowrap">{fmtDateTime(r.changed_at)}</td>
+                    <td className="py-1.5 pr-3">{r.action}</td>
+                    <td className="py-1.5 font-mono">{r.record_id}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 // ---------- the page ----------
 
 export const AdminDashboard: React.FC = () => {
@@ -405,6 +498,7 @@ export const AdminDashboard: React.FC = () => {
         {tab === 'ab' && <AbTab />}
         {tab === 'audit' && <AuditTab />}
         {tab === 'similarity' && <SimilarityTab />}
+        {tab === 'technical' && <TechnicalTab />}
       </div>
     </div>
   );
