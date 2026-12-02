@@ -1,9 +1,7 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { authApi, setToken, moodApi, suggestionsApi, activityApi, prefsApi } from '../lib/api';
 import { MOOD_COORDINATES, MoodType } from '../lib/mood';
-import { audioSynth } from '../lib/audioSynthesizer';
-import { ytPlayer } from '../lib/youtubePlayer';
-import { audioEngine } from '../lib/audioEngine';
+import { player } from '../lib/player';
 
 export interface ToastMessage {
   id: string;
@@ -23,6 +21,7 @@ interface AppContextType {
   // Playback
   currentSong: any | null;
   isPlaying: boolean;
+  isBuffering: boolean;
   progressSec: number;
   volume: number;
   playSong: (song: any, source?: string, suggestionId?: string | null) => void;
@@ -59,13 +58,6 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | null>(null);
 
-// Stop every sound source, so two songs can never play at once
-const stopAllAudio = () => {
-  audioSynth.stop();
-  ytPlayer.stop();
-  audioEngine.stop()
-};
-
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -78,12 +70,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Playback
   const [currentSong, setCurrentSong] = useState<any | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
   const [progressSec, setProgressSec] = useState(0);
   const [volume, setVolumeState] = useState(0.65);
   const [currentSource, setCurrentSource] = useState('suggestion');
   const [currentSuggestionId, setCurrentSuggestionId] = useState<string | null>(null);
-  // which engine is playing the current song: real YouTube video, or the generated-tone fallback
-  const engineRef = useRef<'youtube' | 'html5' | 'synth' | null>(null);
 
   // UI
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -169,10 +160,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logout = async () => {
     try { await authApi.logout(); } catch {}
-    stopAllAudio();
-    engineRef.current = null;
+    player.stop();
     setCurrentSong(null);
     setIsPlaying(false);
+    setIsBuffering(false);
     setProgressSec(0);
     setCurrentUser(null);
     setSuggestions([]);
@@ -261,66 +252,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // ---------- Playback ----------
+  // ---------- Playback (unified player, task B11) ----------
   const playSong = useCallback((song: any, source = 'suggestion', suggestionId: string | null = null) => {
-    stopAllAudio(); // stop whatever was playing before
     setCurrentSong(song);
     setCurrentSource(source);
     setCurrentSuggestionId(suggestionId);
     setProgressSec(0);
     setIsPlaying(true);
+    void player.play(song);
 
-        const isYoutube = !!song.external_id && (String(song.source || '').toLowerCase() === 'youtube' || !song.audio_url);
-    if (isYoutube) {
-      // YouTube song: play the video
-      engineRef.current = 'youtube';
-      ytPlayer.play(String(song.external_id)).catch((e: any) => {
-        setIsPlaying(false);
-        addToast({ type: 'error', title: 'Player failed', message: e?.message || 'Could not start the YouTube player' });
-      });
-    } else if (song.audio_url) {
-      // Jamendo, Audius or an upload: a normal audio element
-      engineRef.current = 'html5';
-      audioEngine.load(String(song.audio_url));
-      audioEngine.play().catch((e: any) => {
-        setIsPlaying(false);
-        addToast({ type: 'error', title: 'Player failed', message: e?.message || 'Could not play this audio' });
-      });
-    } else {
-      // no video id: fall back to the generated tone
-      engineRef.current = 'synth';
-      if (song.energy != null) {
-        audioSynth.playTrack({ energy: song.energy, happiness: song.happiness, tempo: song.tempo });
-      }
+    // Preload the next suggestion track when possible
+    const idx = suggestions.findIndex((s) => s.song_id === song.song_id);
+    if (idx >= 0 && idx < suggestions.length - 1) {
+      player.preloadNext(suggestions[idx + 1]);
     }
     if (tourStep === 2) setTourStep(3);
-  }, [tourStep, addToast]);
+  }, [suggestions, tourStep]);
 
   const pauseSong = () => {
     setIsPlaying(false);
-    audioSynth.pause();
-    ytPlayer.pause();
-    audioEngine.pause();
+    player.pause();
   };
 
   const resumeSong = () => {
     if (!currentSong) return;
     setIsPlaying(true);
-        if (engineRef.current === 'youtube') {
-      ytPlayer.resume();
-    } else if (engineRef.current === 'html5') {
-      audioEngine.play().catch(() => setIsPlaying(false));
-    } else {
-      audioSynth.playTrack({ energy: currentSong.energy, happiness: currentSong.happiness, tempo: currentSong.tempo });
-    }
+    player.resume(currentSong);
   };
 
   // Cross button: stop everything and close the player. Not recorded as a skip,
   // so it does not affect mood detection.
   const stopSong = () => {
-    stopAllAudio();
-    engineRef.current = null;
+    player.stop();
     setIsPlaying(false);
+    setIsBuffering(false);
     setProgressSec(0);
     setCurrentSong(null);
     setCurrentSuggestionId(null);
@@ -328,20 +293,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const seekSong = (sec: number) => {
     setProgressSec(sec);
-    if (engineRef.current === 'youtube') ytPlayer.seek(sec);
-     else if (engineRef.current === 'html5') audioEngine.seek(sec);
+    player.seek(sec);
   };
 
   const setVolume = (v: number) => {
     setVolumeState(v);
-    audioSynth.setVolume(v);
-    ytPlayer.setVolume(v);
-    audioEngine.setVolume(v);
+    player.setVolume(v);
   };
 
   const skipSong = async () => {
     if (!currentSong) return;
-    stopAllAudio();
+    player.stop();
     setIsPlaying(false);
     try {
       await activityApi.recordPlay({
@@ -360,16 +322,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (tourStep === 3) setTourStep(4);
   };
 
-  // Listen to the YouTube player: keep play/pause in sync, save finished songs, skip blocked videos
+  // Wire unified player callbacks (YouTube + HTML5 + synth)
   useEffect(() => {
-    ytPlayer.setHandlers({
-      onState: (s) => {
-        if (engineRef.current !== 'youtube') return;
-        if (s === 1) setIsPlaying(true);
-        else if (s === 2) setIsPlaying(false);
-      },
+    player.setHandlers({
+      onPlayingChange: (playing) => setIsPlaying(playing),
+      onBuffering: (buffering) => setIsBuffering(buffering),
       onEnded: () => {
-        if (engineRef.current !== 'youtube' || !currentSong) return;
+        if (!currentSong) return;
         activityApi.recordPlay({
           songId: currentSong.song_id,
           listenedSec: currentSong.duration_sec,
@@ -380,49 +339,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsPlaying(false);
         setProgressSec(0);
       },
-      onError: (code) => {
-        if (engineRef.current !== 'youtube') return;
-        addToast({
-          type: 'error',
-          title: "Can't play this video",
-          message: code === 101 || code === 150
-            ? 'The owner does not allow it outside YouTube. Trying the next song.'
-            : 'YouTube could not play it. Trying the next song.',
-        });
-        const idx = suggestions.findIndex((s) => s.song_id === currentSong?.song_id);
-        if (idx >= 0 && idx < suggestions.length - 1) {
-          playSong(suggestions[idx + 1], 'suggestion', suggestions[idx + 1].suggestion_id);
-        } else {
-          setIsPlaying(false);
+      onError: (title, message, shouldAdvance) => {
+        addToast({ type: 'error', title, message });
+        if (shouldAdvance) {
+          const idx = suggestions.findIndex((s) => s.song_id === currentSong?.song_id);
+          if (idx >= 0 && idx < suggestions.length - 1) {
+            playSong(suggestions[idx + 1], 'suggestion', suggestions[idx + 1].suggestion_id);
+            return;
+          }
         }
-      },
-    });
-  }, [currentSong, currentSource, currentSuggestionId, suggestions, playSong, addToast]);
-
-    // Listen to the HTML5 audio element (Jamendo, Audius, uploads)
-  useEffect(() => {
-    audioEngine.setHandlers({
-      onEnded: () => {
-        if (engineRef.current !== 'html5' || !currentSong) return;
-        activityApi.recordPlay({
-          songId: currentSong.song_id,
-          listenedSec: currentSong.duration_sec,
-          completed: true,
-          source: currentSource,
-          suggestionId: currentSuggestionId,
-        }).catch(() => {});
         setIsPlaying(false);
-        setProgressSec(0);
-      },
-      onError: (message) => {
-        if (engineRef.current !== 'html5') return;
-        addToast({ type: 'error', title: "Can't play this song", message: `${message}. Trying the next song.` });
-        const idx = suggestions.findIndex((s) => s.song_id === currentSong?.song_id);
-        if (idx >= 0 && idx < suggestions.length - 1) {
-          playSong(suggestions[idx + 1], 'suggestion', suggestions[idx + 1].suggestion_id);
-        } else {
-          setIsPlaying(false);
-        }
       },
     });
   }, [currentSong, currentSource, currentSuggestionId, suggestions, playSong, addToast]);
@@ -431,13 +357,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (!isPlaying || !currentSong) return;
     const id = window.setInterval(() => {
-            if (engineRef.current === 'html5') {
-        setProgressSec(Math.floor(audioEngine.getTime()));
-        return;
-      }
-      if (engineRef.current === 'youtube') {
-        // real position comes from the YouTube player
-        setProgressSec(Math.floor(ytPlayer.getTime()));
+      const eng = player.getEngine();
+      if (eng === 'html5' || eng === 'youtube') {
+        setProgressSec(Math.floor(player.getTime()));
         return;
       }
       setProgressSec((prev) => {
@@ -449,7 +371,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             source: currentSource,
             suggestionId: currentSuggestionId,
           }).catch(() => {});
-          audioSynth.stop();
+          player.stop();
           setIsPlaying(false);
           return 0;
         }
@@ -470,6 +392,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         logout,
         currentSong,
         isPlaying,
+        isBuffering,
         progressSec,
         volume,
         playSong,

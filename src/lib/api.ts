@@ -80,6 +80,16 @@ export const catalogApi = {
     if (params?.region && params.region !== 'all') qs.set('region', params.region);
     return request<any[]>(`/songs?${qs}`);
   },
+  stream: (songId: string) =>
+    request<{ stream_url: string; expires_in: number | null }>(`/songs/${encodeURIComponent(songId)}/stream`),
+};
+
+export const reportsApi = {
+  create: (songId: string, reason: string, note?: string) =>
+    request<{ report_id: string }>('/reports', {
+      method: 'POST',
+      body: JSON.stringify({ songId, reason, note: note?.trim() || undefined }),
+    }),
 };
 export const prefsApi = {
   get: () => request<{ region: string }>('/preferences'),
