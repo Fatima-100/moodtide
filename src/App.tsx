@@ -13,12 +13,15 @@ import { TourGuide } from './components/TourGuide';
 import { AuthModal } from './components/AuthModal';
 import { HowItWorks } from './components/HowItWorks';
 import { FeedbackWidget } from './components/FeedbackWidget';
+import { UpgradeModal } from './components/UpgradeModal';
 import { PlayerHome } from './pages/PlayerHome';
 import { PlaylistsPage } from './pages/PlaylistsPage';
 import { MoodJourneyPage } from './pages/MoodJourneyPage';
 import { MoodDiaryPage } from './pages/MoodDiaryPage';
 import { IslamicPage } from './pages/IslamicPage';
 import { AdminDashboard } from './pages/AdminDashboard';
+import { PricingPage } from './pages/PricingPage';
+import { AccountPage } from './pages/AccountPage';
 import { MOOD_COORDINATES } from './lib/mood';
 import { BrowsePage } from './pages/BrowsePage';
 import { UiShowcasePage } from './pages/UiShowcasePage';
@@ -65,12 +68,15 @@ const MainLayout: React.FC = () => {
         {currentTab === 'journey' && <MoodJourneyPage />}
         {currentTab === 'diary' && <MoodDiaryPage />}
         {currentTab === 'islamic' && <IslamicPage />}
+        {currentTab === 'pricing' && <PricingPage />}
+        {currentTab === 'account' && <AccountPage onGoPricing={() => setCurrentTab('pricing')} />}
         {currentTab === 'admin' && isAdmin && <AdminDashboard />}
       </main>
 
       <Footer />
       <PlayerBar />
       <FeedbackWidget page={currentTab} />
+      <UpgradeModal onSeePremium={() => setCurrentTab('pricing')} />
       <SqlModal />
       <HowItWorks />
       <TourGuide onNavigateTab={setCurrentTab} />

@@ -3,11 +3,17 @@ const API_BASE = import.meta.env.VITE_API_URL || '/api';
 export class ApiError extends Error {
   status: number;
   code?: string;
-  constructor(message: string, status: number, code?: string) {
+  metric?: string;
+  limit?: number;
+  used?: number;
+  constructor(message: string, status: number, code?: string, extra?: { metric?: string; limit?: number; used?: number }) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    this.metric = extra?.metric;
+    this.limit = extra?.limit;
+    this.used = extra?.used;
   }
 }
 const browserTz = (): string | undefined => {
@@ -38,7 +44,21 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
       setToken(null);
       window.dispatchEvent(new Event('moodtide:unauthorized'));
     }
-    throw new ApiError(body.error || body.message || `HTTP ${res.status}`, res.status, body.code);
+    if (res.status === 402 && body.code === 'LIMIT_REACHED') {
+      window.dispatchEvent(new CustomEvent('moodtide:limit_reached', {
+        detail: {
+          metric: body.metric,
+          limit: body.limit,
+          used: body.used,
+          message: body.error || body.message || 'Daily plan limit reached',
+        },
+      }));
+    }
+    throw new ApiError(body.error || body.message || `HTTP ${res.status}`, res.status, body.code, {
+      metric: body.metric,
+      limit: body.limit,
+      used: body.used,
+    });
   }
   if (res.status === 204) return undefined as T;
   return res.json();
@@ -166,4 +186,32 @@ export const playlistsApi = {
   removeSong: (playlistId: string, songId: string) =>
     request(`/playlists/${playlistId}/songs/${songId}`, { method: 'DELETE' }),
   remove: (id: string) => request(`/playlists/${id}`, { method: 'DELETE' }),
+};
+
+export interface PlanStateResponse {
+  plan: { plan_id: string; name: string; price_pkr_mock: number };
+  subscription: {
+    status: string;
+    started_at: string;
+    ends_at: string | null;
+    cancel_at_period_end: boolean;
+  } | null;
+  limits: { refreshes: number | null; skips: number | null; journeys: number | null; playlists: number | null };
+  usage: { refreshes: number; skips: number; journeys: number; playlists: number };
+  day: string;
+}
+
+export const billingApi = {
+  myPlan: () => request<PlanStateResponse>('/me/plan'),
+  checkout: (payload: { plan_id: string; card_number: string; expiry: string; cvc: string }) =>
+    request<{ invoice: any; subscription: any }>('/billing/checkout', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  cancel: () =>
+    request<{ status: string; cancel_at_period_end: boolean; ends_at: string }>('/billing/cancel', {
+      method: 'POST',
+    }),
+  invoices: () =>
+    request<Array<{ invoice_id: string; amount_mock: number; status: string; created_at: string }>>('/billing/invoices'),
 };

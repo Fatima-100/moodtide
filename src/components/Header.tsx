@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Waves, Sparkles, User as UserIcon, Shield, ChevronDown, HelpCircle, LogOut, LogIn } from 'lucide-react';
+import { Waves, User as UserIcon, Shield, ChevronDown, HelpCircle, LogOut, LogIn, Crown, Settings } from 'lucide-react';
 import { useViewMode } from '../lib/viewMode';
+import { formatLimitMeter } from '../lib/planLimits';
 
 interface HeaderProps {
   currentTab: string;
@@ -10,11 +11,12 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenAuth }) => {
-  const { currentUser, isAuthenticated, currentMood, startTour, logout } = useApp();
+  const { currentUser, isAuthenticated, currentMood, planInfo, logout } = useApp();
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const { simple, setMode, openGuide } = useViewMode();
 
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role_id === 'rol_1';
+  const isPremium = planInfo?.plan?.plan_id === 'plan_premium';
 
   const moodBadgeColors: Record<string, string> = {
     happy: 'text-amber-400 border-amber-500/30 bg-amber-500/10',
@@ -31,6 +33,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
     { id: 'journey', label: 'Mood Journey' },
     { id: 'diary', label: 'Mood Diary' },
     { id: 'islamic', label: 'Islamic Library' },
+    { id: 'pricing', label: 'Pricing' },
     ...(isAdmin ? [{ id: 'admin', label: 'Admin Dashboard' }] : []),
   ];
 
@@ -68,6 +71,21 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
 
         {/* Right side */}
         <div className="flex items-center gap-3">
+          {isAuthenticated && planInfo && (
+            <button
+              type="button"
+              onClick={() => onTabChange('pricing')}
+              title="View plan and pricing"
+              className={`hidden md:flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition ${
+                isPremium
+                  ? 'border-amber-400/40 bg-amber-500/15 text-amber-300'
+                  : 'border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-teal-400/50'
+              }`}
+            >
+              {isPremium && <Crown className="w-3 h-3" />}
+              {planInfo.plan.name}
+            </button>
+          )}
           {isAuthenticated && (
             <div className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium capitalize font-mono ${moodBadgeColors[currentMood] || 'text-zinc-300 border-zinc-800'}`}>
               <span className="w-1.5 h-1.5 rounded-full bg-current opacity-80" />
@@ -104,13 +122,38 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                     <div className="px-3 py-2 border-b border-zinc-800 text-xs">
                       <p className="font-semibold text-zinc-100">{currentUser.username}</p>
                       <p className="text-zinc-400 text-[11px] truncate">{currentUser.email}</p>
+                      {planInfo && (
+                        <p className="text-[11px] text-teal-400 font-mono mt-1">
+                          {planInfo.plan.name} · {formatLimitMeter({ metric: 'skips', used: planInfo.usage.skips, limit: planInfo.limits.skips })}
+                        </p>
+                      )}
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserDropdownOpen(false);
+                        onTabChange('account');
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg mt-1"
+                    >
+                      <Settings className="w-3.5 h-3.5 text-zinc-400" /> Account &amp; Invoices
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserDropdownOpen(false);
+                        onTabChange('pricing');
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-amber-300 hover:bg-zinc-800 rounded-lg"
+                    >
+                      <Crown className="w-3.5 h-3.5" /> {isPremium ? 'Manage Plan' : 'Upgrade to Premium'}
+                    </button>
                     <button
                       onClick={async () => {
                         setUserDropdownOpen(false);
                         await logout();
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-red-300 hover:bg-zinc-800 rounded-lg mt-1"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-red-300 hover:bg-zinc-800 rounded-lg mt-1 border-t border-zinc-800"
                     >
                       <LogOut className="w-3.5 h-3.5" /> Sign out
                     </button>

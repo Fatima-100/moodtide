@@ -6,6 +6,7 @@ import { api, setToken } from '../lib/api';
 import { Button, Toast } from '../components/ui';
 import { formatLimitMeter, isAtLimit, isLimitReachedError, remainingCount } from '../lib/planLimits';
 import { track, trackImpressionOnce, flushEvents, _resetEventsForTest, _getQueueLengthForTest } from '../lib/events';
+import { formatCardNumber, isValidLuhn } from '../lib/cardUtils';
 
 afterEach(() => {
   cleanup();
@@ -98,5 +99,12 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
     expect(String(url)).toContain('/events');
     expect((init as RequestInit).keepalive).toBe(true);
     expect((init as RequestInit).headers).toMatchObject({ Authorization: 'Bearer evt-token' });
+  });
+
+  it('7. cardUtils formats card numbers in groups of four and validates Luhn', () => {
+    expect(formatCardNumber('4242424242424242')).toBe('4242 4242 4242 4242');
+    expect(isValidLuhn('4242 4242 4242 4242')).toBe(true);
+    expect(isValidLuhn('4242 4242 4242 4243')).toBe(false);
+    expect(isValidLuhn('1234')).toBe(false);
   });
 });
