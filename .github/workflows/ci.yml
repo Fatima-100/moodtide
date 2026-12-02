@@ -93,8 +93,30 @@ jobs:
       - name: Run tests
         run: npm test
 
-  # Person B: add the frontend lint and build job here, as a second job.
-  # frontend:
-  #   name: Frontend lint and build
-  #   runs-on: ubuntu-latest
-  #   steps: [...]
+  # Person B (B8): frontend lint, tests, and build
+  frontend:
+    name: Frontend lint, tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Production build
+        run: npm run build

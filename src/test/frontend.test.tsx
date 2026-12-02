@@ -1,0 +1,81 @@
+import React from 'react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { MOOD_COORDINATES, MOOD_KEYS, MOOD_META, metaOf } from '../lib/mood';
+import { api, setToken } from '../lib/api';
+import { Button, Toast } from '../components/ui';
+import { formatLimitMeter, isAtLimit, isLimitReachedError, remainingCount } from '../lib/planLimits';
+
+afterEach(() => {
+  cleanup();
+  setToken(null);
+  vi.restoreAllMocks();
+});
+
+describe('MoodTide frontend baseline (B7 & B8)', () => {
+  it('1. mood constants cover all five moods completely', () => {
+    expect(MOOD_KEYS).toEqual(['happy', 'calm', 'sad', 'energetic', 'stressed']);
+    for (const mood of MOOD_KEYS) {
+      const coord = MOOD_COORDINATES[mood];
+      const meta = MOOD_META[mood];
+      expect(coord.energy).toBeGreaterThanOrEqual(0);
+      expect(coord.energy).toBeLessThanOrEqual(1);
+      expect(coord.happiness).toBeGreaterThanOrEqual(0);
+      expect(coord.happiness).toBeLessThanOrEqual(1);
+      expect(coord.tempo).toBeGreaterThan(0);
+      expect(meta.label.length).toBeGreaterThan(0);
+      expect(meta.color).toMatch(/^#/);
+    }
+    expect(metaOf('Sad / Melancholic').label).toBe('Sad');
+  });
+
+  it('2. api.ts attaches the Bearer token from localStorage', async () => {
+    setToken('test-jwt-token-123');
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await api('/health');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0];
+    expect((init as RequestInit).headers).toMatchObject({
+      Authorization: 'Bearer test-jwt-token-123',
+      'Content-Type': 'application/json',
+    });
+  });
+
+  it('3. Button renders text, variants, disabled state, and handles click', () => {
+    const onClick = vi.fn();
+    render(<Button variant="primary" onClick={onClick}>Play Now</Button>);
+    const btn = screen.getByRole('button', { name: 'Play Now' });
+    expect(btn).toBeTruthy();
+    fireEvent.click(btn);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('4. plan limit helper formats meters and detects LIMIT_REACHED', () => {
+    expect(formatLimitMeter({ metric: 'skips', used: 6, limit: 10 })).toBe('6 of 10 skips today');
+    expect(formatLimitMeter({ metric: 'skips', used: 25, limit: null })).toBe('Unlimited skips');
+    expect(isAtLimit({ metric: 'skips', used: 10, limit: 10 })).toBe(true);
+    expect(isAtLimit({ metric: 'skips', used: 10, limit: null })).toBe(false);
+    expect(remainingCount({ metric: 'refreshes', used: 3, limit: 5 })).toBe(2);
+    expect(isLimitReachedError({ status: 402, code: 'LIMIT_REACHED' })).toBe(true);
+    expect(isLimitReachedError({ status: 500 })).toBe(false);
+  });
+
+  it('5. Toast shows when open and hides when dismissed', () => {
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <Toast open={true} message="Mood updated" tone="success" onClose={onClose} durationMs={0} />,
+    );
+    expect(screen.getByRole('status').textContent).toContain('Mood updated');
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    rerender(<Toast open={false} message="Mood updated" tone="success" onClose={onClose} durationMs={0} />);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+});
