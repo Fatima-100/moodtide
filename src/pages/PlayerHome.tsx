@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { MoodType } from '../lib/mood';
 import { useViewMode } from '../lib/viewMode';
 import { AddToPlaylistButton } from '../components/AddToPlaylistButton';
+import { SimilarTracks } from '../components/SimilarTracks';
+import { trackImpressionOnce } from '../lib/events';
 import {
   Play, Pause, Star, Sparkles, Activity, Compass, Smile, CloudRain, Flame,
   AlertCircle, HelpCircle, Music2, RefreshCw, Loader2,
@@ -37,19 +39,41 @@ const tempoWord = (bpm?: number) => (!bpm ? '' : bpm < 80 ? 'Slow' : bpm < 110 ?
 export const PlayerHome: React.FC = () => {
   const {
     currentUser, isAuthenticated, currentMood, latestMoodScore, suggestions, batch,
-    checkinMood, runMoodDetection, refreshSuggestions, regionPref, setRegionPref, playSong, currentSong, isPlaying,
+    checkinMood, correctMood, runMoodDetection, refreshSuggestions, regionPref, setRegionPref, playSong, currentSong, isPlaying,
     pauseSong, resumeSong, rateSong,
   } = useApp();
   const { simple } = useViewMode();
 
   const [energy, setEnergy] = useState(3);
   const [busyMood, setBusyMood] = useState<string | null>(null);
+  const [correctOpen, setCorrectOpen] = useState(false);
+  const [correcting, setCorrecting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [genre, setGenre] = useState<string | null>(null);
   const [reasonOpen, setReasonOpen] = useState<string | null>(null);
   const [rated, setRated] = useState<Record<string, number>>({});
   const [hoverStar, setHoverStar] = useState<{ id: string; n: number } | null>(null);
   const [shown, setShown] = useState(10); // how many suggestions are visible
+
+  // B15: log impressions once per visible suggestion card
+  useEffect(() => {
+    if (!isAuthenticated || !suggestions.length) return;
+    suggestions.slice(0, shown).forEach((s: any, idx: number) => {
+      if (s?.song_id) trackImpressionOnce(s.song_id, s.suggestion_id, idx);
+    });
+  }, [isAuthenticated, suggestions, shown]);
+
+  const handleCorrectMood = async (m: MoodType) => {
+    setCorrecting(true);
+    try {
+      await correctMood(m);
+      setCorrectOpen(false);
+      setGenre(null);
+      setShown(10);
+    } finally {
+      setCorrecting(false);
+    }
+  };
 
   if (!isAuthenticated || !currentUser) {
     return (
@@ -166,15 +190,44 @@ export const PlayerHome: React.FC = () => {
             </p>
           )}
         </div>
-        <div className="flex gap-2 shrink-0">
+        <div className="flex flex-wrap gap-2 shrink-0">
           <button onClick={playMix} disabled={!suggestions.length} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-teal-500 text-zinc-950 text-sm font-semibold hover:bg-teal-400 disabled:opacity-50">
             <Play className="w-4 h-4 fill-current" /> Play my mood mix
+          </button>
+          <button
+            type="button"
+            onClick={() => setCorrectOpen((o) => !o)}
+            aria-expanded={correctOpen}
+            className="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-teal-500/50 text-xs font-medium text-zinc-300"
+          >
+            Not my mood?
           </button>
           <button onClick={() => refresh(runMoodDetection)} disabled={refreshing} className="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-xs font-medium text-zinc-300 disabled:opacity-60">
             {simple ? 'Re-check my mood' : 'Re-evaluate'}
           </button>
         </div>
       </section>
+
+      {/* B16: One-tap "Not my mood" correction row */}
+      {correctOpen && (
+        <section aria-label="Correct your mood" className="rounded-2xl bg-zinc-900/70 border border-teal-500/30 p-4 flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-zinc-300 mr-1">Pick how you actually feel:</span>
+          {MOODS.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              disabled={correcting}
+              onClick={() => handleCorrectMood(m.id)}
+              className="px-3 py-1.5 rounded-full text-xs font-medium border border-zinc-700 bg-zinc-950 text-zinc-200 hover:border-teal-400 hover:text-teal-300 disabled:opacity-50 transition"
+            >
+              {m.label}
+            </button>
+          ))}
+        </section>
+      )}
+
+      {/* B18: Similar tracks ("More like this") for the currently playing song */}
+      <SimilarTracks />
 
       {/* Suggestions */}
       <section className="space-y-4">
@@ -243,6 +296,41 @@ export const PlayerHome: React.FC = () => {
                           <div className="h-full bg-teal-400" style={{ width: `${match}%` }} />
                         </div>
                         <span className="text-[10px] text-zinc-400 font-mono">{match}% match</span>
+                      </div>
+                    )}
+
+                    {/* B17: Up to two "Why this song" reason chips */}
+                    {Array.isArray(sug.reasons) && sug.reasons.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {sug.reasons.slice(0, 2).map((r: any, idx: number) => (
+                          <span
+                            key={r.reason_id || idx}
+                            className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] bg-zinc-800/90 text-zinc-300 border border-zinc-700/70 max-w-full truncate"
+                            title={r.reason_text}
+                          >
+                            {r.reason_text}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* B17: Component score breakdown bars in Technical view */}
+                    {!simple && sug.taste_score != null && (
+                      <div className="mt-2 grid grid-cols-5 gap-1.5 text-[9px] font-mono text-zinc-500">
+                        {[
+                          { label: 'taste', val: Number(sug.taste_score || 0), color: 'bg-sky-400' },
+                          { label: 'mood', val: Number(sug.mood_match_score || 0), color: 'bg-teal-400' },
+                          { label: 'sim', val: Number(sug.similar_users_score || 0), color: 'bg-indigo-400' },
+                          { label: 'fresh', val: Number(sug.freshness_score || 0), color: 'bg-emerald-400' },
+                          { label: 'pen', val: Number(sug.recent_penalty || 0), color: 'bg-rose-400' },
+                        ].map((b) => (
+                          <div key={b.label} className="space-y-0.5">
+                            <div className="h-1 rounded bg-zinc-800 overflow-hidden">
+                              <div className={`h-full ${b.color}`} style={{ width: `${Math.min(100, Math.round(b.val * 100))}%` }} />
+                            </div>
+                            <span>{b.label}</span>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>

@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { authApi, setToken, moodApi, suggestionsApi, activityApi, prefsApi } from '../lib/api';
 import { MOOD_COORDINATES, MoodType } from '../lib/mood';
 import { player } from '../lib/player';
+import { track } from '../lib/events';
 
 export interface ToastMessage {
   id: string;
@@ -38,6 +39,7 @@ interface AppContextType {
   suggestions: any[];
   batch: any | null;
   checkinMood: (mood: MoodType, energy?: number) => Promise<void>;
+  correctMood: (mood: MoodType) => Promise<void>;
   refreshSuggestions: () => Promise<void>;
   regionPref: string;
   setRegionPref: (region: string) => Promise<void>;
@@ -192,6 +194,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const sug = await suggestionsApi.list();
       setBatch(sug.batch);
       setSuggestions(sug.suggestions || []);
+      track('checkin', { value: energy, context: { mood } });
       addToast({
         type: 'success',
         title: 'Mood checked in',
@@ -200,6 +203,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (tourStep === 1) setTourStep(2);
     } catch (e: any) {
       addToast({ type: 'error', title: 'Check-in failed', message: e.message });
+    }
+  };
+
+  const correctMood = async (mood: MoodType) => {
+    try {
+      const res = await moodApi.correct(mood);
+      setCurrentMood(mood);
+      setLatestMoodScore((prev: any) => ({ ...(prev || {}), detected_mood: mood, mood_score: 60 }));
+      if (res?.batch) setBatch(res.batch);
+      if (Array.isArray(res?.suggestions)) setSuggestions(res.suggestions);
+      else {
+        const sug = await suggestionsApi.list();
+        setBatch(sug.batch);
+        setSuggestions(sug.suggestions || []);
+      }
+      addToast({
+        type: 'success',
+        title: 'Mood updated',
+        message: `Switched your mix to "${mood}".`,
+      });
+    } catch (e: any) {
+      addToast({ type: 'error', title: 'Could not update mood', message: e.message });
     }
   };
 
@@ -245,6 +270,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const rateSong = async (songId: string, stars: number, suggestionId: string | null = null) => {
     try {
       await activityApi.rate(songId, stars, suggestionId);
+      if (stars >= 4) track('like', { song_id: songId, suggestion_id: suggestionId, value: stars });
       addToast({ type: 'success', title: `Rated ${stars}★`, message: 'Rating saved' });
       if (tourStep === 4) setTourStep(5);
     } catch (e: any) {
@@ -260,6 +286,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setProgressSec(0);
     setIsPlaying(true);
     void player.play(song);
+    if (song?.song_id) {
+      track('play_start', { song_id: song.song_id, suggestion_id: suggestionId, context: { from: source } });
+    }
 
     // Preload the next suggestion track when possible
     const idx = suggestions.findIndex((s) => s.song_id === song.song_id);
@@ -305,6 +334,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!currentSong) return;
     player.stop();
     setIsPlaying(false);
+    track('skip', { song_id: currentSong.song_id, suggestion_id: currentSuggestionId, value: progressSec });
     try {
       await activityApi.recordPlay({
         songId: currentSong.song_id,
@@ -329,6 +359,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       onBuffering: (buffering) => setIsBuffering(buffering),
       onEnded: () => {
         if (!currentSong) return;
+        track('play_end', { song_id: currentSong.song_id, suggestion_id: currentSuggestionId, value: currentSong.duration_sec });
         activityApi.recordPlay({
           songId: currentSong.song_id,
           listenedSec: currentSong.duration_sec,
@@ -408,6 +439,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         suggestions,
         batch,
         checkinMood,
+        correctMood,
         refreshSuggestions,
         regionPref,
         setRegionPref,

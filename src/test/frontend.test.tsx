@@ -5,10 +5,12 @@ import { MOOD_COORDINATES, MOOD_KEYS, MOOD_META, metaOf } from '../lib/mood';
 import { api, setToken } from '../lib/api';
 import { Button, Toast } from '../components/ui';
 import { formatLimitMeter, isAtLimit, isLimitReachedError, remainingCount } from '../lib/planLimits';
+import { track, trackImpressionOnce, flushEvents, _resetEventsForTest, _getQueueLengthForTest } from '../lib/events';
 
 afterEach(() => {
   cleanup();
   setToken(null);
+  _resetEventsForTest();
   vi.restoreAllMocks();
 });
 
@@ -77,5 +79,24 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
 
     rerender(<Toast open={false} message="Mood updated" tone="success" onClose={onClose} durationMs={0} />);
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('6. events.ts deduplicates impressions and flushes with Bearer auth & keepalive', async () => {
+    setToken('evt-token');
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 201, json: async () => ({ inserted: 2 }) });
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(trackImpressionOnce('sng_1', 'sug_1', 0)).toBe(true);
+    expect(trackImpressionOnce('sng_1', 'sug_1', 0)).toBe(false); // deduped
+    track('play_start', { song_id: 'sng_1', suggestion_id: 'sug_1' });
+    expect(_getQueueLengthForTest()).toBe(2);
+
+    await flushEvents(true);
+    expect(_getQueueLengthForTest()).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toContain('/events');
+    expect((init as RequestInit).keepalive).toBe(true);
+    expect((init as RequestInit).headers).toMatchObject({ Authorization: 'Bearer evt-token' });
   });
 });
