@@ -28,6 +28,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
 
   const navLinks = [
     { id: 'player', label: simple ? 'Home' : 'Player Home' },
+    { id: 'clips', label: 'Clips' },
     { id: 'browse', label: 'Browse' },
     { id: 'playlists', label: 'Playlists' },
     { id: 'journey', label: 'Mood Journey' },
@@ -132,9 +133,19 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                       type="button"
                       onClick={() => {
                         setUserDropdownOpen(false);
+                        onTabChange('onboarding');
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-teal-300 hover:bg-zinc-800 rounded-lg mt-1"
+                    >
+                      <Waves className="w-3.5 h-3.5" /> Taste Quiz
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserDropdownOpen(false);
                         onTabChange('account');
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg mt-1"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg"
                     >
                       <Settings className="w-3.5 h-3.5 text-zinc-400" /> Account &amp; Invoices
                     </button>
