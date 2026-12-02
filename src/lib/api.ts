@@ -82,6 +82,8 @@ export const catalogApi = {
   },
   stream: (songId: string) =>
     request<{ stream_url: string; expires_in: number | null }>(`/songs/${encodeURIComponent(songId)}/stream`),
+  similar: (songId: string, limit = 5) =>
+    request<{ songs?: any[]; similar?: any[] } | any[]>(`/songs/${encodeURIComponent(songId)}/similar?limit=${limit}`),
 };
 
 export const reportsApi = {
@@ -89,6 +91,14 @@ export const reportsApi = {
     request<{ report_id: string }>('/reports', {
       method: 'POST',
       body: JSON.stringify({ songId, reason, note: note?.trim() || undefined }),
+    }),
+};
+
+export const feedbackApi = {
+  create: (page: string, rating: number, text?: string) =>
+    request<{ feedback_id: string }>('/feedback', {
+      method: 'POST',
+      body: JSON.stringify({ page, rating, text: text?.trim() || undefined }),
     }),
 };
 export const prefsApi = {
@@ -103,6 +113,11 @@ export const moodApi = {
     request<any>('/checkins', {
       method: 'POST',
       body: JSON.stringify({ mood, energy }),
+    }),
+  correct: (mood: string) =>
+    request<{ mood: string; batch: any; suggestions: any[] }>('/mood/correct', {
+      method: 'POST',
+      body: JSON.stringify({ mood }),
     }),
 };
 

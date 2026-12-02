@@ -12,6 +12,7 @@ import { SqlModal } from './components/SqlModal';
 import { TourGuide } from './components/TourGuide';
 import { AuthModal } from './components/AuthModal';
 import { HowItWorks } from './components/HowItWorks';
+import { FeedbackWidget } from './components/FeedbackWidget';
 import { PlayerHome } from './pages/PlayerHome';
 import { PlaylistsPage } from './pages/PlaylistsPage';
 import { MoodJourneyPage } from './pages/MoodJourneyPage';
@@ -69,6 +70,7 @@ const MainLayout: React.FC = () => {
 
       <Footer />
       <PlayerBar />
+      <FeedbackWidget page={currentTab} />
       <SqlModal />
       <HowItWorks />
       <TourGuide onNavigateTab={setCurrentTab} />
