@@ -9,6 +9,7 @@ coverage/
 dryrun.txt
 catalog.sql
 moodtide-backend/server/scripts/.load-users.json
+moodtide-backend/server/scripts/.audius-cache.json
 
 # database backups hold emails and password hashes (A44)
 backups/
