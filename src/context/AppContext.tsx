@@ -1,8 +1,9 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { authApi, setToken, moodApi, suggestionsApi, activityApi, prefsApi } from '../lib/api';
+import { authApi, setToken, moodApi, suggestionsApi, activityApi, prefsApi, billingApi, PlanStateResponse } from '../lib/api';
 import { MOOD_COORDINATES, MoodType } from '../lib/mood';
 import { player } from '../lib/player';
 import { track } from '../lib/events';
+import { isLimitReachedError } from '../lib/planLimits';
 
 export interface ToastMessage {
   id: string;
@@ -45,6 +46,11 @@ interface AppContextType {
   setRegionPref: (region: string) => Promise<void>;
   runMoodDetection: () => Promise<void>;
   rateSong: (songId: string, stars: number, suggestionId?: string | null) => Promise<void>;
+  // SaaS Plan & Limits (B21-B22)
+  planInfo: PlanStateResponse | null;
+  refreshPlan: () => Promise<void>;
+  limitReached: { metric?: string; limit?: number; used?: number; message: string } | null;
+  dismissLimitModal: () => void;
   // UI
   toasts: ToastMessage[];
   addToast: (t: Omit<ToastMessage, 'id'>) => void;
@@ -68,6 +74,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [batch, setBatch] = useState<any | null>(null);
   const [regionPref, setRegionPrefState] = useState('all');
+  const [planInfo, setPlanInfo] = useState<PlanStateResponse | null>(null);
+  const [limitReached, setLimitReached] = useState<{ metric?: string; limit?: number; used?: number; message: string } | null>(null);
 
   // Playback
   const [currentSong, setCurrentSong] = useState<any | null>(null);
@@ -113,12 +121,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     })();
   }, []);
 
+  const refreshPlan = useCallback(async () => {
+    try {
+      const p = await billingApi.myPlan();
+      setPlanInfo(p);
+    } catch {
+      // ignore if logged out or endpoint unavailable
+    }
+  }, []);
+
   async function loadUserData() {
     try {
-      const [mood, sug, prefs] = await Promise.all([
+      const [mood, sug, prefs, plan] = await Promise.all([
         moodApi.current().catch(() => null),
         suggestionsApi.list().catch(() => ({ batch: null, suggestions: [] })),
         prefsApi.get().catch(() => ({ region: 'all' })),
+        billingApi.myPlan().catch(() => null),
       ]);
       if (mood?.detected_mood) {
         setCurrentMood(mood.detected_mood);
@@ -127,6 +145,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setBatch(sug.batch);
       setSuggestions(sug.suggestions || []);
       setRegionPrefState(prefs?.region ?? 'all');
+      if (plan) setPlanInfo(plan);
     } catch (e) {
       console.error('Failed to load user data', e);
     }
@@ -173,13 +192,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setLatestMoodScore(null);
     setCurrentMood('calm');
     setRegionPrefState('all');
+    setPlanInfo(null);
+    setLimitReached(null);
     addToast({ type: 'info', title: 'Signed out', message: 'Session closed' });
   };
 
   useEffect(() => {
     const onUnauthorized = () => { logout(); };
+    const onLimitReached = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail) setLimitReached(detail);
+    };
     window.addEventListener('moodtide:unauthorized', onUnauthorized);
-    return () => window.removeEventListener('moodtide:unauthorized', onUnauthorized);
+    window.addEventListener('moodtide:limit_reached', onLimitReached);
+    return () => {
+      window.removeEventListener('moodtide:unauthorized', onUnauthorized);
+      window.removeEventListener('moodtide:limit_reached', onLimitReached);
+    };
   }, []);
 
   const checkinMood = async (mood: MoodType, energy = 3) => {
@@ -234,9 +263,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const sug = await suggestionsApi.list();
       setBatch(sug.batch);
       setSuggestions(sug.suggestions || []);
+      void refreshPlan();
       addToast({ type: 'info', title: 'Suggestions refreshed', message: 'New recommendation batch ready' });
     } catch (e: any) {
-      addToast({ type: 'error', title: 'Refresh failed', message: e.message });
+      if (!isLimitReachedError(e)) {
+        addToast({ type: 'error', title: 'Refresh failed', message: e.message });
+      }
     }
   };
 
@@ -332,9 +364,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const skipSong = async () => {
     if (!currentSong) return;
-    player.stop();
-    setIsPlaying(false);
-    track('skip', { song_id: currentSong.song_id, suggestion_id: currentSuggestionId, value: progressSec });
+    // B22: record skip FIRST so if 402 LIMIT_REACHED is returned, the current song keeps playing
     try {
       await activityApi.recordPlay({
         songId: currentSong.song_id,
@@ -343,7 +373,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         source: currentSource,
         suggestionId: currentSuggestionId,
       });
-    } catch {}
+    } catch (e: any) {
+      if (isLimitReachedError(e)) {
+        void refreshPlan();
+        return; // UpgradeModal is opened by the 402 listener; playback continues uninterrupted
+      }
+    }
+    player.stop();
+    setIsPlaying(false);
+    track('skip', { song_id: currentSong.song_id, suggestion_id: currentSuggestionId, value: progressSec });
+    void refreshPlan();
     // play next suggestion if available
     const idx = suggestions.findIndex((s) => s.song_id === currentSong.song_id);
     if (idx >= 0 && idx < suggestions.length - 1) {
@@ -445,6 +484,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setRegionPref,
         runMoodDetection,
         rateSong,
+        planInfo,
+        refreshPlan,
+        limitReached,
+        dismissLimitModal: () => setLimitReached(null),
         toasts,
         addToast,
         removeToast,
