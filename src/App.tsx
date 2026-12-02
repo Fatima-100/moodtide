@@ -22,6 +22,8 @@ import { IslamicPage } from './pages/IslamicPage';
 import { AdminDashboard } from './pages/AdminDashboard';
 import { PricingPage } from './pages/PricingPage';
 import { AccountPage } from './pages/AccountPage';
+import { OnboardingPage } from './pages/OnboardingPage';
+import { ClipsFeedPage } from './pages/ClipsFeedPage';
 import { MOOD_COORDINATES } from './lib/mood';
 import { BrowsePage } from './pages/BrowsePage';
 import { UiShowcasePage } from './pages/UiShowcasePage';
@@ -63,6 +65,8 @@ const MainLayout: React.FC = () => {
 
       <main className="flex-1 relative z-10 pb-28">
         {currentTab === 'player' && <PlayerHome />}
+        {currentTab === 'clips' && <ClipsFeedPage />}
+        {currentTab === 'onboarding' && <OnboardingPage onDone={() => setCurrentTab('player')} />}
         {currentTab === 'browse' && <BrowsePage />}
         {currentTab === 'playlists' && <PlaylistsPage />}
         {currentTab === 'journey' && <MoodJourneyPage />}

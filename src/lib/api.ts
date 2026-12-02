@@ -215,3 +215,23 @@ export const billingApi = {
   invoices: () =>
     request<Array<{ invoice_id: string; amount_mock: number; status: string; created_at: string }>>('/billing/invoices'),
 };
+
+export const onboardingApi = {
+  get: () =>
+    request<{ completed: boolean; languages?: string[]; genres?: string[]; listening_times?: string[] }>('/onboarding'),
+  submit: (payload: { languages: string[]; genres: string[]; listening_times: string[] }) =>
+    request<{ batch_id: string; region: string; genres: string[]; taste_rows_seeded: number }>('/onboarding', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+};
+
+export const feedApi = {
+  clips: (params?: { limit?: number; cursor?: string | null; mood?: string | null }) => {
+    const qs = new URLSearchParams();
+    if (params?.limit) qs.set('limit', String(params.limit));
+    if (params?.cursor) qs.set('cursor', params.cursor);
+    if (params?.mood) qs.set('mood', params.mood);
+    return request<{ clips: any[]; target_mood: string; limit: number; next_cursor: string | null }>(`/feed/clips?${qs}`);
+  },
+};
