@@ -434,6 +434,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }).catch(() => {});
         setIsPlaying(false);
         setProgressSec(0);
+        const idx = suggestions.findIndex((s) => s.song_id === currentSong.song_id);
+        if (idx >= 0 && idx < suggestions.length - 1) {
+         playSong(suggestions[idx + 1], 'suggestion', suggestions[idx + 1].suggestion_id);
+        }
       },
       onError: (title, message, shouldAdvance) => {
         addToast({ type: 'error', title, message });
@@ -479,6 +483,16 @@ useEffect(() => {
   };
   return () => { ch.close(); tabChannel.current = null; };
 }, [addToast]);
+
+
+// B14: tell the user if loading takes too long instead of a silent spinner
+useEffect(() => {
+  if (!isBuffering) return;
+  const id = window.setTimeout(() => {
+    addToast({ type: 'info', title: 'Still loading', message: 'The connection is slow. You can wait or skip to another song.' });
+  }, 15000);
+  return () => clearTimeout(id);
+}, [isBuffering, addToast]);
 
   // Progress ticker
   useEffect(() => {
