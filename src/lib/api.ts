@@ -87,13 +87,30 @@ export const authApi = {
 };
 
 export const catalogApi = {
-  genres: () => request<any[]>('/genres'),
+  genres: (type?: 'music' | 'islamic') =>
+    request<any[]>(type === 'islamic' ? '/genres?type=islamic' : '/genres'),
   artists: () => request<any[]>('/artists'),
-  songs: (params?: { q?: string; genre?: string | null; artist?: string | null; sort?: string; limit?: number; offset?: number ;region?: string | null}) => {
+  song: (songId: string) =>
+    request<any>(`/songs/${encodeURIComponent(songId)}`),
+  songs: (params?: {
+    q?: string;
+    genre?: string | null;
+    artist?: string | null;
+    type?: 'music' | 'islamic';
+    source?: string | null;
+    length?: string | null;
+    sort?: string;
+    limit?: number;
+    offset?: number;
+    region?: string | null;
+  }) => {
     const qs = new URLSearchParams();
     if (params?.q) qs.set('q', params.q);
     if (params?.genre) qs.set('genre', params.genre);
     if (params?.artist) qs.set('artist', params.artist);
+    if (params?.type && params.type !== 'music') qs.set('type', params.type);
+    if (params?.source && params.source !== 'all') qs.set('source', params.source);
+    if (params?.length && params.length !== 'all') qs.set('length', params.length);
     if (params?.sort) qs.set('sort', params.sort);
     if (params?.limit) qs.set('limit', String(params.limit));
     if (params?.offset) qs.set('offset', String(params.offset));
@@ -104,6 +121,21 @@ export const catalogApi = {
     request<{ stream_url: string; expires_in: number | null }>(`/songs/${encodeURIComponent(songId)}/stream`),
   similar: (songId: string, limit = 5) =>
     request<{ songs?: any[]; similar?: any[] } | any[]>(`/songs/${encodeURIComponent(songId)}/similar?limit=${limit}`),
+};
+
+export interface ChartTrack {
+  position: number;
+  title: string;
+  artist: string;
+  lastfm_url: string;
+  song_id: string | null;
+}
+
+export const chartsApi = {
+  pakistan: (limit = 20) =>
+    request<{ country: string; source: string; fetched_at: string | null; tracks: ChartTrack[] }>(
+      `/charts/pakistan?limit=${limit}`,
+    ),
 };
 
 export const reportsApi = {
