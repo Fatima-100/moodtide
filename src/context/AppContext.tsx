@@ -434,6 +434,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }).catch(() => {});
         setIsPlaying(false);
         setProgressSec(0);
+        const idx = suggestions.findIndex((s) => s.song_id === currentSong.song_id);
+        if (idx >= 0 && idx < suggestions.length - 1) {
+         playSong(suggestions[idx + 1], 'suggestion', suggestions[idx + 1].suggestion_id);
+        }
       },
       onError: (title, message, shouldAdvance) => {
         addToast({ type: 'error', title, message });
