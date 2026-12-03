@@ -480,6 +480,16 @@ useEffect(() => {
   return () => { ch.close(); tabChannel.current = null; };
 }, [addToast]);
 
+
+// B14: tell the user if loading takes too long instead of a silent spinner
+useEffect(() => {
+  if (!isBuffering) return;
+  const id = window.setTimeout(() => {
+    addToast({ type: 'info', title: 'Still loading', message: 'The connection is slow. You can wait or skip to another song.' });
+  }, 15000);
+  return () => clearTimeout(id);
+}, [isBuffering, addToast]);
+
   // Progress ticker
   useEffect(() => {
     if (!isPlaying || !currentSong) return;
