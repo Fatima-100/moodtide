@@ -31,6 +31,7 @@ interface AppContextType {
   resumeSong: () => void;
   seekSong: (sec: number) => void;
   skipSong: () => void;
+  previousSong: () => void;
   stopSong: () => void;
   setVolume: (v: number) => void;
   // Mood & Suggestions
@@ -39,7 +40,7 @@ interface AppContextType {
   latestMoodScore: any | null;
   suggestions: any[];
   batch: any | null;
-  checkinMood: (mood: MoodType, energy?: number) => Promise<void>;
+  checkinMood: (mood: MoodType, energy?: number) => Promise<any[]>;
   correctMood: (mood: MoodType) => Promise<void>;
   refreshSuggestions: () => Promise<void>;
   regionPref: string;
@@ -211,7 +212,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
-  const checkinMood = async (mood: MoodType, energy = 3) => {
+  const checkinMood = async (mood: MoodType, energy = 3): Promise<any[]> => {
     try {
       const out = await moodApi.createCheckin(mood, energy);
       setCurrentMood(mood);
@@ -221,8 +222,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       // Refresh suggestions after check-in
       const sug = await suggestionsApi.list();
+      const nextList = sug.suggestions || [];
       setBatch(sug.batch);
-      setSuggestions(sug.suggestions || []);
+      setSuggestions(nextList);
       track('checkin', { value: energy, context: { mood } });
       addToast({
         type: 'success',
@@ -230,8 +232,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         message: `Logged "${mood}" (energy ${energy}/5). Suggestions refreshed.`,
       });
       if (tourStep === 1) setTourStep(2);
+      return nextList;
     } catch (e: any) {
       addToast({ type: 'error', title: 'Check-in failed', message: e.message });
+      return [];
     }
   };
 
@@ -391,6 +395,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (tourStep === 3) setTourStep(4);
   };
 
+  const previousSong = () => {
+    if (!currentSong) return;
+    if (progressSec > 5) {
+      seekSong(0);
+      return;
+    }
+    const idx = suggestions.findIndex((s) => s.song_id === currentSong.song_id);
+    if (idx > 0) {
+      playSong(suggestions[idx - 1], 'suggestion', suggestions[idx - 1].suggestion_id);
+    } else {
+      seekSong(0);
+    }
+  };
+
   // Wire unified player callbacks (YouTube + HTML5 + synth)
   useEffect(() => {
     player.setHandlers({
@@ -470,6 +488,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         resumeSong,
         seekSong,
         skipSong,
+        previousSong,
         stopSong,
         setVolume,
         currentMood,

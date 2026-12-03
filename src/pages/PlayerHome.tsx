@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { MoodType } from '../lib/mood';
+import { MOOD_COORDINATES, MoodType } from '../lib/mood';
 import { useViewMode } from '../lib/viewMode';
+import { activityApi, catalogApi, chartsApi, type ChartTrack } from '../lib/api';
 import { AddToPlaylistButton } from '../components/AddToPlaylistButton';
 import { SimilarTracks } from '../components/SimilarTracks';
 import { trackImpressionOnce } from '../lib/events';
 import {
   Play, Pause, Star, Sparkles, Activity, Compass, Smile, CloudRain, Flame,
-  AlertCircle, HelpCircle, Music2, RefreshCw, Loader2,
+  AlertCircle, HelpCircle, Music2, RefreshCw, Loader2, History, TrendingUp, ExternalLink,
 } from 'lucide-react';
 
 const MOODS: Array<{
@@ -54,6 +55,10 @@ export const PlayerHome: React.FC = () => {
   const [rated, setRated] = useState<Record<string, number>>({});
   const [hoverStar, setHoverStar] = useState<{ id: string; n: number } | null>(null);
   const [shown, setShown] = useState(10); // how many suggestions are visible
+  const [historyItems, setHistoryItems] = useState<any[]>([]);
+  const [chartTracks, setChartTracks] = useState<ChartTrack[]>([]);
+  const [chartFetchedAt, setChartFetchedAt] = useState<string | null>(null);
+  const [chartLoading, setChartLoading] = useState(true);
 
   // B15: log impressions once per visible suggestion card
   useEffect(() => {
@@ -62,6 +67,66 @@ export const PlayerHome: React.FC = () => {
       if (s?.song_id) trackImpressionOnce(s.song_id, s.suggestion_id, idx);
     });
   }, [isAuthenticated, suggestions, shown]);
+
+  // B28: load Continue listening (history) & Trending in Pakistan (public Last.fm chart)
+  useEffect(() => {
+    let cancelled = false;
+    setChartLoading(true);
+    chartsApi
+      .pakistan(20)
+      .then((res) => {
+        if (cancelled) return;
+        setChartTracks(Array.isArray(res?.tracks) ? res.tracks : []);
+        setChartFetchedAt(res?.fetched_at ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setChartTracks([]);
+      })
+      .finally(() => {
+        if (!cancelled) setChartLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setHistoryItems([]);
+      return;
+    }
+    let cancelled = false;
+    activityApi
+      .history()
+      .then((rows) => {
+        if (cancelled) return;
+        const seen = new Set<string>();
+        const deduped: any[] = [];
+        for (const row of Array.isArray(rows) ? rows : []) {
+          if (row?.song_id && !seen.has(row.song_id)) {
+            seen.add(row.song_id);
+            deduped.push(row);
+          }
+          if (deduped.length >= 6) break;
+        }
+        setHistoryItems(deduped);
+      })
+      .catch(() => {
+        if (!cancelled) setHistoryItems([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, currentSong?.song_id]);
+
+  const playByIdOrFallback = async (songId: string, fallback: any, source: string) => {
+    try {
+      const full = await catalogApi.song(songId);
+      playSong(full, source, null);
+    } catch {
+      playSong(fallback, source, null);
+    }
+  };
 
   const handleCorrectMood = async (m: MoodType) => {
     setCorrecting(true);
@@ -84,18 +149,27 @@ export const PlayerHome: React.FC = () => {
     );
   }
 
-  const activeMood = latestMoodScore?.detected_mood || currentMood;
+  const activeMood = (latestMoodScore?.detected_mood || currentMood) as MoodType;
   const moodInfo = MOODS.find((m) => m.id === activeMood);
+  const moodGlow = MOOD_COORDINATES[activeMood]?.bgGlow || MOOD_COORDINATES.calm.bgGlow;
   const genres = Array.from(new Set(suggestions.map((s: any) => s.genre).filter(Boolean))) as string[];
   const filtered = genre ? suggestions.filter((s: any) => s.genre === genre) : suggestions;
   const visible = filtered.slice(0, shown);
 
+  // B28: 1 tap on a mood checks in and starts the first suggested song
   const pickMood = async (m: MoodType) => {
     if (busyMood) return;
     setBusyMood(m);
     setGenre(null);
     setShown(10);
-    try { await checkinMood(m, energy); } finally { setBusyMood(null); }
+    try {
+      const next = await checkinMood(m, energy);
+      if (next.length > 0) {
+        playSong(next[0], 'suggestion', next[0].suggestion_id);
+      }
+    } finally {
+      setBusyMood(null);
+    }
   };
 
   const refresh = async (fn: () => Promise<void>) => {
@@ -113,9 +187,9 @@ export const PlayerHome: React.FC = () => {
     }`;
 
   return (
-    <div className="max-w-7xl mx-auto px-6 py-6 space-y-8 pb-28">
-      {/* Mood picker */}
-      <section className="rounded-3xl bg-zinc-900/60 border border-zinc-800/80 p-6 sm:p-8 backdrop-blur-xl">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-8 pb-28">
+      {/* Mood picker (B28: smooth 300ms mood gradient transition) */}
+      <section className={`rounded-3xl bg-gradient-to-br ${moodGlow} bg-zinc-900/70 border border-zinc-800/80 p-6 sm:p-8 backdrop-blur-xl transition-all duration-300`}>
         <p className="text-sm text-zinc-400">
           {greeting()}, <strong className="text-zinc-200">{currentUser.username}</strong>
           {!simple && currentUser.experiment_group && (
@@ -235,7 +309,7 @@ export const PlayerHome: React.FC = () => {
           <div>
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-teal-400" />
-              <h2 className="text-xl font-bold text-white">{simple ? 'Songs picked for you' : 'Suggestion Feed'}</h2>
+              <h2 className="text-xl font-bold text-white">{simple ? 'Today for you' : 'Today for you · Suggestion Feed'}</h2>
               {!simple && batch && <span className="text-xs font-mono text-zinc-400">(Batch {String(batch.batch_id).slice(-6)})</span>}
             </div>
             <p className="text-xs text-zinc-400 mt-0.5">
@@ -376,6 +450,103 @@ export const PlayerHome: React.FC = () => {
             <button onClick={() => setShown((n) => n + 10)} className="px-5 py-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-sm font-medium text-zinc-200">
               Show more songs ({filtered.length - shown} left)
             </button>
+          </div>
+        )}
+      </section>
+
+      {/* B28: Continue listening */}
+      <section className="space-y-3" aria-label="Continue listening">
+        <div className="flex items-center gap-2">
+          <History className="w-4 h-4 text-teal-400" />
+          <h2 className="text-lg font-bold text-white">Continue listening</h2>
+        </div>
+        {historyItems.length === 0 ? (
+          <p className="text-xs text-zinc-500 rounded-2xl border border-zinc-800/70 bg-zinc-900/30 px-4 py-4">
+            Your recently played tracks will show up here for one-tap resume.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {historyItems.map((h) => {
+              const active = currentSong?.song_id === h.song_id && isPlaying;
+              return (
+                <button
+                  key={h.history_id || h.song_id}
+                  type="button"
+                  onClick={() => (active ? pauseSong() : playByIdOrFallback(h.song_id, h, 'history'))}
+                  className="flex items-center gap-3 rounded-2xl border border-zinc-800/80 bg-zinc-900/50 hover:border-teal-500/40 p-3 text-left transition"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-zinc-800 flex items-center justify-center text-teal-300 shrink-0">
+                    {active ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-zinc-100 truncate" dir="auto">{h.title}</p>
+                    <p className="text-xs text-zinc-400 truncate" dir="auto">{h.artist || 'Unknown Artist'}</p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* B28: Trending in Pakistan (GET /api/charts/pakistan, Last.fm credit) */}
+      <section className="space-y-3" aria-label="Trending in Pakistan">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <TrendingUp className="w-4 h-4 text-amber-400" />
+            <h2 className="text-lg font-bold text-white">Trending in Pakistan</h2>
+          </div>
+          <a
+            href="https://www.last.fm/charts"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-teal-300"
+          >
+            Chart by Last.fm {chartFetchedAt ? `· ${new Date(chartFetchedAt).toLocaleDateString()}` : ''}
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        </div>
+
+        {chartLoading ? (
+          <p className="text-xs text-zinc-400">Loading Pakistan chart…</p>
+        ) : chartTracks.length === 0 ? (
+          <p className="text-xs text-zinc-500 rounded-2xl border border-zinc-800/70 bg-zinc-900/30 px-4 py-4">
+            No Pakistan chart tracks loaded yet.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {chartTracks.slice(0, 12).map((t) =>
+              t.song_id ? (
+                <button
+                  key={`${t.position}-${t.title}`}
+                  type="button"
+                  onClick={() => playByIdOrFallback(t.song_id!, t, 'chart')}
+                  className="flex items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900/40 hover:border-teal-500/40 p-3 text-left transition"
+                >
+                  <span className="w-6 text-xs font-mono font-bold text-amber-300 shrink-0">#{t.position}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-zinc-100 truncate" dir="auto">{t.title}</p>
+                    <p className="text-[11px] text-zinc-400 truncate" dir="auto">{t.artist}</p>
+                  </div>
+                  <Play className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+                </button>
+              ) : (
+                <a
+                  key={`${t.position}-${t.title}`}
+                  href={t.lastfm_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900/40 hover:border-zinc-600 p-3 text-left transition"
+                >
+                  <span className="w-6 text-xs font-mono font-bold text-zinc-400 shrink-0">#{t.position}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-zinc-100 truncate" dir="auto">{t.title}</p>
+                    <p className="text-[11px] text-zinc-400 truncate" dir="auto">{t.artist}</p>
+                  </div>
+                  <ExternalLink className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                </a>
+              ),
+            )}
           </div>
         )}
       </section>
