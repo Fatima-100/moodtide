@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { authApi, setToken, moodApi, suggestionsApi, activityApi, prefsApi, billingApi, PlanStateResponse } from '../lib/api';
 import { MOOD_COORDINATES, MoodType } from '../lib/mood';
 import { player } from '../lib/player';
@@ -77,6 +77,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [regionPref, setRegionPrefState] = useState('all');
   const [planInfo, setPlanInfo] = useState<PlanStateResponse | null>(null);
   const [limitReached, setLimitReached] = useState<{ metric?: string; limit?: number; used?: number; message: string } | null>(null);
+  const skipBusy = useRef(false);
+  const tabChannel = useRef<BroadcastChannel | null>(null);
+  const isPlayingRef = useRef(false);
 
   // Playback
   const [currentSong, setCurrentSong] = useState<any | null>(null);
@@ -322,6 +325,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setProgressSec(0);
     setIsPlaying(true);
     void player.play(song);
+    tabChannel.current?.postMessage('playing');
     if (song?.song_id) {
       track('play_start', { song_id: song.song_id, suggestion_id: suggestionId, context: { from: source } });
     }
@@ -367,7 +371,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const skipSong = async () => {
-    if (!currentSong) return;
+  if (!currentSong || skipBusy.current) return;
+  skipBusy.current = true;
+  try {
     // B22: record skip FIRST so if 402 LIMIT_REACHED is returned, the current song keeps playing
     try {
       await activityApi.recordPlay({
@@ -380,20 +386,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (e: any) {
       if (isLimitReachedError(e)) {
         void refreshPlan();
-        return; // UpgradeModal is opened by the 402 listener; playback continues uninterrupted
+        return;
       }
     }
     player.stop();
     setIsPlaying(false);
     track('skip', { song_id: currentSong.song_id, suggestion_id: currentSuggestionId, value: progressSec });
     void refreshPlan();
-    // play next suggestion if available
     const idx = suggestions.findIndex((s) => s.song_id === currentSong.song_id);
     if (idx >= 0 && idx < suggestions.length - 1) {
       playSong(suggestions[idx + 1], 'suggestion', suggestions[idx + 1].suggestion_id);
     }
     if (tourStep === 3) setTourStep(4);
-  };
+  } finally {
+    skipBusy.current = false;
+  }
+};
 
   const previousSong = () => {
     if (!currentSong) return;
@@ -440,6 +448,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
     });
   }, [currentSong, currentSource, currentSuggestionId, suggestions, playSong, addToast]);
+
+
+  // B14: tell the user when the network drops or returns
+useEffect(() => {
+  const onOffline = () =>
+    addToast({ type: 'info', title: 'You are offline', message: 'Playback will resume when you are back online.' });
+  const onOnline = () =>
+    addToast({ type: 'success', title: 'Back online', message: 'You can keep listening.' });
+  window.addEventListener('offline', onOffline);
+  window.addEventListener('online', onOnline);
+  return () => {
+    window.removeEventListener('offline', onOffline);
+    window.removeEventListener('online', onOnline);
+  };
+}, [addToast]);
+
+// B14: keep the rule "one tab plays at a time"
+useEffect(() => { isPlayingRef.current = isPlaying; }, [isPlaying]);
+useEffect(() => {
+  if (typeof BroadcastChannel === 'undefined') return;
+  const ch = new BroadcastChannel('moodtide-player');
+  tabChannel.current = ch;
+  ch.onmessage = (e) => {
+    if (e.data === 'playing' && isPlayingRef.current) {
+      player.pause();
+      setIsPlaying(false);
+      addToast({ type: 'info', title: 'Playing in another tab', message: 'Paused here so only one tab plays at a time.' });
+    }
+  };
+  return () => { ch.close(); tabChannel.current = null; };
+}, [addToast]);
 
   // Progress ticker
   useEffect(() => {
