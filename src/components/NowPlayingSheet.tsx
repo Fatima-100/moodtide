@@ -10,6 +10,7 @@ import { engineForSong } from '../lib/player';
 import { audioEngine } from '../lib/audioEngine';
 import { SimilarTracks } from './SimilarTracks';
 import { AddToPlaylistButton } from './AddToPlaylistButton';
+import { openArtistPage } from '../lib/creator';
 
 interface NowPlayingSheetProps {
   open: boolean;
@@ -249,7 +250,19 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
               {currentSong.title}
             </h2>
             <p className="text-sm text-zinc-400 truncate" dir="auto">
-              {currentSong.artist || 'Unknown Artist'}
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  openArtistPage({
+                    artistId: currentSong.artist_id,
+                    artistName: currentSong.artist || 'Unknown Artist',
+                  });
+                }}
+                className="hover:text-teal-300 hover:underline focus:outline-none focus:text-teal-300"
+              >
+                {currentSong.artist || 'Unknown Artist'}
+              </button>
               {currentSong.genre ? ` · ${currentSong.genre}` : ''}
             </p>
           </div>

@@ -6,6 +6,7 @@ import { activityApi, catalogApi, chartsApi, type ChartTrack } from '../lib/api'
 import { AddToPlaylistButton } from '../components/AddToPlaylistButton';
 import { SimilarTracks } from '../components/SimilarTracks';
 import { trackImpressionOnce } from '../lib/events';
+import { openArtistPage } from '../lib/creator';
 import {
   Play, Pause, Star, Sparkles, Activity, Compass, Smile, CloudRain, Flame,
   AlertCircle, HelpCircle, Music2, RefreshCw, Loader2, History, TrendingUp, ExternalLink,
@@ -356,7 +357,17 @@ export const PlayerHome: React.FC = () => {
                       <h4 className="text-sm font-bold text-white truncate" title={sug.title}>{sug.title}</h4>
                       <AddToPlaylistButton song={sug} />
                     </div>
-                    <p className="text-xs text-zinc-400 truncate mt-0.5">{sug.artist}{sug.genre ? ` · ${sug.genre}` : ''}</p>
+                    <p className="text-xs text-zinc-400 truncate mt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => openArtistPage({ artistId: sug.artist_id, artistName: sug.artist })}
+                        className="hover:text-teal-300 hover:underline text-left"
+                        dir="auto"
+                      >
+                        {sug.artist}
+                      </button>
+                      {sug.genre ? ` · ${sug.genre}` : ''}
+                    </p>
                     <p className="text-[11px] text-zinc-500 mt-1">
                       {[tempoWord(sug.tempo) && `${tempoWord(sug.tempo)} tempo`, !simple && sug.total_score != null && `Score ${Number(sug.total_score).toFixed(2)}`].filter(Boolean).join(' · ')}
                     </p>
@@ -469,20 +480,37 @@ export const PlayerHome: React.FC = () => {
             {historyItems.map((h) => {
               const active = currentSong?.song_id === h.song_id && isPlaying;
               return (
-                <button
+                <div
                   key={h.history_id || h.song_id}
-                  type="button"
-                  onClick={() => (active ? pauseSong() : playByIdOrFallback(h.song_id, h, 'history'))}
                   className="flex items-center gap-3 rounded-2xl border border-zinc-800/80 bg-zinc-900/50 hover:border-teal-500/40 p-3 text-left transition"
                 >
-                  <div className="w-10 h-10 rounded-xl bg-zinc-800 flex items-center justify-center text-teal-300 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => (active ? pauseSong() : playByIdOrFallback(h.song_id, h, 'history'))}
+                    aria-label={active ? `Pause ${h.title}` : `Play ${h.title}`}
+                    className="w-10 h-10 rounded-xl bg-zinc-800 flex items-center justify-center text-teal-300 shrink-0 hover:bg-teal-500/20"
+                  >
                     {active ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
-                  </div>
+                  </button>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-zinc-100 truncate" dir="auto">{h.title}</p>
-                    <p className="text-xs text-zinc-400 truncate" dir="auto">{h.artist || 'Unknown Artist'}</p>
+                    <button
+                      type="button"
+                      onClick={() => (active ? pauseSong() : playByIdOrFallback(h.song_id, h, 'history'))}
+                      className="text-sm font-semibold text-zinc-100 hover:text-teal-300 truncate block max-w-full text-left"
+                      dir="auto"
+                    >
+                      {h.title}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openArtistPage({ artistId: h.artist_id, artistName: h.artist || 'Unknown Artist' })}
+                      className="text-xs text-zinc-400 hover:text-teal-300 hover:underline truncate block max-w-full text-left"
+                      dir="auto"
+                    >
+                      {h.artist || 'Unknown Artist'}
+                    </button>
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>
@@ -517,19 +545,38 @@ export const PlayerHome: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             {chartTracks.slice(0, 12).map((t) =>
               t.song_id ? (
-                <button
+                <div
                   key={`${t.position}-${t.title}`}
-                  type="button"
-                  onClick={() => playByIdOrFallback(t.song_id!, t, 'chart')}
                   className="flex items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900/40 hover:border-teal-500/40 p-3 text-left transition"
                 >
                   <span className="w-6 text-xs font-mono font-bold text-amber-300 shrink-0">#{t.position}</span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-zinc-100 truncate" dir="auto">{t.title}</p>
-                    <p className="text-[11px] text-zinc-400 truncate" dir="auto">{t.artist}</p>
+                    <button
+                      type="button"
+                      onClick={() => playByIdOrFallback(t.song_id!, t, 'chart')}
+                      className="text-xs font-semibold text-zinc-100 hover:text-teal-300 truncate block max-w-full text-left"
+                      dir="auto"
+                    >
+                      {t.title}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openArtistPage({ artistName: t.artist })}
+                      className="text-[11px] text-zinc-400 hover:text-teal-300 hover:underline truncate block max-w-full text-left"
+                      dir="auto"
+                    >
+                      {t.artist}
+                    </button>
                   </div>
-                  <Play className="w-3.5 h-3.5 text-teal-400 shrink-0" />
-                </button>
+                  <button
+                    type="button"
+                    aria-label={`Play ${t.title}`}
+                    onClick={() => playByIdOrFallback(t.song_id!, t, 'chart')}
+                    className="p-1 text-teal-400 hover:text-teal-300 shrink-0"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               ) : (
                 <a
                   key={`${t.position}-${t.title}`}

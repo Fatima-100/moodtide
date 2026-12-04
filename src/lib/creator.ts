@@ -83,16 +83,31 @@ export function artistInitials(name: string): string {
 
 export function buildArtistShareUrl(origin: string, artist: { artist_id?: string | null; name: string }): string {
   const base = origin.replace(/\/$/, '');
-  const param = artist.artist_id ? `artist=${encodeURIComponent(artist.artist_id)}` : `artistName=${encodeURIComponent(artist.name)}`;
-  return `${base}/?${param}`;
+  const qs = new URLSearchParams({ page: 'artist' });
+  if (artist.artist_id) qs.set('artist', artist.artist_id);
+  if (artist.name) qs.set('artistName', artist.name);
+  return `${base}/?${qs.toString()}`;
 }
 
-export function parseArtistTargetFromSearch(search: string): { artistId: string | null; artistName: string | null } {
+export interface ArtistTarget {
+  artistId: string | null;
+  artistName: string | null;
+}
+
+export function parseArtistTargetFromSearch(search: string): ArtistTarget | null {
   const qs = new URLSearchParams(search || '');
-  const artistId = qs.get('artist');
-  const artistName = qs.get('artistName');
-  return {
-    artistId: artistId ? artistId.trim() : null,
-    artistName: artistName ? artistName.trim() : null,
-  };
+  if (qs.get('page') !== 'artist') return null;
+  const artistId = qs.get('artist')?.trim() || null;
+  const artistName = qs.get('artistName')?.trim() || null;
+  if (!artistId && !artistName) return null;
+  return { artistId, artistName };
+}
+
+export function openArtistPage(target: { artistId?: string | null; artistName: string }): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent('moodtide:open-artist', {
+      detail: { artistId: target.artistId || null, artistName: target.artistName },
+    })
+  );
 }
