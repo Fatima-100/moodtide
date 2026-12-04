@@ -7,6 +7,7 @@ import { Button, Toast } from '../components/ui';
 import { formatLimitMeter, isAtLimit, isLimitReachedError, remainingCount } from '../lib/planLimits';
 import { track, trackImpressionOnce, flushEvents, _resetEventsForTest, _getQueueLengthForTest } from '../lib/events';
 import { formatCardNumber, isValidLuhn } from '../lib/cardUtils';
+import { buildJourneyStops, interpolateHex } from '../lib/journeyCard';
 
 afterEach(() => {
   cleanup();
@@ -106,5 +107,16 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
     expect(isValidLuhn('4242 4242 4242 4242')).toBe(true);
     expect(isValidLuhn('4242 4242 4242 4243')).toBe(false);
     expect(isValidLuhn('1234')).toBe(false);
+  });
+
+  it('8. journeyCard builds 8 colour-interpolated stops from start to target mood', () => {
+    expect(interpolateHex('#000000', '#ffffff', 0)).toBe('#000000');
+    expect(interpolateHex('#000000', '#ffffff', 1)).toBe('#ffffff');
+    const stops = buildJourneyStops('stressed', 'calm', [{ song_id: 's1', title: 'Track 1', artist: 'Artist 1' }]);
+    expect(stops).toHaveLength(8);
+    expect(stops[0].color).toBe(MOOD_META.stressed.color);
+    expect(stops[7].color).toBe(MOOD_META.calm.color);
+    expect(stops[0].song?.title).toBe('Track 1');
+    expect(stops[1].song).toBeNull();
   });
 });
