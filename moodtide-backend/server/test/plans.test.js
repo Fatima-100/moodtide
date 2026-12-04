@@ -42,8 +42,8 @@ describe('A24 plans', () => {
 
     const limits = async (plan) => Object.fromEntries(
       (await query('SELECT metric, limit_value FROM plan_limits WHERE plan_id = @p', { p: plan })).map((r) => [r.metric, r.limit_value]));
-    assert.deepEqual(await limits('plan_free'), { refreshes: 5, skips: 10, journeys: 2, playlists: 3 });
-    assert.deepEqual(await limits('plan_premium'), { refreshes: null, skips: null, journeys: null, playlists: null }, 'null means unlimited');
+    assert.deepEqual(await limits('plan_free'), { refreshes: 5, skips: 10, journeys: 2, playlists: 3, prompt_playlists: 3 });
+    assert.deepEqual(await limits('plan_premium'), { refreshes: null, skips: null, journeys: null, playlists: null, prompt_playlists: null }, 'null means unlimited');
   });
 
   test('the demo users from the seed were given an active Free subscription', async () => {
