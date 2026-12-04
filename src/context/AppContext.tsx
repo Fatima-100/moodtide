@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { authApi, setToken, moodApi, suggestionsApi, activityApi, prefsApi, billingApi, PlanStateResponse } from '../lib/api';
+import { authApi, setToken, moodApi, suggestionsApi, activityApi, prefsApi, billingApi, catalogApi, PlanStateResponse } from '../lib/api';
 import { MOOD_COORDINATES, MoodType } from '../lib/mood';
 import { player } from '../lib/player';
 import { track } from '../lib/events';
@@ -527,6 +527,22 @@ useEffect(() => {
     }, 1000);
     return () => clearInterval(id);
   }, [isPlaying, currentSong, currentSource, currentSuggestionId]);
+
+  const prefetchedIdsRef = useRef<Set<string>>(new Set());
+
+  // B46: Prefetch metadata & cover art for the next track in suggestions
+  useEffect(() => {
+    if (!currentSong?.song_id || suggestions.length === 0) return;
+    const idx = suggestions.findIndex((s) => s.song_id === currentSong.song_id);
+    const next = idx >= 0 && idx + 1 < suggestions.length ? suggestions[idx + 1] : null;
+    if (!next?.song_id || prefetchedIdsRef.current.has(next.song_id)) return;
+    prefetchedIdsRef.current.add(next.song_id);
+    catalogApi.song(next.song_id).catch(() => {});
+    if (next.cover_url && typeof Image !== 'undefined') {
+      const img = new Image();
+      img.src = next.cover_url;
+    }
+  }, [currentSong?.song_id, suggestions]);
 
   // B41: Lock-screen Media Session metadata, playback state, handlers & position
   useEffect(() => {
