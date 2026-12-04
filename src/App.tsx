@@ -27,11 +27,46 @@ import { ClipsFeedPage } from './pages/ClipsFeedPage';
 import { MOOD_COORDINATES } from './lib/mood';
 import { BrowsePage } from './pages/BrowsePage';
 import { UiShowcasePage } from './pages/UiShowcasePage';
+import { CreatorPage } from './pages/CreatorPage';
+import { ArtistPage } from './pages/ArtistPage';
+import { ArtistTarget, parseArtistTargetFromSearch } from './lib/creator';
 
 const MainLayout: React.FC = () => {
   const { currentMood, currentUser } = useApp();
-  const [currentTab, setCurrentTab] = useState<string>('player');
+  const initialArtist = typeof window !== 'undefined' ? parseArtistTargetFromSearch(window.location.search) : null;
+  const [currentTab, setCurrentTab] = useState<string>(initialArtist ? 'artist' : 'player');
+  const [previousTab, setPreviousTab] = useState<string>('browse');
+  const [selectedArtist, setSelectedArtist] = useState<ArtistTarget | null>(initialArtist);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+
+  const handleTabChange = (tab: string) => {
+    if (tab !== 'artist' && typeof window !== 'undefined') {
+      const qs = new URLSearchParams(window.location.search);
+      if (qs.get('page') === 'artist') {
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+    }
+    if (currentTab !== 'artist') {
+      setPreviousTab(currentTab);
+    }
+    setCurrentTab(tab);
+  };
+
+  useEffect(() => {
+    const onOpenArtist = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ artistId?: string | null; artistName?: string | null }>).detail;
+      if (!detail || (!detail.artistId && !detail.artistName)) return;
+      setSelectedArtist({ artistId: detail.artistId || null, artistName: detail.artistName || null });
+      setPreviousTab((prev) => (currentTab !== 'artist' ? currentTab : prev));
+      setCurrentTab('artist');
+      const qs = new URLSearchParams({ page: 'artist' });
+      if (detail.artistId) qs.set('artist', detail.artistId);
+      if (detail.artistName) qs.set('artistName', detail.artistName);
+      window.history.replaceState(null, '', `${window.location.pathname}?${qs.toString()}`);
+    };
+    window.addEventListener('moodtide:open-artist', onOpenArtist);
+    return () => window.removeEventListener('moodtide:open-artist', onOpenArtist);
+  }, [currentTab]);
 
   const moodConfig = MOOD_COORDINATES[currentMood] || MOOD_COORDINATES.calm;
 
@@ -59,7 +94,7 @@ const MainLayout: React.FC = () => {
 
       <Header
         currentTab={currentTab}
-        onTabChange={setCurrentTab}
+        onTabChange={handleTabChange}
         onOpenAuth={() => setAuthModalOpen(true)}
       />
 
@@ -72,6 +107,14 @@ const MainLayout: React.FC = () => {
         {currentTab === 'journey' && <MoodJourneyPage />}
         {currentTab === 'diary' && <MoodDiaryPage />}
         {currentTab === 'islamic' && <IslamicPage />}
+        {currentTab === 'creator' && <CreatorPage onOpenAuth={() => setAuthModalOpen(true)} />}
+        {currentTab === 'artist' && (
+          <ArtistPage
+            artistId={selectedArtist?.artistId}
+            artistName={selectedArtist?.artistName}
+            onBack={() => handleTabChange(previousTab || 'browse')}
+          />
+        )}
         {currentTab === 'pricing' && <PricingPage />}
         {currentTab === 'account' && <AccountPage onGoPricing={() => setCurrentTab('pricing')} />}
         {currentTab === 'admin' && isAdmin && <AdminDashboard />}

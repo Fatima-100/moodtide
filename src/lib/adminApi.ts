@@ -29,6 +29,40 @@ export interface AuditRow {
   changed_at: string;
 }
 
+export interface AdminUploadRow {
+  upload_id: string;
+  creator_id: string;
+  creator_name: string;
+  creator_user_id: string;
+  title: string;
+  genre_id: string;
+  genre: string;
+  license: string;
+  consent_text: string;
+  consent_at: string;
+  status: 'uploading' | 'pending' | 'approved' | 'rejected';
+  rejection_reason: string | null;
+  file_key: string;
+  content_type: string;
+  size_bytes: number | null;
+  created_at: string;
+}
+
+export interface AdminReportRow {
+  report_id: string;
+  song_id: string;
+  song_title: string;
+  song_source: string;
+  song_active: boolean;
+  artist: string;
+  reporter_id: string;
+  reporter_username: string;
+  reason: string;
+  note: string | null;
+  status: 'open' | 'resolved' | 'dismissed';
+  created_at: string;
+}
+
 export const adminApi = {
   weights: () => api<AdminWeight[]>('/admin/weights'),
   saveWeights: (changed: Partial<Record<WeightName, number>>) =>
@@ -36,4 +70,27 @@ export const adminApi = {
   abStats: () => api<AbCohort[]>('/admin/ab-stats'),
   audit: (limit = 100) => api<AuditRow[]>(`/admin/audit?limit=${limit}`),
   recomputeSimilarity: () => api<{ pairs: number }>('/admin/similarity', { method: 'POST' }),
+  uploads: (status: 'pending' | 'uploading' | 'approved' | 'rejected' | 'all' = 'pending', limit = 50, offset = 0) =>
+    api<{ total: number; limit: number; offset: number; uploads: AdminUploadRow[] }>(
+      `/admin/uploads?status=${encodeURIComponent(status)}&limit=${limit}&offset=${offset}`
+    ),
+  moderateUpload: (id: string, body: { status: 'approved' | 'rejected'; reason?: string }) =>
+    api<{ upload: AdminUploadRow; song_id: string | null }>(`/admin/uploads/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body,
+    }),
+  takedownSong: (songId: string, reason: string) =>
+    api<{ song_id: string; is_active: boolean; reason: string }>(`/admin/songs/${encodeURIComponent(songId)}/takedown`, {
+      method: 'PUT',
+      body: { reason },
+    }),
+  reports: (status: 'open' | 'resolved' | 'dismissed' | 'all' = 'open', limit = 50, offset = 0) =>
+    api<{ total: number; limit: number; offset: number; reports: AdminReportRow[] }>(
+      `/admin/reports?status=${encodeURIComponent(status)}&limit=${limit}&offset=${offset}`
+    ),
+  moderateReport: (id: string, status: 'resolved' | 'dismissed') =>
+    api<{ report: AdminReportRow }>(`/admin/reports/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: { status },
+    }),
 };

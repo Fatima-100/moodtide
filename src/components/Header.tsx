@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Waves, User as UserIcon, Shield, ChevronDown, HelpCircle, LogOut, LogIn, Crown, Settings } from 'lucide-react';
+import { Waves, User as UserIcon, Shield, ChevronDown, HelpCircle, LogOut, LogIn, Crown, Settings, Mic2 } from 'lucide-react';
 import { useViewMode } from '../lib/viewMode';
 import { formatLimitMeter } from '../lib/planLimits';
 
@@ -34,6 +34,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
     { id: 'journey', label: 'Mood Journey' },
     { id: 'diary', label: 'Mood Diary' },
     { id: 'islamic', label: 'Islamic Library' },
+    { id: 'creator', label: 'Creator Studio' },
     { id: 'pricing', label: 'Pricing' },
     ...(isAdmin ? [{ id: 'admin', label: 'Admin Dashboard' }] : []),
   ];
@@ -138,6 +139,16 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                       className="w-full flex items-center gap-2 px-3 py-2 text-xs text-teal-300 hover:bg-zinc-800 rounded-lg mt-1"
                     >
                       <Waves className="w-3.5 h-3.5" /> Taste Quiz
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserDropdownOpen(false);
+                        onTabChange('creator');
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg"
+                    >
+                      <Mic2 className="w-3.5 h-3.5 text-teal-400" /> Creator Studio
                     </button>
                     <button
                       type="button"

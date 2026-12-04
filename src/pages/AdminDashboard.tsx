@@ -1,17 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { ShieldCheck, Sliders, BarChart3, ScrollText, RefreshCw, Save, RotateCcw, ChevronLeft, ChevronRight, Database } from 'lucide-react';
+import { ShieldCheck, Sliders, BarChart3, ScrollText, RefreshCw, Save, RotateCcw, ChevronLeft, ChevronRight, Database, ShieldAlert } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { adminApi, AdminWeight, AbCohort, AuditRow } from '../lib/adminApi';
 import { TABLES_METADATA } from '../lib/tables';
 import { TableMeta } from '../types/database';
+import { AdminReviewTab } from '../components/AdminReviewTab';
 
-type Tab = 'weights' | 'ab' | 'audit' | 'similarity' | 'technical';
+type Tab = 'weights' | 'ab' | 'audit' | 'similarity' | 'review' | 'technical';
 const TABS: Array<{ id: Tab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'weights', label: 'Scoring weights', icon: Sliders },
   { id: 'ab', label: 'A/B results', icon: BarChart3 },
   { id: 'audit', label: 'Audit log', icon: ScrollText },
   { id: 'similarity', label: 'Similarity', icon: RefreshCw },
+  { id: 'review', label: 'Review', icon: ShieldAlert },
   { id: 'technical', label: 'Technical view', icon: Database },
 ];
 
@@ -498,6 +500,7 @@ export const AdminDashboard: React.FC = () => {
         {tab === 'ab' && <AbTab />}
         {tab === 'audit' && <AuditTab />}
         {tab === 'similarity' && <SimilarityTab />}
+        {tab === 'review' && <AdminReviewTab />}
         {tab === 'technical' && <TechnicalTab />}
       </div>
     </div>

@@ -8,6 +8,13 @@ import { formatLimitMeter, isAtLimit, isLimitReachedError, remainingCount } from
 import { track, trackImpressionOnce, flushEvents, _resetEventsForTest, _getQueueLengthForTest } from '../lib/events';
 import { formatCardNumber, isValidLuhn } from '../lib/cardUtils';
 import { buildJourneyStops, interpolateHex } from '../lib/journeyCard';
+import {
+  MAX_UPLOAD_BYTES,
+  artistInitials,
+  buildArtistShareUrl,
+  parseArtistTargetFromSearch,
+  validateAudioFile,
+} from '../lib/creator';
 
 afterEach(() => {
   cleanup();
@@ -118,5 +125,26 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
     expect(stops[7].color).toBe(MOOD_META.calm.color);
     expect(stops[0].song?.title).toBe('Track 1');
     expect(stops[1].song).toBeNull();
+  });
+
+  it('9. creator upload validation enforces MP3/AAC format and 15 MB ceiling', () => {
+    expect(validateAudioFile({ name: 'demo.mp3', size: 1024, type: 'audio/mpeg' })).toEqual({
+      ok: true,
+      contentType: 'audio/mpeg',
+    });
+    expect(validateAudioFile({ name: 'voice.aac', size: 2048, type: '' })).toEqual({
+      ok: true,
+      contentType: 'audio/aac',
+    });
+    expect(validateAudioFile({ name: 'big.mp3', size: MAX_UPLOAD_BYTES + 1, type: 'audio/mpeg' }).ok).toBe(false);
+    expect(validateAudioFile({ name: 'song.wav', size: 1024, type: 'audio/wav' }).ok).toBe(false);
+  });
+
+  it('10. artist page share URL round-trips artist id and name', () => {
+    expect(artistInitials('Atif Aslam')).toBe('AA');
+    const url = buildArtistShareUrl('https://moodtide.app', { artist_id: 'art_42', name: 'Noor Studio' });
+    const parsed = parseArtistTargetFromSearch(new URL(url).search);
+    expect(parsed).toEqual({ artistId: 'art_42', artistName: 'Noor Studio' });
+    expect(parseArtistTargetFromSearch('?artist=art_42&sort=popular')).toBeNull();
   });
 });

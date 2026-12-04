@@ -4,6 +4,7 @@ import { catalogApi } from '../lib/api';
 import { Search, Play, Pause, X, Music2, FilterX, Loader2 } from 'lucide-react';
 import { MOOD_COORDINATES } from '../lib/mood';
 import { Badge, Button, Chip } from '../components/ui';
+import { openArtistPage } from '../lib/creator';
 
 const REGIONS = [
   { id: 'all', label: 'Everything', hint: 'A mix of all music' },
@@ -482,8 +483,8 @@ export const BrowsePage: React.FC = () => {
                 </h3>
                 <button
                   type="button"
-                  onClick={() => setArtist({ artist_id: s.artist_id, name: s.artist })}
-                  className="text-xs text-zinc-400 hover:text-teal-300 truncate block max-w-full text-left"
+                  onClick={() => openArtistPage({ artistId: s.artist_id, artistName: s.artist })}
+                  className="text-xs text-zinc-400 hover:text-teal-300 hover:underline truncate block max-w-full text-left"
                   dir="auto"
                 >
                   {s.artist}

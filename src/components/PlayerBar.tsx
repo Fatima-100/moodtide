@@ -4,6 +4,7 @@ import { useViewMode } from '../lib/viewMode';
 import { playlistsApi, reportsApi } from '../lib/api';
 import { ytPlayer } from '../lib/youtubePlayer';
 import { engineForSong } from '../lib/player';
+import { openArtistPage } from '../lib/creator';
 import {
   Play, Pause, SkipForward, RotateCcw, Volume2, VolumeX, ListPlus, Music,
   Check, Plus, Video, VideoOff, ExternalLink, X, Loader2, Flag, Maximize2,
@@ -181,7 +182,19 @@ export const PlayerBar: React.FC = () => {
                 </a>
               )}
             </div>
-            <p className="text-xs text-zinc-400 truncate" dir="auto">{currentSong.artist || 'Unknown Artist'}</p>
+            <button
+              type="button"
+              onClick={() =>
+                openArtistPage({
+                  artistId: currentSong.artist_id,
+                  artistName: currentSong.artist || 'Unknown Artist',
+                })
+              }
+              className="text-xs text-zinc-400 hover:text-teal-300 truncate block max-w-full text-left"
+              dir="auto"
+            >
+              {currentSong.artist || 'Unknown Artist'}
+            </button>
             {!isYoutube && (currentSong.license || currentSong.attribution_text) && (
               <div className="flex items-center gap-1.5 text-[10px] text-zinc-400 truncate mt-0.5">
                 <span className="truncate">
