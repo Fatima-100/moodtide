@@ -1,17 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { ShieldCheck, Sliders, BarChart3, ScrollText, RefreshCw, Save, RotateCcw, ChevronLeft, ChevronRight, Database, ShieldAlert } from 'lucide-react';
+import { ShieldCheck, Sliders, BarChart3, ScrollText, RefreshCw, Save, RotateCcw, ChevronLeft, ChevronRight, Database, ShieldAlert, LineChart } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { adminApi, AdminWeight, AuditRow } from '../lib/adminApi';
 import { TABLES_METADATA } from '../lib/tables';
 import { TableMeta } from '../types/database';
 import { AdminReviewTab } from '../components/AdminReviewTab';
 import { AdminAbTab } from '../components/AdminAbTab';
+import { AdminEvaluationTab } from '../components/AdminEvaluationTab';
 
-type Tab = 'weights' | 'ab' | 'audit' | 'similarity' | 'review' | 'technical';
+type Tab = 'weights' | 'ab' | 'evaluation' | 'audit' | 'similarity' | 'review' | 'technical';
 const TABS: Array<{ id: Tab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'weights', label: 'Scoring weights', icon: Sliders },
   { id: 'ab', label: 'A/B results', icon: BarChart3 },
+  { id: 'evaluation', label: 'Evaluation', icon: LineChart },
   { id: 'audit', label: 'Audit log', icon: ScrollText },
   { id: 'similarity', label: 'Similarity', icon: RefreshCw },
   { id: 'review', label: 'Review', icon: ShieldAlert },
@@ -437,6 +439,7 @@ export const AdminDashboard: React.FC = () => {
       <div className={card}>
         {tab === 'weights' && <WeightsTab />}
         {tab === 'ab' && <AdminAbTab />}
+        {tab === 'evaluation' && <AdminEvaluationTab />}
         {tab === 'audit' && <AuditTab />}
         {tab === 'similarity' && <SimilarityTab />}
         {tab === 'review' && <AdminReviewTab />}
