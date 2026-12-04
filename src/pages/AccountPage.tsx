@@ -147,6 +147,7 @@ export const AccountPage: React.FC<{ onGoPricing: () => void }> = ({ onGoPricing
               </button>
             ))}
           </div>
+          <p className="text-[11px] text-zinc-500">{t('account.regionHelp')}</p>
         </div>
 
         <div className="space-y-2 pt-2 border-t border-zinc-800">
@@ -159,6 +160,7 @@ export const AccountPage: React.FC<{ onGoPricing: () => void }> = ({ onGoPricing
               {t('lang.urdu')}
             </Button>
           </div>
+          <p className="text-[11px] text-zinc-500">{t('account.languageHelp')}</p>
         </div>
       </Card>
 
