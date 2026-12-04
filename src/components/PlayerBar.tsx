@@ -5,6 +5,7 @@ import { playlistsApi, reportsApi } from '../lib/api';
 import { ytPlayer } from '../lib/youtubePlayer';
 import { engineForSong } from '../lib/player';
 import { openArtistPage } from '../lib/creator';
+import { useI18n } from '../i18n';
 import {
   Play, Pause, SkipForward, RotateCcw, Volume2, VolumeX, ListPlus, Music,
   Check, Plus, Video, VideoOff, ExternalLink, X, Loader2, Flag, Maximize2,
@@ -46,6 +47,7 @@ export const PlayerBar: React.FC = () => {
   const [reporting, setReporting] = useState(false);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
   const { simple } = useViewMode();
+  const { t } = useI18n();
 
   // load the user's playlists from the backend each time the menu opens
   useEffect(() => {
@@ -168,7 +170,8 @@ export const PlayerBar: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setNowPlayingOpen(true)}
-                className="text-sm font-semibold text-zinc-100 hover:text-teal-300 truncate text-left"
+                title={t('player.openNowPlaying')}
+                className="text-sm font-semibold text-zinc-100 hover:text-teal-300 truncate text-start"
                 dir="auto"
               >
                 {currentSong.title}
@@ -187,13 +190,13 @@ export const PlayerBar: React.FC = () => {
               onClick={() =>
                 openArtistPage({
                   artistId: currentSong.artist_id,
-                  artistName: currentSong.artist || 'Unknown Artist',
+                  artistName: currentSong.artist || t('player.unknownArtist'),
                 })
               }
-              className="text-xs text-zinc-400 hover:text-teal-300 truncate block max-w-full text-left"
+              className="text-xs text-zinc-400 hover:text-teal-300 truncate block max-w-full text-start"
               dir="auto"
             >
-              {currentSong.artist || 'Unknown Artist'}
+              {currentSong.artist || t('player.unknownArtist')}
             </button>
             {!isYoutube && (currentSong.license || currentSong.attribution_text) && (
               <div className="flex items-center gap-1.5 text-[10px] text-zinc-400 truncate mt-0.5">
@@ -251,7 +254,7 @@ export const PlayerBar: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-3 w-full text-xs font-mono text-zinc-400">
-            <span className="w-10 text-right tabular-nums">{formatTime(progressSec)}</span>
+            <span className="w-10 text-end tabular-nums">{formatTime(progressSec)}</span>
             <input
               type="range"
               min={0}

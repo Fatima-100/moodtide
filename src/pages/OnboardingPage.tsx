@@ -3,26 +3,28 @@ import { Sparkles, Check, ArrowRight, ArrowLeft } from 'lucide-react';
 import { catalogApi, onboardingApi } from '../lib/api';
 import { useApp } from '../context/AppContext';
 import { Button, Card, Skeleton } from '../components/ui';
+import { useI18n } from '../i18n';
 
 const LANGUAGES = [
-  { id: 'urdu', label: 'Urdu', hint: 'Ghazal, Sufi, Urdu Pop' },
-  { id: 'punjabi', label: 'Punjabi', hint: 'Folk, Bhangra, Punjabi Pop' },
-  { id: 'english', label: 'English', hint: 'International, Lo-Fi, Indie' },
-  { id: 'hindi', label: 'Hindi', hint: 'Bollywood & Indie' },
-  { id: 'korean', label: 'Korean', hint: 'K-Pop & OSTs' },
-  { id: 'japanese', label: 'Japanese', hint: 'J-Pop & Anime' },
+  { id: 'urdu' },
+  { id: 'punjabi' },
+  { id: 'english' },
+  { id: 'hindi' },
+  { id: 'korean' },
+  { id: 'japanese' },
 ];
 
 const TIMES = [
-  { id: 'morning', label: 'Morning', hint: 'Fresh start & commute' },
-  { id: 'afternoon', label: 'Afternoon', hint: 'Focus & work' },
-  { id: 'evening', label: 'Evening', hint: 'Unwind after the day' },
-  { id: 'night', label: 'Night', hint: 'Late-night chill & study' },
+  { id: 'morning' },
+  { id: 'afternoon' },
+  { id: 'evening' },
+  { id: 'night' },
 ];
 
 /** 3-step onboarding quiz seeding region preference & initial taste profile (task B27). */
 export const OnboardingPage: React.FC<{ onDone: () => void }> = ({ onDone }) => {
   const { refreshSuggestions, addToast } = useApp();
+  const { t } = useI18n();
   const [step, setStep] = useState(0);
   const [languages, setLanguages] = useState<string[]>(['urdu', 'english']);
   const [genres, setGenres] = useState<string[]>([]);
@@ -74,7 +76,7 @@ export const OnboardingPage: React.FC<{ onDone: () => void }> = ({ onDone }) => 
           ))}
         </div>
         <button type="button" onClick={onDone} className="text-xs text-zinc-400 hover:text-zinc-200">
-          Skip for now
+          {t('onboarding.skip')}
         </button>
       </div>
 
@@ -82,9 +84,9 @@ export const OnboardingPage: React.FC<{ onDone: () => void }> = ({ onDone }) => 
         {step === 0 && (
           <>
             <div>
-              <p className="text-xs font-mono uppercase text-teal-400">Step 1 of 3</p>
-              <h1 className="text-2xl font-extrabold text-white mt-1">Which languages do you listen to?</h1>
-              <p className="text-sm text-zinc-400 mt-1">Tap as many as you like. This tunes your region mix.</p>
+              <p className="text-xs font-mono uppercase text-teal-400">{t('onboarding.stepOf', { current: 1 })}</p>
+              <h1 className="text-2xl font-extrabold text-white mt-1">{t('onboarding.langTitle')}</h1>
+              <p className="text-sm text-zinc-400 mt-1">{t('onboarding.langSub')}</p>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {LANGUAGES.map((lang) => {
@@ -95,15 +97,15 @@ export const OnboardingPage: React.FC<{ onDone: () => void }> = ({ onDone }) => 
                     type="button"
                     aria-pressed={active}
                     onClick={() => toggle(languages, setLanguages, lang.id)}
-                    className={`rounded-2xl border p-4 text-left transition ${
+                    className={`rounded-2xl border p-4 text-start transition ${
                       active ? 'border-teal-400 bg-teal-500/15 text-white' : 'border-zinc-800 bg-zinc-950/70 text-zinc-300 hover:border-zinc-600'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-sm">{lang.label}</span>
+                      <span className="font-semibold text-sm">{t(`onboarding.lang.${lang.id}`)}</span>
                       {active && <Check className="w-4 h-4 text-teal-400" />}
                     </div>
-                    <p className="text-[11px] text-zinc-400 mt-1">{lang.hint}</p>
+                    <p className="text-[11px] text-zinc-400 mt-1">{t(`onboarding.lang.${lang.id}Hint`)}</p>
                   </button>
                 );
               })}
@@ -114,9 +116,9 @@ export const OnboardingPage: React.FC<{ onDone: () => void }> = ({ onDone }) => 
         {step === 1 && (
           <>
             <div>
-              <p className="text-xs font-mono uppercase text-teal-400">Step 2 of 3</p>
-              <h1 className="text-2xl font-extrabold text-white mt-1">Pick your favourite genres</h1>
-              <p className="text-sm text-zinc-400 mt-1">Chosen genres start with high affinity in your first batch.</p>
+              <p className="text-xs font-mono uppercase text-teal-400">{t('onboarding.stepOf', { current: 2 })}</p>
+              <h1 className="text-2xl font-extrabold text-white mt-1">{t('onboarding.genreTitle')}</h1>
+              <p className="text-sm text-zinc-400 mt-1">{t('onboarding.genreSub')}</p>
             </div>
             {loadingGenres ? (
               <Skeleton className="h-32 w-full" />
@@ -146,28 +148,28 @@ export const OnboardingPage: React.FC<{ onDone: () => void }> = ({ onDone }) => 
         {step === 2 && (
           <>
             <div>
-              <p className="text-xs font-mono uppercase text-teal-400">Step 3 of 3</p>
-              <h1 className="text-2xl font-extrabold text-white mt-1">When do you listen most?</h1>
-              <p className="text-sm text-zinc-400 mt-1">Helps MoodTide understand your daily listening rhythm.</p>
+              <p className="text-xs font-mono uppercase text-teal-400">{t('onboarding.stepOf', { current: 3 })}</p>
+              <h1 className="text-2xl font-extrabold text-white mt-1">{t('onboarding.timeTitle')}</h1>
+              <p className="text-sm text-zinc-400 mt-1">{t('onboarding.timeSub')}</p>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              {TIMES.map((t) => {
-                const active = times.includes(t.id);
+              {TIMES.map((tm) => {
+                const active = times.includes(tm.id);
                 return (
                   <button
-                    key={t.id}
+                    key={tm.id}
                     type="button"
                     aria-pressed={active}
-                    onClick={() => toggle(times, setTimes, t.id)}
-                    className={`rounded-2xl border p-4 text-left transition ${
+                    onClick={() => toggle(times, setTimes, tm.id)}
+                    className={`rounded-2xl border p-4 text-start transition ${
                       active ? 'border-teal-400 bg-teal-500/15 text-white' : 'border-zinc-800 bg-zinc-950/70 text-zinc-300 hover:border-zinc-600'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-sm">{t.label}</span>
+                      <span className="font-semibold text-sm">{t(`onboarding.time.${tm.id}`)}</span>
                       {active && <Check className="w-4 h-4 text-teal-400" />}
                     </div>
-                    <p className="text-[11px] text-zinc-400 mt-1">{t.hint}</p>
+                    <p className="text-[11px] text-zinc-400 mt-1">{t(`onboarding.time.${tm.id}Hint`)}</p>
                   </button>
                 );
               })}
@@ -177,15 +179,15 @@ export const OnboardingPage: React.FC<{ onDone: () => void }> = ({ onDone }) => 
 
         <div className="flex items-center justify-between pt-4 border-t border-zinc-800">
           <Button variant="secondary" size="sm" disabled={step === 0} onClick={() => setStep((s) => s - 1)}>
-            <ArrowLeft className="w-4 h-4" /> Back
+            <ArrowLeft className="w-4 h-4 rtl-flip" /> {t('onboarding.back')}
           </Button>
           {step < 2 ? (
             <Button size="sm" onClick={() => setStep((s) => s + 1)}>
-              Next <ArrowRight className="w-4 h-4" />
+              {t('onboarding.next')} <ArrowRight className="w-4 h-4 rtl-flip" />
             </Button>
           ) : (
             <Button size="sm" disabled={saving} onClick={finish}>
-              <Sparkles className="w-4 h-4" /> {saving ? 'Building your mix...' : 'Finish & Start Listening'}
+              <Sparkles className="w-4 h-4" /> {saving ? t('onboarding.saving') : t('onboarding.finish')}
             </Button>
           )}
         </div>
