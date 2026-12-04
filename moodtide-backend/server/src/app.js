@@ -9,6 +9,18 @@ import { dbHealth } from './health.js';
 import { requestLogger, errorLine } from './logger.js';
 import { authLimiter, apiLimiter } from './ratelimit.js';
 import { onboardingRouter } from './onboarding.js';
+import { profileRouter } from './profile.js';
+import { homeRouter } from './home.js';
+import { shelvesRouter, tasteFeedbackRouter } from './shelves.js';
+import { historyRouter } from './history.js';
+import { contextRouter } from './context-detector.js';
+import { prayerRouter } from './prayer.js';
+import { nextBrainRouter } from './next-brain.js';
+import { intentRouter } from './intent.js';
+import { exploreRouter } from './adaptive-explore.js';
+import { profileStatsRouter, journalRouter } from './profile-stats.js';
+import { moodConversationRouter } from './mood-conversation.js';
+import { promptPlaylistRouter, voiceCheckinRouter } from './prompt-playlist.js';
 import { creatorRouter } from './creator.js';
 import { isDbDown } from './dberrors.js';
 import { docsRouter } from './docs.js';
@@ -37,12 +49,29 @@ app.use('/docs', docsRouter); // A46: API documentation (public, outside the /ap
 // A30: Global rate limiting (300 req / 15 min per IP) on /api routes
 app.use('/api', apiLimiter);
 
-// A30: Auth rate limiting (10 attempts / 15 min per IP) on login and register
+// A30/A54: Auth rate limiting (10 attempts / 15 min per IP) on login, register, and password reset
 app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/forgot-password', authLimiter);
+app.use('/api/auth/reset-password', authLimiter);
 app.use('/api/auth', authRouter);
 app.use('/api/admin', requireAuth, admin);
 app.use('/api/onboarding', requireAuth, onboardingRouter);
+app.use('/api/profile', requireAuth, profileRouter);
+app.use('/api/profile', requireAuth, profileStatsRouter);
+app.use('/api/journal', requireAuth, journalRouter);
+app.use('/api/home', requireAuth, homeRouter);
+app.use('/api/browse', requireAuth, shelvesRouter);
+app.use('/api/feedback', requireAuth, tasteFeedbackRouter);
+app.use('/api/history', requireAuth, historyRouter);
+app.use('/api/context', requireAuth, contextRouter);
+app.use('/api/context', requireAuth, prayerRouter);
+app.use('/api/next', requireAuth, nextBrainRouter);
+app.use('/api/intent', requireAuth, intentRouter);
+app.use('/api/explore', requireAuth, exploreRouter);
+app.use('/api/mood/conversation', requireAuth, moodConversationRouter);
+app.use('/api/mood', requireAuth, voiceCheckinRouter);
+app.use('/api/playlists', requireAuth, promptPlaylistRouter);
 app.use('/api/creator', requireAuth, creatorRouter);
 app.use('/api', api);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));

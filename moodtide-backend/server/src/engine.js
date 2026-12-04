@@ -10,6 +10,7 @@ import { HttpError, audit, clamp, newId } from './util.js';
 import { userLocalHour, timeOfDayForHour } from './tz.js';
 import { checkAndCount } from './plans.js';
 import { exploreCountFor, isRealPlay, maybeRaiseExploreRate, stepDownExploreRate } from './explore.js';
+import { resolveDecisionOutcome } from './next-brain.js';
 
 // A43: a short memory for the two big catalog reads of every check-in (the song list and the tag scores).
 // CATALOG_CACHE_SECONDS=0 (the default, and what the tests use) keeps the old behaviour: read the database every time.
@@ -55,8 +56,8 @@ const SONG_GENRE_APPLY = `LEFT JOIN LATERAL (
 // whichever is newer. A correction has no energy level.
 export async function recentMood(userId, tx) {
   const [row] = await query(
-    `SELECT mood_label, energy_level, source FROM (
-       SELECT mood_label, energy_level, checked_at AS told_at, 'checkin' AS source FROM Mood_Checkins
+    `SELECT mood_label, energy_level, source, told_at FROM (
+       SELECT mood_label, energy_level, checked_at AS told_at, COALESCE(source, 'checkin') AS source FROM Mood_Checkins
        WHERE user_id = @u AND checked_at >= now() - interval '6 hours'
        UNION ALL
        SELECT corrected_mood, NULL::int, created_at, 'correction' FROM Mood_Corrections
@@ -102,17 +103,30 @@ export async function detectMood(userId, tx, { preferCheckin = true, now = null 
     { u: userId }, tx);
 
   // A check-in or correction from the last 6 hours is what the user told us they feel, so it wins over the history rules.
-  // (The "Re-check my mood" button passes preferCheckin = false to detect from listening history only.)
+  // Within 3 hours of a mood conversation (A72), we also expose the 0.5/0.3/0.2 fusion breakdown.
   let corrected = false;
+  let fusionBreakdown = null;
   if (preferCheckin) {
     const recent = await recentMood(userId, tx);
     if (recent) {
+      const behaviourMood = mood;
+      const ageHours = recent.told_at ? (Date.now() - new Date(recent.told_at).getTime()) / 3600_000 : 0;
       mood = recent.mood_label;
       corrected = recent.source === 'correction';
-      score = corrected ? 60 : recent.energy_level * 20;   // 60 = a middle energy of 3/5
-      rule = corrected
-        ? `You corrected your mood to ${recent.mood_label}.`
-        : `You told us you feel ${recent.mood_label} (energy ${recent.energy_level}/5).`;
+      score = corrected ? 60 : (recent.energy_level ?? 3) * 20;
+      if (recent.source === 'conversation' && ageHours <= 3) {
+        const timeMood = timeOfDay === 'night' ? 'calm' : timeOfDay === 'morning' ? 'happy' : behaviourMood;
+        fusionBreakdown = {
+          conversation: { mood: recent.mood_label, weight: 0.5 },
+          behaviour: { mood: behaviourMood, weight: 0.3 },
+          time_context: { mood: timeMood, weight: 0.2 },
+        };
+        rule = `Fused mood conversation (${recent.mood_label}) with your listening behaviour.`;
+      } else {
+        rule = corrected
+          ? `You corrected your mood to ${recent.mood_label}.`
+          : `You told us you feel ${recent.mood_label} (energy ${recent.energy_level}/5).`;
+      }
     }
   }
 
@@ -124,7 +138,7 @@ export async function detectMood(userId, tx, { preferCheckin = true, now = null 
     { id: scoreId, u: userId, m: mood, s: score, sk: skipCount, rp: replayCount, t: timeOfDay, ae: avgEnergy, at: avgTempo, c: corrected ? null : (checkin?.checkin_id ?? null) },
     tx);
   await audit(tx, userId, 'Mood_Scores', scoreId, 'INSERT', null, { mood, score });
-  return { score_id: scoreId, detected_mood: mood, mood_score: score, rule, time_of_day: timeOfDay, avg_energy: avgEnergy, avg_tempo: avgTempo, latest_checkin: checkin ?? null };
+  return { score_id: scoreId, detected_mood: mood, mood_score: score, rule, time_of_day: timeOfDay, avg_energy: avgEnergy, avg_tempo: avgTempo, latest_checkin: checkin ?? null, ...(fusionBreakdown ? { fusion_breakdown: fusionBreakdown } : {}) };
 }
 
 /* ------------------------------------------------------------------- mood match */
@@ -360,12 +374,31 @@ const insertSignal = (tx, userId, songId, suggestionId, type, value) =>
     { id: newId('sig'), u: userId, s: songId, sg: suggestionId, t: type, v: value }, tx);
 
 /** Trigger: onSongPlay */
-export async function recordPlay(tx, userId, { songId, listenedSec = 0, completed = false, source = 'search', suggestionId = null, isReplay = false }) {
-  const historyId = newId('his');
-  await query(
-    `INSERT INTO Listening_History (history_id, user_id, song_id, played_at, listened_sec, completed, source, suggestion_id)
-     VALUES (@id, @u, @s, now(), @l, @c, @src, @sg)`,
-    { id: historyId, u: userId, s: songId, l: Math.round(listenedSec), c: !!completed, src: source, sg: suggestionId }, tx);
+const LEGACY_PLAY_SOURCES = new Set(['search', 'playlist', 'suggestion']);
+const RICH_PLAY_SOURCES = new Set(['suggestion', 'search', 'playlist', 'shelf', 'friend_share', 'autoplay', 'clip']);
+
+export async function recordPlay(tx, userId, { songId, listenedSec = 0, completed = false, source = 'search', sourceContext = null, suggestionId = null, decisionId = null, isReplay = false }) {
+  const [prof] = await query('SELECT history_paused FROM user_profile WHERE user_id = @u', { u: userId }, tx);
+  const historyPaused = !!prof?.history_paused;
+
+  const legacySource = LEGACY_PLAY_SOURCES.has(source) ? source : 'search';
+  const richSource = RICH_PLAY_SOURCES.has(sourceContext || source) ? (sourceContext || source) : legacySource;
+
+  let historyId = null;
+  if (!historyPaused) {
+    historyId = newId('his');
+    const [latestMood] = await query(
+      'SELECT detected_mood FROM Mood_Scores WHERE user_id = @u ORDER BY calculated_at DESC LIMIT 1',
+      { u: userId }, tx
+    );
+    await query(
+      `INSERT INTO Listening_History (history_id, user_id, song_id, played_at, listened_sec, completed, source, source_context, mood_at_play, suggestion_id)
+       VALUES (@id, @u, @s, now(), @l, @c, @src, @sctx, @mood, @sg)`,
+      {
+        id: historyId, u: userId, s: songId, l: Math.round(listenedSec),
+        c: !!completed, src: legacySource, sctx: richSource, mood: latestMood?.detected_mood ?? null, sg: suggestionId,
+      }, tx);
+  }
 
   let type = 'full_play', value = 1;
   if (isReplay) { type = 'replay'; value = 2; }
@@ -375,21 +408,37 @@ export async function recordPlay(tx, userId, { songId, listenedSec = 0, complete
   await insertSignal(tx, userId, songId, suggestionId, type, value);
   await bumpTaste(tx, userId, songId, value * 0.1, 1);
   // A41: every 20th real play lowers the user's explore_rate by 0.02 (never below 0.10)
-  if (isRealPlay({ completed, listenedSec })) await stepDownExploreRate(tx, userId);
+  if (!historyPaused && isRealPlay({ completed, listenedSec })) await stepDownExploreRate(tx, userId);
 
   if (suggestionId)
     await query('UPDATE Suggestions SET outcome = @o WHERE suggestion_id = @id', { o: type === 'skip' ? 'skipped' : 'played', id: suggestionId }, tx);
 
-  // measureSongImpact: mood before vs after, from the two latest check-ins
-  const checkins = await query('SELECT mood_label FROM Mood_Checkins WHERE user_id = @u ORDER BY checked_at DESC LIMIT 2', { u: userId }, tx);
-  if (checkins.length === 2)
-    await query(
-      `INSERT INTO Song_Impact (impact_id, user_id, song_id, history_id, mood_before, mood_after, measured_at)
-       VALUES (@id, @u, @s, @h, @b, @a, now())`,
-      { id: newId('imp'), u: userId, s: songId, h: historyId, b: checkins[1].mood_label, a: checkins[0].mood_label }, tx);
+  // A66: Resolve Next Song Brain decision outcome (and update bandit if applicable)
+  if (decisionId || sourceContext === 'autoplay') {
+    const [sRow] = await query('SELECT duration_sec FROM Songs WHERE song_id = @s', { s: songId }, tx);
+    await resolveDecisionOutcome(tx, {
+      userId,
+      decisionId,
+      songId,
+      completed: !!completed,
+      listenedSec: Math.round(listenedSec || 0),
+      durationSec: Number(sRow?.duration_sec || 0),
+      liked: false,
+    });
+  }
 
-  await audit(tx, userId, 'Listening_History', historyId, 'INSERT', null, { songId, completed, type });
-  return { history_id: historyId, signal: type };
+  // measureSongImpact: mood before vs after, from the two latest check-ins
+  if (historyId) {
+    const checkins = await query('SELECT mood_label FROM Mood_Checkins WHERE user_id = @u ORDER BY checked_at DESC LIMIT 2', { u: userId }, tx);
+    if (checkins.length === 2)
+      await query(
+        `INSERT INTO Song_Impact (impact_id, user_id, song_id, history_id, mood_before, mood_after, measured_at)
+         VALUES (@id, @u, @s, @h, @b, @a, now())`,
+        { id: newId('imp'), u: userId, s: songId, h: historyId, b: checkins[1].mood_label, a: checkins[0].mood_label }, tx);
+
+    await audit(tx, userId, 'Listening_History', historyId, 'INSERT', null, { songId, completed, type });
+  }
+  return { history_id: historyId, signal: type, ...(historyPaused ? { history_paused: true } : {}) };
 }
 
 /** Trigger: onSongRate */

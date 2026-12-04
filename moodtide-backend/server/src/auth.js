@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { Router } from 'express';
@@ -7,10 +8,13 @@ import { config } from './config.js';
 import { tryNormalizeTimeZone, DEFAULT_TZ } from './tz.js';
 import { startFreeSubscription } from './plans.js';
 import { redeemInvite } from './beta.js';
-import { validateBody, registerSchema, loginSchema } from './schemas.js';
+import { sendPasswordResetEmail } from './mailer.js';
+import { validateBody, registerSchema, loginSchema, forgotPasswordSchema, resetPasswordSchema } from './schemas.js';
 
 const SECRET = config.jwtSecret; // validated at startup (config.js): no built-in fallback
-const SESSION_DAYS = 7;
+const SESSION_DAYS_LONG = 7;
+const SESSION_DAYS_SHORT = 1;
+const RESET_TTL_MINUTES = 15;
 
 /** Reads "Authorization: Bearer <token>", checks JWT + that the session row is not revoked/expired. */
 export const requireAuth = wrap(async (req, _res, next) => {
@@ -32,12 +36,13 @@ export const requireAuth = wrap(async (req, _res, next) => {
 export const requireAdmin = (req, _res, next) =>
   req.user?.role === 'admin' ? next() : next(new HttpError(403, 'Admin only'));
 
-async function startSession(userId, role) {
-  const token = jwt.sign({ sub: userId, role }, SECRET, { expiresIn: `${SESSION_DAYS}d` });
+async function startSession(userId, role, staySignedIn = true) {
+  const days = staySignedIn ? SESSION_DAYS_LONG : SESSION_DAYS_SHORT;
+  const token = jwt.sign({ sub: userId, role }, SECRET, { expiresIn: `${days}d` });
   await query(
     `INSERT INTO Auth_Sessions (session_id, user_id, token_hash, created_at, expires_at, is_revoked)
      VALUES (@id, @u, @h, now(), now() + make_interval(days => @d), false)`,
-    { id: newId('ses'), u: userId, h: sha256(token), d: SESSION_DAYS }
+    { id: newId('ses'), u: userId, h: sha256(token), d: days }
   );
   return token;
 }
@@ -72,7 +77,7 @@ authRouter.post('/register', validateBody(registerSchema), wrap(async (req, res)
 }));
 
 authRouter.post('/login', validateBody(loginSchema), wrap(async (req, res) => {
-  const { email, password, tz } = req.body || {};
+  const { email, password, tz, stay_signed_in = true } = req.body || {};
   const [u] = await query(
     `SELECT u.*, r.role_name FROM Users u JOIN Roles r ON r.role_id = u.role_id WHERE lower(u.email) = @e`,
     { e: String(email || '').toLowerCase() }
@@ -82,8 +87,52 @@ authRouter.post('/login', validateBody(loginSchema), wrap(async (req, res) => {
   // a valid tz sent at login updates the user's time zone; an unknown one is ignored (it must not block the login)
   const zone = await tryNormalizeTimeZone(tz);
   await query('UPDATE Users SET last_login = now(), tz = COALESCE(@z, tz) WHERE user_id = @u', { u: u.user_id, z: zone });
-  const token = await startSession(u.user_id, u.role_name);
+  const token = await startSession(u.user_id, u.role_name, stay_signed_in);
   res.json({ token, user: publicUser({ ...u, tz: zone ?? u.tz }) });
+}));
+
+// A54: Request password reset link (always returns 200 to prevent email enumeration)
+authRouter.post('/forgot-password', validateBody(forgotPasswordSchema), wrap(async (req, res) => {
+  const email = req.body.email.toLowerCase();
+  const [u] = await query('SELECT user_id, email FROM users WHERE lower(email) = @e', { e: email });
+  if (u) {
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const hash = sha256(rawToken);
+    await query(
+      `INSERT INTO password_resets (token_hash, user_id, expires_at, created_at)
+       VALUES (@h, @u, now() + make_interval(mins => @m), now())`,
+      { h: hash, u: u.user_id, m: RESET_TTL_MINUTES }
+    );
+    const origin = config.clientOrigins[0] || 'http://localhost:5173';
+    const resetUrl = `${origin}/reset-password?token=${rawToken}`;
+    await sendPasswordResetEmail({ to: u.email, resetUrl, token: rawToken });
+  }
+  res.json({ ok: true, message: 'If an account exists for that email, a password reset link has been sent.' });
+}));
+
+// A54: Complete password reset & revoke all existing sessions
+authRouter.post('/reset-password', validateBody(resetPasswordSchema), wrap(async (req, res) => {
+  const { token, new_password } = req.body;
+  const hash = sha256(token);
+
+  await withTx(async (tx) => {
+    const [row] = await query(
+      `SELECT token_hash, user_id FROM password_resets
+       WHERE token_hash = @h AND used_at IS NULL AND expires_at > now()`,
+      { h: hash }, tx
+    );
+    if (!row) throw new HttpError(400, 'Reset token is invalid or has expired');
+
+    await query(
+      'UPDATE users SET password_hash = @p WHERE user_id = @u',
+      { p: bcrypt.hashSync(new_password, 10), u: row.user_id }, tx
+    );
+    await query('UPDATE password_resets SET used_at = now() WHERE token_hash = @h', { h: hash }, tx);
+    await query('UPDATE Auth_Sessions SET is_revoked = true WHERE user_id = @u', { u: row.user_id }, tx);
+    await audit(tx, row.user_id, 'Users', row.user_id, 'UPDATE', null, { password_reset: true });
+  });
+
+  res.json({ ok: true, message: 'Password updated. Please sign in with your new password.' });
 }));
 
 authRouter.post('/logout', requireAuth, wrap(async (req, res) => {
