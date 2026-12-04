@@ -51,7 +51,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
           </div>
           <div className="flex flex-col">
             <span className="text-lg font-bold text-white">MoodTide</span>
-            <span className="text-[10px] uppercase text-zinc-500 -mt-1 font-mono">
+            <span className="text-[10px] uppercase text-zinc-400 -mt-1 font-mono">
               {simple ? t('brand.taglineSimple') : t('brand.taglineEngine')}
             </span>
           </div>
@@ -121,6 +121,8 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
             <div className="relative">
               <button
                 onClick={() => setUserDropdownOpen(!userDropdownOpen)}
+                aria-label="Account menu"
+                aria-expanded={userDropdownOpen}
                 className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200"
               >
                 {isAdmin ? <Shield className="w-3.5 h-3.5 text-amber-400" /> : <UserIcon className="w-3.5 h-3.5 text-teal-400" />}

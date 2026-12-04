@@ -32,7 +32,7 @@ const REPORT_REASONS = [
 export const PlayerBar: React.FC = () => {
   const {
     currentSong, isPlaying, isBuffering, progressSec, volume, isAuthenticated,
-    pauseSong, resumeSong, seekSong, skipSong, stopSong, setVolume, addToast,
+    pauseSong, resumeSong, seekSong, skipSong, previousSong, stopSong, setVolume, addToast,
   } = useApp();
 
   const [playlistMenuOpen, setPlaylistMenuOpen] = useState(false);
@@ -63,6 +63,34 @@ export const PlayerBar: React.FC = () => {
       setHiddenByStop(false);
     }
   }, [currentSong, hiddenByStop]);
+
+  // B42: Keyboard-only playback controls (Space play/pause, Shift+Arrows next/prev, M mute)
+  useEffect(() => {
+    if (!currentSong) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (isPlaying) pauseSong();
+        else resumeSong();
+      } else if (e.shiftKey && e.key === 'ArrowRight') {
+        e.preventDefault();
+        skipSong();
+      } else if (e.shiftKey && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        previousSong();
+      } else if (e.code === 'KeyM') {
+        e.preventDefault();
+        setVolume(volume > 0 ? 0 : 0.65);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentSong, isPlaying, pauseSong, resumeSong, skipSong, previousSong, volume, setVolume]);
 
   if (!currentSong) return null;
 
@@ -261,6 +289,7 @@ export const PlayerBar: React.FC = () => {
               max={currentSong.duration_sec}
               value={Math.min(progressSec, currentSong.duration_sec)}
               onChange={(e) => seekSong(Number(e.target.value))}
+              aria-label="Seek track position"
               className="flex-1 h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-teal-400"
             />
             <span className="w-10 tabular-nums">{formatTime(currentSong.duration_sec)}</span>
@@ -295,6 +324,8 @@ export const PlayerBar: React.FC = () => {
           <div className="relative">
             <button
               onClick={() => setPlaylistMenuOpen(!playlistMenuOpen)}
+              aria-label="Add to playlist"
+              aria-expanded={playlistMenuOpen}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-xs font-medium text-zinc-300 transition-colors"
               title="Add to playlist"
             >
@@ -361,6 +392,7 @@ export const PlayerBar: React.FC = () => {
               step={0.05}
               value={volume}
               onChange={(e) => setVolume(Number(e.target.value))}
+              aria-label="Volume"
               className="w-16 h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-teal-400"
             />
           </div>
@@ -380,7 +412,7 @@ export const PlayerBar: React.FC = () => {
           <button
             onClick={closePlayer}
             title="Stop and close player"
-            aria-label="Stop and close player"
+            aria-label="Close player"
             className="p-2 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
           >
             <X className="w-4 h-4" />

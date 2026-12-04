@@ -89,6 +89,12 @@ const MainLayout: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col font-sans relative selection:bg-teal-500/30 selection:text-teal-200">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:start-2 focus:z-[100] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-teal-400 focus:text-zinc-950 focus:font-semibold"
+      >
+        Skip to main content
+      </a>
       {/* Dynamic Background Mood Glow */}
       <div
         className={`pointer-events-none fixed top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[500px] rounded-full blur-[140px] opacity-25 bg-gradient-to-b ${moodConfig.bgGlow} transition-all duration-300 z-0`}
@@ -100,7 +106,7 @@ const MainLayout: React.FC = () => {
         onOpenAuth={() => setAuthModalOpen(true)}
       />
 
-      <main className="flex-1 relative z-10 pb-28">
+      <main id="main-content" tabIndex={-1} className="flex-1 relative z-10 pb-28">
         {currentTab === 'player' && <PlayerHome />}
         {currentTab === 'clips' && <ClipsFeedPage />}
         {currentTab === 'onboarding' && <OnboardingPage onDone={() => setCurrentTab('player')} />}

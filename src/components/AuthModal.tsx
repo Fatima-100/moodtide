@@ -58,10 +58,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={isSignUp ? t('auth.signUpTitle') : t('auth.signInTitle')}
         className="relative w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl p-6 text-start"
         onClick={(e) => e.stopPropagation()}
       >
-        <button onClick={onClose} className="absolute top-4 end-4 p-1.5 text-zinc-400 hover:text-white rounded-lg">
+        <button onClick={onClose} aria-label="Close dialog" className="absolute top-4 end-4 p-1.5 text-zinc-400 hover:text-white rounded-lg">
           <X className="w-5 h-5" />
         </button>
 
