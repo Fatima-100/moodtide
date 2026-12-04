@@ -4429,6 +4429,806 @@ paths:
                 songs: []
         "402":
           $ref: "#/components/responses/LimitReached"
+  /api/users/by-handle/{handle}:
+    get:
+      tags:
+        - Account
+      summary: Exact handle lookup with strict privacy rules (A83)
+      operationId: getUserByHandle
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: handle
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                user_id: usr_demo
+                handle: fatima_pk
+                display_name: Fatima
+                is_friend: false
+  /api/friends/requests:
+    post:
+      tags:
+        - Account
+      summary: Send a friend request (max 20 pending/day) (A83)
+      operationId: postFriendRequest
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              recipient_id: usr_demo
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                friendship_id: frd_demo
+                status: pending
+  /api/friends/requests/{id}:
+    put:
+      tags:
+        - Account
+      summary: Accept or decline a friend request (A83)
+      operationId: putFriendRequest
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              action: accept
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                friendship_id: frd_demo
+                status: accepted
+  /api/friends:
+    get:
+      tags:
+        - Account
+      summary: List accepted friends (A83)
+      operationId: getFriends
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                count: 1
+                friends: []
+  /api/friends/{id}:
+    delete:
+      tags:
+        - Account
+      summary: Remove a friend (A83)
+      operationId: deleteFriend
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                removed: frd_demo
+  /api/friends/invite-link:
+    post:
+      tags:
+        - Account
+      summary: Create a 7-day friend invite link/QR token (A83)
+      operationId: postFriendInviteLink
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                token: abcdef123456
+                invite_path: /invite/abcdef123456
+                expires_in_days: 7
+  /api/friends/invite/{token}/accept:
+    post:
+      tags:
+        - Account
+      summary: Accept a friend invite token (A83)
+      operationId: postAcceptFriendInvite
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                ok: true
+                friend_user_id: usr_demo
+  /api/blocks:
+    get:
+      tags:
+        - Account
+      summary: List blocked users (A83)
+      operationId: getBlocks
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                count: 0
+                blocked: []
+    post:
+      tags:
+        - Account
+      summary: Block a user and remove friendship/inbox items (A83)
+      operationId: postBlock
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              user_id: usr_demo
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                ok: true
+                blocked_user_id: usr_demo
+  /api/blocks/{id}:
+    delete:
+      tags:
+        - Account
+      summary: Unblock a user (A83)
+      operationId: deleteBlock
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                unblocked_user_id: usr_demo
+  /api/inbox:
+    get:
+      tags:
+        - Account
+      summary: Read unified sharing inbox with unread count (A84)
+      operationId: getInbox
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                tab: all
+                unread_count: 0
+                items: []
+  /api/inbox/{id}:
+    put:
+      tags:
+        - Account
+      summary: Mark an inbox item read or dismissed (A84)
+      operationId: putInboxItem
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              status: read
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                item_id: inb_demo
+                status: read
+  /api/shares:
+    post:
+      tags:
+        - Playlists
+      summary: Share a song, playlist, or journey with a friend (A84)
+      operationId: postShare
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              recipient_id: usr_demo
+              item_type: song
+              item_id: dev_s_01
+              note: Thought of you
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                item_id: inb_demo
+                kind: share
+  /api/requests:
+    post:
+      tags:
+        - Playlists
+      summary: Send a mood-tagged song request to a friend (A84)
+      operationId: postSongRequest
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              recipient_id: usr_demo
+              mood: calm
+              note: Send me something calming
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                item_id: inb_demo
+                kind: song_request
+                mood: calm
+  /api/requests/{id}/reply:
+    post:
+      tags:
+        - Playlists
+      summary: Reply to a friend's song request (A84)
+      operationId: postSongRequestReply
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              item_type: song
+              item_id: dev_s_01
+              note: Hope this helps
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                reply_item_id: inb_reply
+                original_request_id: inb_demo
+  /api/social/reports:
+    post:
+      tags:
+        - Account
+      summary: Report a playlist, user, or inbox item (3 reports auto-hide playlist) (A85)
+      operationId: postSocialReport
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              target_type: playlist
+              target_id: pl_demo
+              reason: spam
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                report_id: srp_demo
+                auto_hidden: false
+  /api/admin/word-filter:
+    get:
+      tags:
+        - Admin
+      summary: List bilingual word filter terms (A85)
+      operationId: getAdminWordFilter
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                count: 4
+                words: []
+    post:
+      tags:
+        - Admin
+      summary: Add a word to the bilingual moderation filter (A85)
+      operationId: postAdminWordFilter
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              word: badterm
+              lang: en
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                ok: true
+                word: badterm
+                lang: en
+  /api/admin/word-filter/{word}:
+    delete:
+      tags:
+        - Admin
+      summary: Remove a word from the moderation filter (A85)
+      operationId: deleteAdminWordFilter
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: word
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                removed: badterm
+  /api/playlists/{id}/visibility:
+    put:
+      tags:
+        - Playlists
+      summary: Set playlist visibility (private, friends, or public) (A85)
+      operationId: putPlaylistVisibility
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              visibility: public
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                playlist_id: pl_demo
+                visibility: public
+                slug: calm-nights-a1b2c3
+        "402":
+          $ref: "#/components/responses/LimitReached"
+  /api/playlists/{id}/like:
+    post:
+      tags:
+        - Playlists
+      summary: Toggle like on a public or friends playlist (A85)
+      operationId: postPlaylistLike
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                playlist_id: pl_demo
+                liked: true
+                like_count: 1
+  /api/playlists/{id}/copy:
+    post:
+      tags:
+        - Playlists
+      summary: Save a private copy of a public or friends playlist (A85)
+      operationId: postPlaylistCopy
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                ok: true
+                playlist_id: pl_copy
+                copied_songs: 8
+  /api/public/playlists:
+    get:
+      tags:
+        - Playlists
+      summary: Public Discover playlists ranked with 14-day decay (A85)
+      operationId: getPublicPlaylists
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                count: 1
+                playlists: []
+  /api/public/playlists/{slug}:
+    get:
+      tags:
+        - Playlists
+      summary: View a public playlist by slug (A85)
+      operationId: getPublicPlaylistBySlug
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                playlist_id: pl_demo
+                slug: calm-nights-a1b2c3
+                songs: []
+  /api/playlists/{id}/collaborators:
+    post:
+      tags:
+        - Playlists
+      summary: Invite a friend as playlist collaborator (A86)
+      operationId: postPlaylistCollaborator
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              user_id: usr_demo
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                ok: true
+                playlist_id: pl_demo
+                collaborator_id: usr_demo
+  /api/playlists/{id}/collaborators/{userId}:
+    delete:
+      tags:
+        - Playlists
+      summary: Remove a playlist collaborator (A86)
+      operationId: deletePlaylistCollaborator
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                removed_user_id: usr_demo
+  /api/playlists/{id}/collab-songs:
+    post:
+      tags:
+        - Playlists
+      summary: Add a song to a playlist as owner or collaborator (A86)
+      operationId: postCollabPlaylistSong
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              song_id: dev_s_01
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                ok: true
+                playlist_id: pl_demo
+                song_id: dev_s_01
+                position: 1
+  /api/buddies:
+    get:
+      tags:
+        - Account
+      summary: List opt-in Mood Buddies (A86)
+      operationId: getMoodBuddies
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                count: 0
+                buddies: []
+  /api/buddies/request:
+    post:
+      tags:
+        - Account
+      summary: Request or accept a Mood Buddy pair (A86)
+      operationId: postMoodBuddyRequest
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              friend_id: usr_demo
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                ok: true
+                status: pending
+  /api/buddies/nudge:
+    post:
+      tags:
+        - Account
+      summary: Send a gentle wave and optional song to an active Mood Buddy (A86)
+      operationId: postMoodBuddyNudge
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              buddy_id: usr_demo
+              song_id: dev_s_01
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                ok: true
+                item_id: inb_demo
+  /api/rooms:
+    post:
+      tags:
+        - Listening
+      summary: Create a friends-only synchronized Listening Room (A87)
+      operationId: postCreateRoom
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              name: Late Night Ghazals
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                room_id: rom_demo
+                max_listeners: 6
+                server_ts: 1733350000000
+  /api/rooms/{id}:
+    get:
+      tags:
+        - Listening
+      summary: Read synchronized Listening Room state (A87)
+      operationId: getRoom
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                room_id: rom_demo
+                is_playing: false
+                server_ts: 1733350000000
+    delete:
+      tags:
+        - Listening
+      summary: Close a Listening Room as host (A87)
+      operationId: deleteRoom
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                closed_room_id: rom_demo
+  /api/rooms/{id}/join:
+    post:
+      tags:
+        - Listening
+      summary: Join a friend's synchronized Listening Room (A87)
+      operationId: postJoinRoom
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                room_id: rom_demo
+                members: []
+  /api/rooms/{id}/sync:
+    post:
+      tags:
+        - Listening
+      summary: Sync playback, queue, or fixed emoji reaction in a Listening Room (A87)
+      operationId: postSyncRoom
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              action: react
+              emoji: "🌊"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                room_id: rom_demo
+                server_ts: 1733350000000
 components:
   securitySchemes:
     bearerAuth:

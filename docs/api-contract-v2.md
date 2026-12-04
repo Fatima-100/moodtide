@@ -207,3 +207,13 @@ Natural-language playlist concierge (Free: 3/day -> `402 LIMIT_REACHED`, Premium
 Accepts on-device transcribed text only (zero raw audio stored).
 - **Body:** `{ "transcript": "Feeling peaceful after a quiet walk" }`
 - **Response `200`:** `{ "safety_triggered": false, "proposed_mood": "calm", "confidence": 0.76, "ai_assisted": false, "reasons": [...] }`
+
+
+---
+
+## Block 16: Social Layer, Public Playlists, Collaborative Playlists & Listening Rooms (A82–A88)
+
+- **Friends & Blocks:** `GET /api/users/by-handle/:handle`, `POST/PUT /api/friends/requests`, `GET/DELETE /api/friends`, `POST /api/friends/invite-link`, `POST /api/friends/invite/:token/accept`, `GET/POST/DELETE /api/blocks`.
+- **Sharing Inbox & Requests:** `GET/PUT /api/inbox`, `POST /api/shares` (30/day, 140-char word-filtered note), `POST /api/requests`, `POST /api/requests/:id/reply`, `POST /api/social/reports` (3 reports auto-hide playlist), `GET/POST/DELETE /api/admin/word-filter`.
+- **Public Playlists & Discover:** `PUT /api/playlists/:id/visibility` (Free max 3 public, under-18 blocked from public), `POST /api/playlists/:id/like`, `POST /api/playlists/:id/copy`, `GET /api/public/playlists` (14-day decay), `GET /api/public/playlists/:slug`.
+- **Collaborators, Mood Buddies & Rooms:** `POST/DELETE /api/playlists/:id/collaborators`, `POST /api/playlists/:id/collab-songs`, `GET/POST /api/buddies`, `POST /api/buddies/nudge`, `POST/GET/DELETE /api/rooms`, `POST /api/rooms/:id/join`, `POST /api/rooms/:id/sync`.
