@@ -27,6 +27,7 @@ import { ClipsFeedPage } from './pages/ClipsFeedPage';
 import { MOOD_COORDINATES } from './lib/mood';
 import { BrowsePage } from './pages/BrowsePage';
 import { UiShowcasePage } from './pages/UiShowcasePage';
+import { CreatorPage } from './pages/CreatorPage';
 
 const MainLayout: React.FC = () => {
   const { currentMood, currentUser } = useApp();
@@ -72,6 +73,7 @@ const MainLayout: React.FC = () => {
         {currentTab === 'journey' && <MoodJourneyPage />}
         {currentTab === 'diary' && <MoodDiaryPage />}
         {currentTab === 'islamic' && <IslamicPage />}
+        {currentTab === 'creator' && <CreatorPage onOpenAuth={() => setAuthModalOpen(true)} />}
         {currentTab === 'pricing' && <PricingPage />}
         {currentTab === 'account' && <AccountPage onGoPricing={() => setCurrentTab('pricing')} />}
         {currentTab === 'admin' && isAdmin && <AdminDashboard />}

@@ -267,3 +267,61 @@ export const feedApi = {
     return request<{ clips: any[]; target_mood: string; limit: number; next_cursor: string | null }>(`/feed/clips?${qs}`);
   },
 };
+
+export interface CreatorProfile {
+  creator_id: string;
+  display_name: string;
+  bio: string | null;
+  created_at: string;
+}
+
+export interface CreatorUpload {
+  upload_id: string;
+  creator_id: string;
+  title: string;
+  genre_id: string;
+  genre?: string;
+  license: string;
+  consent_text?: string;
+  consent_at?: string;
+  status: 'uploading' | 'pending' | 'approved' | 'rejected';
+  rejection_reason: string | null;
+  file_key?: string;
+  content_type: string;
+  size_bytes: number | null;
+  created_at: string;
+}
+
+export interface SignedUploadSpec {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  expires_in: number;
+  max_bytes?: number;
+}
+
+export const creatorApi = {
+  register: (payload: { display_name: string; bio?: string }) =>
+    request<{ creator: CreatorProfile }>('/creator/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  consent: () => request<{ consent_text: string; licenses: string[] }>('/creator/consent'),
+  myUploads: () => request<CreatorUpload[]>('/creator/uploads'),
+  requestUpload: (payload: {
+    title: string;
+    genre_id: string;
+    license: string;
+    consent: true;
+    content_type: string;
+    size_bytes?: number;
+  }) =>
+    request<{ upload: CreatorUpload; signed_upload: SignedUploadSpec }>('/creator/uploads', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  completeUpload: (uploadId: string) =>
+    request<{ upload: CreatorUpload }>(`/creator/uploads/${encodeURIComponent(uploadId)}/complete`, {
+      method: 'POST',
+    }),
+};
