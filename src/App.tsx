@@ -2,7 +2,7 @@
  * MoodTide - Mood-Aware Music Player & Adaptive Suggestion Engine
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, lazy, useState, useEffect } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
@@ -15,22 +15,31 @@ import { HowItWorks } from './components/HowItWorks';
 import { FeedbackWidget } from './components/FeedbackWidget';
 import { UpgradeModal } from './components/UpgradeModal';
 import { PlayerHome } from './pages/PlayerHome';
-import { PlaylistsPage } from './pages/PlaylistsPage';
-import { MoodJourneyPage } from './pages/MoodJourneyPage';
-import { MoodDiaryPage } from './pages/MoodDiaryPage';
-import { IslamicPage } from './pages/IslamicPage';
-import { AdminDashboard } from './pages/AdminDashboard';
-import { PricingPage } from './pages/PricingPage';
-import { AccountPage } from './pages/AccountPage';
-import { OnboardingPage } from './pages/OnboardingPage';
-import { ClipsFeedPage } from './pages/ClipsFeedPage';
 import { MOOD_COORDINATES } from './lib/mood';
-import { BrowsePage } from './pages/BrowsePage';
-import { UiShowcasePage } from './pages/UiShowcasePage';
-import { CreatorPage } from './pages/CreatorPage';
-import { ArtistPage } from './pages/ArtistPage';
 import { ArtistTarget, parseArtistTargetFromSearch } from './lib/creator';
 import { I18nProvider } from './i18n';
+import { InstallPromptBanner } from './components/InstallPromptBanner';
+
+const PlaylistsPage = lazy(() => import('./pages/PlaylistsPage').then((m) => ({ default: m.PlaylistsPage })));
+const MoodJourneyPage = lazy(() => import('./pages/MoodJourneyPage').then((m) => ({ default: m.MoodJourneyPage })));
+const MoodDiaryPage = lazy(() => import('./pages/MoodDiaryPage').then((m) => ({ default: m.MoodDiaryPage })));
+const IslamicPage = lazy(() => import('./pages/IslamicPage').then((m) => ({ default: m.IslamicPage })));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
+const PricingPage = lazy(() => import('./pages/PricingPage').then((m) => ({ default: m.PricingPage })));
+const AccountPage = lazy(() => import('./pages/AccountPage').then((m) => ({ default: m.AccountPage })));
+const OnboardingPage = lazy(() => import('./pages/OnboardingPage').then((m) => ({ default: m.OnboardingPage })));
+const ClipsFeedPage = lazy(() => import('./pages/ClipsFeedPage').then((m) => ({ default: m.ClipsFeedPage })));
+const BrowsePage = lazy(() => import('./pages/BrowsePage').then((m) => ({ default: m.BrowsePage })));
+const UiShowcasePage = lazy(() => import('./pages/UiShowcasePage').then((m) => ({ default: m.UiShowcasePage })));
+const CreatorPage = lazy(() => import('./pages/CreatorPage').then((m) => ({ default: m.CreatorPage })));
+const ArtistPage = lazy(() => import('./pages/ArtistPage').then((m) => ({ default: m.ArtistPage })));
+
+const RouteFallback: React.FC = () => (
+  <div className="max-w-7xl mx-auto px-6 py-12 space-y-4">
+    <div className="h-8 w-48 rounded-xl bg-zinc-800/70 animate-pulse" />
+    <div className="h-44 rounded-2xl bg-zinc-900/70 border border-zinc-800/80 animate-pulse" />
+  </div>
+);
 
 const MainLayout: React.FC = () => {
   const { currentMood, currentUser } = useApp();
@@ -88,6 +97,12 @@ const MainLayout: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col font-sans relative selection:bg-teal-500/30 selection:text-teal-200">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:start-2 focus:z-[100] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-teal-400 focus:text-zinc-950 focus:font-semibold"
+      >
+        Skip to main content
+      </a>
       {/* Dynamic Background Mood Glow */}
       <div
         className={`pointer-events-none fixed top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[500px] rounded-full blur-[140px] opacity-25 bg-gradient-to-b ${moodConfig.bgGlow} transition-all duration-300 z-0`}
@@ -99,26 +114,28 @@ const MainLayout: React.FC = () => {
         onOpenAuth={() => setAuthModalOpen(true)}
       />
 
-      <main className="flex-1 relative z-10 pb-28">
-        {currentTab === 'player' && <PlayerHome />}
-        {currentTab === 'clips' && <ClipsFeedPage />}
-        {currentTab === 'onboarding' && <OnboardingPage onDone={() => setCurrentTab('player')} />}
-        {currentTab === 'browse' && <BrowsePage />}
-        {currentTab === 'playlists' && <PlaylistsPage />}
-        {currentTab === 'journey' && <MoodJourneyPage />}
-        {currentTab === 'diary' && <MoodDiaryPage />}
-        {currentTab === 'islamic' && <IslamicPage />}
-        {currentTab === 'creator' && <CreatorPage onOpenAuth={() => setAuthModalOpen(true)} />}
-        {currentTab === 'artist' && (
-          <ArtistPage
-            artistId={selectedArtist?.artistId}
-            artistName={selectedArtist?.artistName}
-            onBack={() => handleTabChange(previousTab || 'browse')}
-          />
-        )}
-        {currentTab === 'pricing' && <PricingPage />}
-        {currentTab === 'account' && <AccountPage onGoPricing={() => setCurrentTab('pricing')} />}
-        {currentTab === 'admin' && isAdmin && <AdminDashboard />}
+      <main id="main-content" tabIndex={-1} className="flex-1 relative z-10 pb-40 sm:pb-28">
+        <Suspense fallback={<RouteFallback />}>
+          {currentTab === 'player' && <PlayerHome />}
+          {currentTab === 'clips' && <ClipsFeedPage />}
+          {currentTab === 'onboarding' && <OnboardingPage onDone={() => setCurrentTab('player')} />}
+          {currentTab === 'browse' && <BrowsePage />}
+          {currentTab === 'playlists' && <PlaylistsPage />}
+          {currentTab === 'journey' && <MoodJourneyPage />}
+          {currentTab === 'diary' && <MoodDiaryPage />}
+          {currentTab === 'islamic' && <IslamicPage />}
+          {currentTab === 'creator' && <CreatorPage onOpenAuth={() => setAuthModalOpen(true)} />}
+          {currentTab === 'artist' && (
+            <ArtistPage
+              artistId={selectedArtist?.artistId}
+              artistName={selectedArtist?.artistName}
+              onBack={() => handleTabChange(previousTab || 'browse')}
+            />
+          )}
+          {currentTab === 'pricing' && <PricingPage />}
+          {currentTab === 'account' && <AccountPage onGoPricing={() => setCurrentTab('pricing')} />}
+          {currentTab === 'admin' && isAdmin && <AdminDashboard />}
+        </Suspense>
       </main>
 
       <Footer />
@@ -135,13 +152,18 @@ const MainLayout: React.FC = () => {
       />
 
       <ToastContainer />
+      <InstallPromptBanner />
     </div>
   );
 };
 
 export default function App() {
   if (typeof window !== 'undefined' && window.location.pathname === '/ui') {
-    return <UiShowcasePage />;
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <UiShowcasePage />
+      </Suspense>
+    );
   }
   return (
     <I18nProvider>

@@ -205,7 +205,7 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
       />
 
       <div
-        className="relative z-10 max-w-3xl mx-auto px-4 sm:px-6 py-5 pb-14 space-y-6"
+        className="relative z-10 max-w-3xl mx-auto px-4 sm:px-6 pt-5 pb-14 safe-top safe-bottom space-y-6"
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
       >

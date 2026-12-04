@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Waves, User as UserIcon, Shield, ChevronDown, HelpCircle, LogOut, LogIn, Crown, Settings, Mic2 } from 'lucide-react';
+import { Waves, User as UserIcon, Shield, ChevronDown, HelpCircle, LogOut, LogIn, Crown, Settings, Mic2, Menu, X } from 'lucide-react';
 import { useViewMode } from '../lib/viewMode';
 import { formatLimitMeter } from '../lib/planLimits';
 import { useI18n } from '../i18n';
@@ -14,8 +14,18 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenAuth }) => {
   const { currentUser, isAuthenticated, currentMood, planInfo, logout } = useApp();
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const { simple, setMode, openGuide } = useViewMode();
   const { language, toggleLanguage, t } = useI18n();
+
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileNavOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileNavOpen]);
 
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role_id === 'rol_1';
   const isPremium = planInfo?.plan?.plan_id === 'plan_premium';
@@ -51,7 +61,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
           </div>
           <div className="flex flex-col">
             <span className="text-lg font-bold text-white">MoodTide</span>
-            <span className="text-[10px] uppercase text-zinc-500 -mt-1 font-mono">
+            <span className="text-[10px] uppercase text-zinc-400 -mt-1 font-mono">
               {simple ? t('brand.taglineSimple') : t('brand.taglineEngine')}
             </span>
           </div>
@@ -74,7 +84,16 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
         </nav>
 
         {/* Right side */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen((o) => !o)}
+            aria-label="Toggle navigation menu"
+            aria-expanded={mobileNavOpen}
+            className="lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-200 hover:border-teal-400/50 transition"
+          >
+            {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
           {isAuthenticated && planInfo && (
             <button
               type="button"
@@ -121,6 +140,8 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
             <div className="relative">
               <button
                 onClick={() => setUserDropdownOpen(!userDropdownOpen)}
+                aria-label="Account menu"
+                aria-expanded={userDropdownOpen}
                 className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200"
               >
                 {isAdmin ? <Shield className="w-3.5 h-3.5 text-amber-400" /> : <UserIcon className="w-3.5 h-3.5 text-teal-400" />}
@@ -197,13 +218,59 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
           ) : (
             <button
               onClick={onOpenAuth}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-teal-500 text-zinc-950 hover:bg-teal-400"
+              className="flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] sm:min-h-0 text-xs font-semibold rounded-lg bg-teal-500 text-zinc-950 hover:bg-teal-400"
             >
               <LogIn className="w-3.5 h-3.5" /> {t('nav.signIn')}
             </button>
           )}
         </div>
       </div>
+
+      {/* Mobile navigation drawer (< lg breakpoints, 360px+ safe) */}
+      {mobileNavOpen && (
+        <nav
+          aria-label="Mobile navigation"
+          className="lg:hidden border-t border-zinc-800/80 bg-zinc-950/95 px-4 py-3 space-y-3"
+        >
+          <div className="grid grid-cols-2 gap-2">
+            {navLinks.map((link) => (
+              <button
+                key={link.id}
+                type="button"
+                onClick={() => {
+                  onTabChange(link.id);
+                  setMobileNavOpen(false);
+                }}
+                className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold text-start transition ${
+                  currentTab === link.id
+                    ? 'border-teal-400/60 bg-teal-500/15 text-white'
+                    : 'border-zinc-800 bg-zinc-900/70 text-zinc-300 hover:border-zinc-700'
+                }`}
+              >
+                {link.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-800/70 sm:hidden">
+            <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900 p-0.5 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setMode('simple')}
+                className={`px-3 py-1.5 min-h-[36px] rounded-md ${simple ? 'bg-teal-400 text-zinc-950' : 'text-zinc-400'}`}
+              >
+                {t('nav.simple')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('technical')}
+                className={`px-3 py-1.5 min-h-[36px] rounded-md ${!simple ? 'bg-teal-400 text-zinc-950' : 'text-zinc-400'}`}
+              >
+                {t('nav.technical')}
+              </button>
+            </div>
+          </div>
+        </nav>
+      )}
     </header>
   );
 };

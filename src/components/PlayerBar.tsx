@@ -32,7 +32,7 @@ const REPORT_REASONS = [
 export const PlayerBar: React.FC = () => {
   const {
     currentSong, isPlaying, isBuffering, progressSec, volume, isAuthenticated,
-    pauseSong, resumeSong, seekSong, skipSong, stopSong, setVolume, addToast,
+    pauseSong, resumeSong, seekSong, skipSong, previousSong, stopSong, setVolume, addToast,
   } = useApp();
 
   const [playlistMenuOpen, setPlaylistMenuOpen] = useState(false);
@@ -63,6 +63,34 @@ export const PlayerBar: React.FC = () => {
       setHiddenByStop(false);
     }
   }, [currentSong, hiddenByStop]);
+
+  // B42: Keyboard-only playback controls (Space play/pause, Shift+Arrows next/prev, M mute)
+  useEffect(() => {
+    if (!currentSong) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (isPlaying) pauseSong();
+        else resumeSong();
+      } else if (e.shiftKey && e.key === 'ArrowRight') {
+        e.preventDefault();
+        skipSong();
+      } else if (e.shiftKey && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        previousSong();
+      } else if (e.code === 'KeyM') {
+        e.preventDefault();
+        setVolume(volume > 0 ? 0 : 0.65);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentSong, isPlaying, pauseSong, resumeSong, skipSong, previousSong, volume, setVolume]);
 
   if (!currentSong) return null;
 
@@ -141,7 +169,7 @@ export const PlayerBar: React.FC = () => {
   };
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-40 bg-zinc-950/95 border-t border-zinc-800/80 backdrop-blur-xl shadow-2xl px-4 py-3">
+    <div className="fixed bottom-0 left-0 right-0 z-40 bg-zinc-950/95 border-t border-zinc-800/80 backdrop-blur-xl shadow-2xl px-4 pt-3 safe-bottom">
       <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-4">
         {/* Track Info (tap artwork or title to open Now Playing screen, B29) */}
         <div className="flex items-center gap-3 w-full sm:w-1/3 min-w-0">
@@ -224,15 +252,15 @@ export const PlayerBar: React.FC = () => {
 
         {/* Player Controls & Progress Bar */}
         <div className="flex flex-col items-center gap-1.5 w-full sm:w-1/2 max-w-xl">
-          <div className="flex items-center gap-4">
-            <button onClick={replay} title="Replay song" aria-label="Replay song" className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-800/80 transition-colors">
+          <div className="flex items-center gap-3 sm:gap-4">
+            <button onClick={replay} title="Replay song" aria-label="Replay song" className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-800/80 transition-colors">
               <RotateCcw className="w-4 h-4" />
             </button>
 
             <button
               onClick={isPlaying ? pauseSong : resumeSong}
               aria-label={isBuffering ? 'Buffering' : isPlaying ? 'Pause' : 'Play'}
-              className="w-9 h-9 rounded-full bg-white hover:bg-zinc-200 text-zinc-950 flex items-center justify-center transition-all shadow-md active:scale-95"
+              className="w-11 h-11 sm:w-9 sm:h-9 rounded-full bg-white hover:bg-zinc-200 text-zinc-950 flex items-center justify-center transition-all shadow-md active:scale-95"
             >
               {isBuffering ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -247,7 +275,7 @@ export const PlayerBar: React.FC = () => {
               onClick={skipSong}
               title={simple ? 'Skip song' : 'Skip Song (counts as a skip in your listening history)'}
               aria-label="Skip song"
-              className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-800/80 transition-colors"
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-800/80 transition-colors"
             >
               <SkipForward className="w-4 h-4" />
             </button>
@@ -261,6 +289,7 @@ export const PlayerBar: React.FC = () => {
               max={currentSong.duration_sec}
               value={Math.min(progressSec, currentSong.duration_sec)}
               onChange={(e) => seekSong(Number(e.target.value))}
+              aria-label="Seek track position"
               className="flex-1 h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-teal-400"
             />
             <span className="w-10 tabular-nums">{formatTime(currentSong.duration_sec)}</span>
@@ -295,6 +324,8 @@ export const PlayerBar: React.FC = () => {
           <div className="relative">
             <button
               onClick={() => setPlaylistMenuOpen(!playlistMenuOpen)}
+              aria-label="Add to playlist"
+              aria-expanded={playlistMenuOpen}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-700 text-xs font-medium text-zinc-300 transition-colors"
               title="Add to playlist"
             >
@@ -361,6 +392,7 @@ export const PlayerBar: React.FC = () => {
               step={0.05}
               value={volume}
               onChange={(e) => setVolume(Number(e.target.value))}
+              aria-label="Volume"
               className="w-16 h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-teal-400"
             />
           </div>
@@ -380,7 +412,7 @@ export const PlayerBar: React.FC = () => {
           <button
             onClick={closePlayer}
             title="Stop and close player"
-            aria-label="Stop and close player"
+            aria-label="Close player"
             className="p-2 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
           >
             <X className="w-4 h-4" />

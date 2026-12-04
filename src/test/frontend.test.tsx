@@ -19,6 +19,12 @@ import { DICTS, translate } from '../i18n';
 import { abStatsToCsv, cohortCompletionStats, twoProportionDiffCi } from '../lib/abStats';
 import { EVAL_DIFFS, EVAL_RESULTS } from '../lib/evalData';
 import { findActiveLyricIndex, parseLrc } from '../lib/lyrics';
+import { dismissInstallPrompt, recordVisitAndCheckEligible } from '../lib/pwa';
+import {
+  setMediaSessionHandlers,
+  updateMediaSessionMetadata,
+  updateMediaSessionPlaybackState,
+} from '../lib/mediaSession';
 
 afterEach(() => {
   cleanup();
@@ -201,5 +207,53 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
     expect(findActiveLyricIndex(lines, 5)).toBe(-1);
     expect(findActiveLyricIndex(lines, 11)).toBe(0);
     expect(findActiveLyricIndex(lines, 63)).toBe(1);
+  });
+
+  it('15. pwa visit counter enables install prompt from 2nd visit until dismissed', () => {
+    const store = new Map<string, string>();
+    const mockStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+    };
+    expect(recordVisitAndCheckEligible(mockStorage)).toBe(false);
+    expect(recordVisitAndCheckEligible(mockStorage)).toBe(true);
+    dismissInstallPrompt(mockStorage);
+    expect(recordVisitAndCheckEligible(mockStorage)).toBe(false);
+  });
+
+  it('16. mediaSession updates metadata, playback state, and action handlers safely', () => {
+    const handlers = new Map<string, MediaSessionActionHandler | null>();
+    const mockMs: any = {
+      metadata: null,
+      playbackState: 'none',
+      setActionHandler: (action: string, fn: MediaSessionActionHandler | null) => {
+        handlers.set(action, fn);
+      },
+    };
+    Object.defineProperty(navigator, 'mediaSession', {
+      value: mockMs,
+      configurable: true,
+    });
+
+    updateMediaSessionMetadata({ title: 'Tajdar-e-Haram', artist: 'Atif Aslam', genre: 'Qawwali' });
+    updateMediaSessionPlaybackState('playing');
+    expect(mockMs.metadata?.title).toBe('Tajdar-e-Haram');
+    expect(mockMs.playbackState).toBe('playing');
+
+    const onNext = vi.fn();
+    const cleanupHandlers = setMediaSessionHandlers({ onNext });
+    handlers.get('nexttrack')?.({ action: 'nexttrack' });
+    expect(onNext).toHaveBeenCalledTimes(1);
+    cleanupHandlers();
+    expect(handlers.get('nexttrack')).toBeNull();
+  });
+
+  it('17. accessibility Toast renders live region status and dismiss button', () => {
+    const onClose = vi.fn();
+    render(<Toast open message="Offline ready" onClose={onClose} durationMs={0} />);
+    const status = screen.getByRole('status');
+    expect(status.getAttribute('aria-live')).toBe('polite');
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
