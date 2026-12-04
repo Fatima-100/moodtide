@@ -15,6 +15,10 @@ import {
   parseArtistTargetFromSearch,
   validateAudioFile,
 } from '../lib/creator';
+import { DICTS, translate } from '../i18n';
+import { abStatsToCsv, cohortCompletionStats, twoProportionDiffCi } from '../lib/abStats';
+import { EVAL_DIFFS, EVAL_RESULTS } from '../lib/evalData';
+import { findActiveLyricIndex, parseLrc } from '../lib/lyrics';
 
 afterEach(() => {
   cleanup();
@@ -146,5 +150,56 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
     const parsed = parseArtistTargetFromSearch(new URL(url).search);
     expect(parsed).toEqual({ artistId: 'art_42', artistName: 'Noor Studio' });
     expect(parseArtistTargetFromSearch('?artist=art_42&sort=popular')).toBeNull();
+  });
+
+  it('11. i18n dictionaries match keys between English and Urdu', () => {
+    const enKeys = Object.keys(DICTS.en).sort();
+    const urKeys = Object.keys(DICTS.ur).sort();
+    expect(urKeys).toEqual(enKeys);
+    expect(translate('ur', 'nav.home')).toBe('ہوم');
+    expect(translate('ur', 'onboarding.stepOf', { current: 2 })).toBe('مرحلہ 2 از 3');
+  });
+
+  it('12. abStats computes two-proportion 95% CI and exports CSV accurately', () => {
+    const res = twoProportionDiffCi(
+      { plays: 100, completions: 40 },
+      { plays: 100, completions: 55 }
+    );
+    expect(res.available).toBe(true);
+    expect(res.diff).toBeCloseTo(0.15, 5);
+    expect(res.ciLo).toBeCloseTo(0.0131, 3);
+    expect(res.ciHi).toBeCloseTo(0.2869, 3);
+    expect(res.includesZero).toBe(false);
+
+    const rows = [
+      cohortCompletionStats({ cohort: 'A', users: 10, plays: 100, completions: 40, completion_pct: 40, avg_stars: 4.1 }),
+      cohortCompletionStats({ cohort: 'B', users: 10, plays: 100, completions: 55, completion_pct: 55, avg_stars: 4.4 }),
+    ];
+    const csv = abStatsToCsv(rows, res);
+    expect(csv).toContain('cohort,users,plays,completions,completion_pct');
+    expect(csv).toContain('A,10,100,40,40');
+    expect(csv).toContain('B,10,100,55,55');
+  });
+
+  it('13. evalData parses Person A eval/out CSV tables accurately', () => {
+    expect(EVAL_RESULTS).toHaveLength(3);
+    expect(EVAL_DIFFS).toHaveLength(3);
+    const pop = EVAL_RESULTS.find((r) => r.system === 'popularity');
+    const taste = EVAL_RESULTS.find((r) => r.system === 'taste');
+    const mood = EVAL_RESULTS.find((r) => r.system === 'mood');
+    expect(pop?.hit_rate).toBeCloseTo(0.46205, 5);
+    expect(taste?.hit_rate).toBeCloseTo(0.463995, 5);
+    expect(mood?.hit_rate).toBeCloseTo(0.469332, 5);
+  });
+
+  it('14. lyrics LRC parser parses sorted timestamps and finds active line by time', () => {
+    const lines = parseLrc('[ti:Demo]\n[01:02.00]Second line\n[00:10.50]First line\n[00:25.00]');
+    expect(lines).toEqual([
+      { timeSec: 10.5, text: 'First line' },
+      { timeSec: 62, text: 'Second line' },
+    ]);
+    expect(findActiveLyricIndex(lines, 5)).toBe(-1);
+    expect(findActiveLyricIndex(lines, 11)).toBe(0);
+    expect(findActiveLyricIndex(lines, 63)).toBe(1);
   });
 });

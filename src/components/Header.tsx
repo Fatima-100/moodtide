@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { Waves, User as UserIcon, Shield, ChevronDown, HelpCircle, LogOut, LogIn, Crown, Settings, Mic2 } from 'lucide-react';
 import { useViewMode } from '../lib/viewMode';
 import { formatLimitMeter } from '../lib/planLimits';
+import { useI18n } from '../i18n';
 
 interface HeaderProps {
   currentTab: string;
@@ -14,6 +15,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
   const { currentUser, isAuthenticated, currentMood, planInfo, logout } = useApp();
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const { simple, setMode, openGuide } = useViewMode();
+  const { language, toggleLanguage, t } = useI18n();
 
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role_id === 'rol_1';
   const isPremium = planInfo?.plan?.plan_id === 'plan_premium';
@@ -27,30 +29,30 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
   };
 
   const navLinks = [
-    { id: 'player', label: simple ? 'Home' : 'Player Home' },
-    { id: 'clips', label: 'Clips' },
-    { id: 'browse', label: 'Browse' },
-    { id: 'playlists', label: 'Playlists' },
-    { id: 'journey', label: 'Mood Journey' },
-    { id: 'diary', label: 'Mood Diary' },
-    { id: 'islamic', label: 'Islamic Library' },
-    { id: 'creator', label: 'Creator Studio' },
-    { id: 'pricing', label: 'Pricing' },
-    ...(isAdmin ? [{ id: 'admin', label: 'Admin Dashboard' }] : []),
+    { id: 'player', label: simple ? t('nav.home') : t('nav.playerHome') },
+    { id: 'clips', label: t('nav.clips') },
+    { id: 'browse', label: t('nav.browse') },
+    { id: 'playlists', label: t('nav.playlists') },
+    { id: 'journey', label: t('nav.journey') },
+    { id: 'diary', label: t('nav.diary') },
+    { id: 'islamic', label: t('nav.islamic') },
+    { id: 'creator', label: t('nav.creator') },
+    { id: 'pricing', label: t('nav.pricing') },
+    ...(isAdmin ? [{ id: 'admin', label: t('nav.admin') }] : []),
   ];
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-zinc-800/80 bg-zinc-950/80 backdrop-blur-xl">
-      <div className="max-w-7xl mx-auto flex items-center justify-between gap-8 px-6 py-3.5">
+      <div className="max-w-7xl mx-auto flex items-center justify-between gap-4 sm:gap-8 px-4 sm:px-6 py-3.5">
         {/* Brand */}
-        <button onClick={() => onTabChange('player')} className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-700/80 flex items-center justify-center">
+        <button onClick={() => onTabChange('player')} className="flex items-center gap-2.5 text-start">
+          <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-700/80 flex items-center justify-center shrink-0">
             <Waves className="w-4 h-4 text-teal-400" />
           </div>
           <div className="flex flex-col">
             <span className="text-lg font-bold text-white">MoodTide</span>
             <span className="text-[10px] uppercase text-zinc-500 -mt-1 font-mono">
-              {simple ? 'Music that matches your mood' : 'Mood-Aware Engine'}
+              {simple ? t('brand.taglineSimple') : t('brand.taglineEngine')}
             </span>
           </div>
         </button>
@@ -89,20 +91,29 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
             </button>
           )}
           {isAuthenticated && (
-            <div className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium capitalize font-mono ${moodBadgeColors[currentMood] || 'text-zinc-300 border-zinc-800'}`}>
+            <div className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium font-mono ${moodBadgeColors[currentMood] || 'text-zinc-300 border-zinc-800'}`}>
               <span className="w-1.5 h-1.5 rounded-full bg-current opacity-80" />
-              {currentMood}
+              {t(`mood.${currentMood}`)}
             </div>
           )}
 
+          <button
+            type="button"
+            onClick={toggleLanguage}
+            aria-label={t('lang.toggleAria')}
+            className="px-2.5 py-1 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-teal-400/50 text-xs font-semibold text-zinc-200 transition shrink-0"
+          >
+            {language === 'ur' ? 'EN' : 'اردو'}
+          </button>
+
           <div className="hidden sm:flex items-center rounded-lg border border-zinc-800 bg-zinc-900 p-0.5 text-[11px] font-semibold">
-            <button onClick={() => setMode('simple')} className={`px-2.5 py-1 rounded-md ${simple ? 'bg-teal-400 text-zinc-950' : 'text-zinc-400'}`}>Simple</button>
-            <button onClick={() => setMode('technical')} className={`px-2.5 py-1 rounded-md ${!simple ? 'bg-teal-400 text-zinc-950' : 'text-zinc-400'}`}>Technical</button>
+            <button onClick={() => setMode('simple')} className={`px-2.5 py-1 rounded-md ${simple ? 'bg-teal-400 text-zinc-950' : 'text-zinc-400'}`}>{t('nav.simple')}</button>
+            <button onClick={() => setMode('technical')} className={`px-2.5 py-1 rounded-md ${!simple ? 'bg-teal-400 text-zinc-950' : 'text-zinc-400'}`}>{t('nav.technical')}</button>
           </div>
 
           <button onClick={openGuide} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-zinc-800/90 border border-zinc-700">
             <HelpCircle className="w-3.5 h-3.5 text-teal-400" />
-            <span className="hidden sm:inline">How it works</span>
+            <span className="hidden sm:inline">{t('nav.howItWorks')}</span>
           </button>
 
           {/* User menu */}
@@ -120,7 +131,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
               {userDropdownOpen && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setUserDropdownOpen(false)} />
-                  <div className="absolute right-0 mt-2 w-64 bg-zinc-900 border border-zinc-800 rounded-xl shadow-2xl p-2 z-50">
+                  <div className="absolute end-0 mt-2 w-64 bg-zinc-900 border border-zinc-800 rounded-xl shadow-2xl p-2 z-50 text-start">
                     <div className="px-3 py-2 border-b border-zinc-800 text-xs">
                       <p className="font-semibold text-zinc-100">{currentUser.username}</p>
                       <p className="text-zinc-400 text-[11px] truncate">{currentUser.email}</p>
@@ -136,9 +147,9 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         setUserDropdownOpen(false);
                         onTabChange('onboarding');
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-teal-300 hover:bg-zinc-800 rounded-lg mt-1"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-teal-300 hover:bg-zinc-800 rounded-lg mt-1 text-start"
                     >
-                      <Waves className="w-3.5 h-3.5" /> Taste Quiz
+                      <Waves className="w-3.5 h-3.5" /> {t('nav.tasteQuiz')}
                     </button>
                     <button
                       type="button"
@@ -146,9 +157,9 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         setUserDropdownOpen(false);
                         onTabChange('creator');
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
                     >
-                      <Mic2 className="w-3.5 h-3.5 text-teal-400" /> Creator Studio
+                      <Mic2 className="w-3.5 h-3.5 text-teal-400" /> {t('nav.creator')}
                     </button>
                     <button
                       type="button"
@@ -156,9 +167,9 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         setUserDropdownOpen(false);
                         onTabChange('account');
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
                     >
-                      <Settings className="w-3.5 h-3.5 text-zinc-400" /> Account &amp; Invoices
+                      <Settings className="w-3.5 h-3.5 text-zinc-400" /> {t('nav.account')}
                     </button>
                     <button
                       type="button"
@@ -166,18 +177,18 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         setUserDropdownOpen(false);
                         onTabChange('pricing');
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-amber-300 hover:bg-zinc-800 rounded-lg"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-amber-300 hover:bg-zinc-800 rounded-lg text-start"
                     >
-                      <Crown className="w-3.5 h-3.5" /> {isPremium ? 'Manage Plan' : 'Upgrade to Premium'}
+                      <Crown className="w-3.5 h-3.5" /> {isPremium ? t('nav.managePlan') : t('nav.upgradePremium')}
                     </button>
                     <button
                       onClick={async () => {
                         setUserDropdownOpen(false);
                         await logout();
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-red-300 hover:bg-zinc-800 rounded-lg mt-1 border-t border-zinc-800"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-red-300 hover:bg-zinc-800 rounded-lg mt-1 border-t border-zinc-800 text-start"
                     >
-                      <LogOut className="w-3.5 h-3.5" /> Sign out
+                      <LogOut className="w-3.5 h-3.5" /> {t('nav.signOut')}
                     </button>
                   </div>
                 </>
@@ -188,7 +199,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
               onClick={onOpenAuth}
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-teal-500 text-zinc-950 hover:bg-teal-400"
             >
-              <LogIn className="w-3.5 h-3.5" /> Sign in
+              <LogIn className="w-3.5 h-3.5" /> {t('nav.signIn')}
             </button>
           )}
         </div>

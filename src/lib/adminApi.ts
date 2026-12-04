@@ -14,6 +14,7 @@ export interface AbCohort {
   cohort: string;
   users: number;
   plays: number;
+  completions?: number;
   completion_pct: number | null;
   avg_stars: number | null;
 }
@@ -67,7 +68,13 @@ export const adminApi = {
   weights: () => api<AdminWeight[]>('/admin/weights'),
   saveWeights: (changed: Partial<Record<WeightName, number>>) =>
     api<{ ok: boolean }>('/admin/weights', { method: 'PUT', body: changed }),
-  abStats: () => api<AbCohort[]>('/admin/ab-stats'),
+  abStats: (params?: { from?: string; to?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.from) qs.set('from', params.from);
+    if (params?.to) qs.set('to', params.to);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return api<AbCohort[]>(`/admin/ab-stats${suffix}`);
+  },
   audit: (limit = 100) => api<AuditRow[]>(`/admin/audit?limit=${limit}`),
   recomputeSimilarity: () => api<{ pairs: number }>('/admin/similarity', { method: 'POST' }),
   uploads: (status: 'pending' | 'uploading' | 'approved' | 'rejected' | 'all' = 'pending', limit = 50, offset = 0) =>

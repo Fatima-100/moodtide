@@ -32,6 +32,15 @@
     font-family: 'JetBrains Mono', monospace;
     font-feature-settings: 'tnum' on, 'zero' on;
   }
+
+  html[lang="ur"] body {
+    font-family: 'Noto Nastaliq Urdu', 'Noto Naskh Arabic', 'Plus Jakarta Sans', system-ui, sans-serif;
+    line-height: 1.9;
+  }
+
+  html[dir="rtl"] .rtl-flip {
+    transform: scaleX(-1);
+  }
 }
 
 /* Custom subtle dark scrollbars */

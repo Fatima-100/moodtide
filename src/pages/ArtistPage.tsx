@@ -13,6 +13,7 @@ import { catalogApi } from '../lib/api';
 import { artistInitials, buildArtistShareUrl } from '../lib/creator';
 import { Badge, Button, Card, Skeleton } from '../components/ui';
 import { AddToPlaylistButton } from '../components/AddToPlaylistButton';
+import { useI18n } from '../i18n';
 
 interface ArtistPageProps {
   artistId?: string | null;
@@ -37,6 +38,7 @@ function formatDuration(sec?: number | null): string {
 
 export const ArtistPage: React.FC<ArtistPageProps> = ({ artistId, artistName, onBack }) => {
   const { currentSong, isPlaying, playSong, pauseSong, resumeSong, addToast } = useApp();
+  const { t } = useI18n();
 
   const [artist, setArtist] = useState<ArtistMeta | null>(null);
   const [tracks, setTracks] = useState<any[]>([]);
@@ -114,13 +116,13 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ artistId, artistName, on
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
       <div className="flex items-center justify-between gap-3">
         <Button variant="ghost" size="sm" onClick={onBack}>
-          <ArrowLeft className="w-4 h-4 mr-1.5" />
-          Back
+          <ArrowLeft className="w-4 h-4 me-1.5 rtl-flip" />
+          {t('common.back')}
         </Button>
 
         <Button variant="secondary" size="sm" onClick={handleShare} disabled={loading}>
-          {copied ? <Check className="w-4 h-4 mr-1.5 text-teal-400" /> : <Share2 className="w-4 h-4 mr-1.5" />}
-          {copied ? 'Link copied' : 'Share'}
+          {copied ? <Check className="w-4 h-4 me-1.5 text-teal-400" /> : <Share2 className="w-4 h-4 me-1.5" />}
+          {copied ? t('common.linkCopied') : t('common.share')}
         </Button>
       </div>
 

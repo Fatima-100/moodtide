@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown, Play, Pause, SkipBack, SkipForward, RotateCcw,
-  Volume2, VolumeX, ExternalLink, Music, Loader2, Flag, Sparkles,
+  Volume2, VolumeX, ExternalLink, Music, Loader2, Flag, Sparkles, AlignLeft,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useViewMode } from '../lib/viewMode';
@@ -11,6 +11,8 @@ import { audioEngine } from '../lib/audioEngine';
 import { SimilarTracks } from './SimilarTracks';
 import { AddToPlaylistButton } from './AddToPlaylistButton';
 import { openArtistPage } from '../lib/creator';
+import { useI18n } from '../i18n';
+import { LyricsPanel } from './LyricsPanel';
 
 interface NowPlayingSheetProps {
   open: boolean;
@@ -59,9 +61,11 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
     pauseSong, resumeSong, seekSong, skipSong, previousSong, setVolume,
   } = useApp();
   const { simple } = useViewMode();
+  const { t } = useI18n();
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const [lyricsOpen, setLyricsOpen] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -210,11 +214,11 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close Now Playing"
+            aria-label={t('player.back')}
             className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/80 px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
           >
             <ChevronDown className="w-4 h-4" />
-            <span>Back</span>
+            <span>{t('player.back')}</span>
           </button>
 
           <span className={`px-2.5 py-1 text-xs font-medium rounded-full border ${sourceBadgeClass}`}>
@@ -256,12 +260,12 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
                   onClose();
                   openArtistPage({
                     artistId: currentSong.artist_id,
-                    artistName: currentSong.artist || 'Unknown Artist',
+                    artistName: currentSong.artist || t('player.unknownArtist'),
                   });
                 }}
                 className="hover:text-teal-300 hover:underline focus:outline-none focus:text-teal-300"
               >
-                {currentSong.artist || 'Unknown Artist'}
+                {currentSong.artist || t('player.unknownArtist')}
               </button>
               {currentSong.genre ? ` · ${currentSong.genre}` : ''}
             </p>
@@ -353,7 +357,7 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
           </div>
 
           <p className="text-[11px] text-zinc-500">
-            Swipe down to close · Swipe left/right for next or previous
+            {t('player.swipeHint')}
           </p>
 
           {/* Source & Licence attribution */}
@@ -384,12 +388,36 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
           )}
         </div>
 
+        {/* Lyrics toggle & LRCLIB panel */}
+        <div className="space-y-3">
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={() => setLyricsOpen((o) => !o)}
+              aria-expanded={lyricsOpen}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/70 hover:border-teal-500/40 px-3.5 py-2 text-xs font-semibold text-zinc-200 transition"
+            >
+              <AlignLeft className="w-3.5 h-3.5 text-teal-400" />
+              <span>{lyricsOpen ? t('player.hideLyrics') : t('player.showLyrics')}</span>
+            </button>
+          </div>
+          {lyricsOpen && (
+            <LyricsPanel
+              title={currentSong.title}
+              artist={currentSong.artist}
+              durationSec={currentSong.duration_sec}
+              progressSec={progressSec}
+              onSeek={seekSong}
+            />
+          )}
+        </div>
+
         {/* Why this song */}
         {reasons.length > 0 && (
           <section className="rounded-2xl border border-zinc-800/80 bg-zinc-900/60 p-4 space-y-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
               <Sparkles className="w-4 h-4 text-teal-400" />
-              <span>Why this song</span>
+              <span>{t('player.whyThisSong')}</span>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {reasons.map((r: any, idx: number) => (

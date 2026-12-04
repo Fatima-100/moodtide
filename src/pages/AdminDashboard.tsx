@@ -1,16 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { ShieldCheck, Sliders, BarChart3, ScrollText, RefreshCw, Save, RotateCcw, ChevronLeft, ChevronRight, Database, ShieldAlert } from 'lucide-react';
+import { ShieldCheck, Sliders, BarChart3, ScrollText, RefreshCw, Save, RotateCcw, ChevronLeft, ChevronRight, Database, ShieldAlert, LineChart } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
-import { adminApi, AdminWeight, AbCohort, AuditRow } from '../lib/adminApi';
+import { adminApi, AdminWeight, AuditRow } from '../lib/adminApi';
 import { TABLES_METADATA } from '../lib/tables';
 import { TableMeta } from '../types/database';
 import { AdminReviewTab } from '../components/AdminReviewTab';
+import { AdminAbTab } from '../components/AdminAbTab';
+import { AdminEvaluationTab } from '../components/AdminEvaluationTab';
 
-type Tab = 'weights' | 'ab' | 'audit' | 'similarity' | 'review' | 'technical';
+type Tab = 'weights' | 'ab' | 'evaluation' | 'audit' | 'similarity' | 'review' | 'technical';
 const TABS: Array<{ id: Tab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'weights', label: 'Scoring weights', icon: Sliders },
   { id: 'ab', label: 'A/B results', icon: BarChart3 },
+  { id: 'evaluation', label: 'Evaluation', icon: LineChart },
   { id: 'audit', label: 'Audit log', icon: ScrollText },
   { id: 'similarity', label: 'Similarity', icon: RefreshCw },
   { id: 'review', label: 'Review', icon: ShieldAlert },
@@ -159,69 +162,7 @@ const WeightsTab: React.FC = () => {
   );
 };
 
-// ---------- Tab 2: A/B results ----------
-
-const AbTab: React.FC = () => {
-  const { data, error, loading, reload } = useLoad<AbCohort[]>(() => adminApi.abStats());
-
-  if (loading) return <Skeleton rows={3} />;
-  if (error) return <ErrorBox message={error} onRetry={reload} />;
-  const rows = (data ?? []).map((c) => ({
-    ...c,
-    name: `Group ${c.cohort}`,
-    completion: c.completion_pct ?? 0,
-    stars: c.avg_stars ?? 0,
-  }));
-  if (!rows.length) return <p className="text-sm text-zinc-400">No groups yet.</p>;
-
-  const chart = (key: 'completion' | 'stars', title: string, max: number, color: string) => (
-    <div className="p-4 rounded-xl bg-zinc-950/60 border border-zinc-800/70">
-      <div className="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-3">{title}</div>
-      <div className="h-56">
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={rows}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
-            <XAxis dataKey="name" stroke="#a1a1aa" fontSize={12} />
-            <YAxis domain={[0, max]} stroke="#a1a1aa" fontSize={12} />
-            <Tooltip contentStyle={{ background: '#18181b', border: '1px solid #3f3f46', borderRadius: 12 }} />
-            <Bar dataKey={key} fill={color} radius={[6, 6, 0, 0]} />
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
-    </div>
-  );
-
-  return (
-    <div className="space-y-5">
-      <div className="grid md:grid-cols-2 gap-4">
-        {chart('completion', 'Completion rate (%)', 100, '#2dd4bf')}
-        {chart('stars', 'Average rating (stars)', 5, '#fbbf24')}
-      </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm text-left">
-          <thead className="text-xs uppercase text-zinc-500">
-            <tr>
-              <th className="py-2 pr-4">Group</th><th className="py-2 pr-4">Users</th><th className="py-2 pr-4">Plays</th>
-              <th className="py-2 pr-4">Completion</th><th className="py-2">Avg stars</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((c) => (
-              <tr key={c.cohort} className="border-t border-zinc-800/70 text-zinc-200">
-                <td className="py-2 pr-4 font-semibold">{c.name}</td>
-                <td className="py-2 pr-4">{c.users}</td>
-                <td className="py-2 pr-4">{c.plays}</td>
-                <td className="py-2 pr-4">{c.completion_pct == null ? 'No data' : `${c.completion_pct}%`}</td>
-                <td className="py-2">{c.avg_stars == null ? 'No data' : c.avg_stars}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="text-xs text-zinc-500">A group with no plays or ratings shows "No data" and is drawn as 0 in the charts.</p>
-    </div>
-  );
-};
+// ---------- Tab 2: A/B results (moved to AdminAbTab for B37) ----------
 
 // ---------- Tab 3: audit log ----------
 
@@ -497,7 +438,8 @@ export const AdminDashboard: React.FC = () => {
 
       <div className={card}>
         {tab === 'weights' && <WeightsTab />}
-        {tab === 'ab' && <AbTab />}
+        {tab === 'ab' && <AdminAbTab />}
+        {tab === 'evaluation' && <AdminEvaluationTab />}
         {tab === 'audit' && <AuditTab />}
         {tab === 'similarity' && <SimilarityTab />}
         {tab === 'review' && <AdminReviewTab />}
