@@ -1,0 +1,399 @@
+import React, { useEffect, useMemo, useRef } from 'react';
+import {
+  ChevronDown, Play, Pause, SkipBack, SkipForward, RotateCcw,
+  Volume2, VolumeX, ExternalLink, Music, Loader2, Flag, Sparkles,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { useViewMode } from '../lib/viewMode';
+import { MOOD_COORDINATES, MOOD_META } from '../lib/mood';
+import { engineForSong } from '../lib/player';
+import { audioEngine } from '../lib/audioEngine';
+import { SimilarTracks } from './SimilarTracks';
+import { AddToPlaylistButton } from './AddToPlaylistButton';
+
+interface NowPlayingSheetProps {
+  open: boolean;
+  onClose: () => void;
+  onOpenReport: () => void;
+  sourceLabel: string;
+  sourceBadgeClass: string;
+}
+
+const BAR_COUNT = 32;
+const analyserCache = new WeakMap<HTMLAudioElement, AnalyserNode>();
+
+function tryGetAnalyser(el: HTMLAudioElement | null): AnalyserNode | null {
+  if (!el || typeof window === 'undefined') return null;
+  // Only attach Web Audio AnalyserNode when same-origin or explicit anonymous CORS,
+  // because createMediaElementSource silences cross-origin streams lacking CORS headers.
+  const src = el.currentSrc || el.src || '';
+  const isSameOrigin = src.startsWith('/') || src.startsWith(window.location.origin);
+  if (!isSameOrigin && el.crossOrigin !== 'anonymous') return null;
+  if (analyserCache.has(el)) return analyserCache.get(el)!;
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return null;
+    const ctx = new AudioCtx();
+    const source = ctx.createMediaElementSource(el);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 64;
+    source.connect(analyser);
+    analyser.connect(ctx.destination);
+    analyserCache.set(el, analyser);
+    return analyser;
+  } catch {
+    return null;
+  }
+}
+
+export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
+  open,
+  onClose,
+  onOpenReport,
+  sourceLabel,
+  sourceBadgeClass,
+}) => {
+  const {
+    currentSong, isPlaying, isBuffering, progressSec, volume, currentMood, suggestions,
+    pauseSong, resumeSong, seekSong, skipSong, previousSong, setVolume,
+  } = useApp();
+  const { simple } = useViewMode();
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  const reasons = useMemo(() => {
+    if (!currentSong) return [];
+    if (Array.isArray(currentSong.reasons) && currentSong.reasons.length > 0) {
+      return currentSong.reasons;
+    }
+    const matched = suggestions.find((s) => s.song_id === currentSong.song_id);
+    return Array.isArray(matched?.reasons) ? matched.reasons : [];
+  }, [currentSong, suggestions]);
+
+  // 32-bar waveform canvas: uses AnalyserNode when CORS-safe, otherwise smooth energy-driven bars
+  useEffect(() => {
+    if (!open || !currentSong) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const moodHex = MOOD_META[currentMood]?.color || '#2dd4bf';
+    const engine = engineForSong(currentSong);
+    const analyser = engine === 'html5' ? tryGetAnalyser(audioEngine.getElement()) : null;
+    const freqData = analyser ? new Uint8Array(analyser.frequencyBinCount) : null;
+
+    const energy = Math.min(1, Math.max(0.15, Number(currentSong.energy ?? 0.55)));
+    const tempo = Math.min(180, Math.max(60, Number(currentSong.tempo ?? 100)));
+    const speed = (tempo / 95) * (0.7 + energy * 0.8);
+
+    let raf = 0;
+    const draw = (now: number) => {
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      if (analyser && freqData && isPlaying) {
+        analyser.getByteFrequencyData(freqData);
+      }
+
+      const gap = 4;
+      const barW = Math.max(3, (w - gap * (BAR_COUNT - 1)) / BAR_COUNT);
+      const t = now * 0.003 * speed;
+
+      for (let i = 0; i < BAR_COUNT; i++) {
+        let ratio = 0.16;
+        if (isPlaying && !reducedMotion) {
+          if (analyser && freqData && freqData.length > 0) {
+            const bin = Math.min(freqData.length - 1, Math.floor((i / BAR_COUNT) * freqData.length));
+            ratio = Math.max(0.14, freqData[bin] / 255);
+          } else {
+            const waveA = Math.sin(t + i * 0.45);
+            const waveB = Math.cos(t * 0.7 - i * 0.28);
+            ratio = 0.2 + (0.35 + energy * 0.45) * (0.5 + 0.28 * waveA + 0.22 * waveB);
+          }
+        } else if (isPlaying && reducedMotion) {
+          ratio = 0.35 + energy * 0.3;
+        }
+        const barH = Math.max(4, Math.min(h - 2, ratio * (h - 2)));
+        const x = i * (barW + gap);
+        const y = (h - barH) / 2;
+        ctx.fillStyle = moodHex;
+        ctx.globalAlpha = isPlaying ? 0.85 : 0.35;
+        ctx.beginPath();
+        ctx.roundRect(x, y, barW, barH, barW / 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      if (isPlaying && !reducedMotion) {
+        raf = window.requestAnimationFrame(draw);
+      }
+    };
+
+    draw(performance.now());
+    if (isPlaying && !reducedMotion) {
+      raf = window.requestAnimationFrame(draw);
+    }
+    return () => {
+      if (raf) window.cancelAnimationFrame(raf);
+    };
+  }, [open, currentSong, isPlaying, currentMood]);
+
+  if (!open || !currentSong) return null;
+
+  const isYoutube = engineForSong(currentSong) === 'youtube';
+  const creditUrl = currentSong.source_url || currentSong.external_url || null;
+  const duration = Math.max(1, Number(currentSong.duration_sec || 180));
+  const moodGlow = MOOD_COORDINATES[currentMood]?.bgGlow || MOOD_COORDINATES.calm.bgGlow;
+
+  const formatTime = (seconds: number) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60);
+    return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+  };
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    const t = e.touches[0];
+    if (t) touchStartRef.current = { x: t.clientX, y: t.clientY };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    const start = touchStartRef.current;
+    const t = e.changedTouches[0];
+    touchStartRef.current = null;
+    if (!start || !t) return;
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (dy > 75 && Math.abs(dy) > Math.abs(dx)) {
+      onClose();
+    } else if (dx < -65 && Math.abs(dx) > Math.abs(dy)) {
+      skipSong();
+    } else if (dx > 65 && Math.abs(dx) > Math.abs(dy)) {
+      previousSong();
+    }
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Now Playing"
+      className="fixed inset-0 z-50 bg-zinc-950 text-zinc-100 overflow-y-auto"
+    >
+      {/* Mood backdrop glow */}
+      <div
+        className={`pointer-events-none fixed inset-0 bg-gradient-to-b ${moodGlow} opacity-40 transition-all duration-300`}
+      />
+
+      <div
+        className="relative z-10 max-w-3xl mx-auto px-4 sm:px-6 py-5 pb-14 space-y-6"
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+      >
+        {/* Top bar */}
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Now Playing"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/80 px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+          >
+            <ChevronDown className="w-4 h-4" />
+            <span>Back</span>
+          </button>
+
+          <span className={`px-2.5 py-1 text-xs font-medium rounded-full border ${sourceBadgeClass}`}>
+            {sourceLabel}
+          </span>
+
+          <div className="flex items-center gap-2">
+            <AddToPlaylistButton song={currentSong} />
+            <button
+              type="button"
+              onClick={onOpenReport}
+              aria-label="Report this track"
+              title="Report this track"
+              className="p-2 rounded-xl border border-zinc-800 bg-zinc-900/80 text-zinc-400 hover:text-rose-300 hover:border-rose-500/40"
+            >
+              <Flag className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Artwork + Title + Waveform */}
+        <div className="flex flex-col items-center text-center space-y-4 pt-1">
+          <div className="w-56 h-56 sm:w-72 sm:h-72 rounded-3xl overflow-hidden border border-zinc-800 bg-zinc-900 shadow-2xl flex items-center justify-center relative">
+            {currentSong.cover_url ? (
+              <img src={currentSong.cover_url} alt="" className="w-full h-full object-cover" />
+            ) : (
+              <Music className="w-16 h-16 text-zinc-600" />
+            )}
+          </div>
+
+          <div className="w-full max-w-md space-y-1">
+            <h2 className="text-xl sm:text-2xl font-bold text-white truncate" dir="auto">
+              {currentSong.title}
+            </h2>
+            <p className="text-sm text-zinc-400 truncate" dir="auto">
+              {currentSong.artist || 'Unknown Artist'}
+              {currentSong.genre ? ` · ${currentSong.genre}` : ''}
+            </p>
+          </div>
+
+          {/* 32-bar Waveform */}
+          <div className="w-full max-w-md px-2">
+            <canvas
+              ref={canvasRef}
+              width={320}
+              height={48}
+              aria-label="Audio waveform"
+              className="w-full h-12"
+            />
+          </div>
+
+          {/* Seek bar */}
+          <div className="w-full max-w-md space-y-1.5">
+            <input
+              type="range"
+              min={0}
+              max={duration}
+              value={Math.min(progressSec, duration)}
+              onChange={(e) => seekSong(Number(e.target.value))}
+              aria-label="Seek position"
+              className="w-full h-1.5 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-teal-400"
+            />
+            <div className="flex justify-between text-xs font-mono text-zinc-400 tabular-nums">
+              <span>{formatTime(progressSec)}</span>
+              <span>{formatTime(duration)}</span>
+            </div>
+          </div>
+
+          {/* Primary controls */}
+          <div className="flex items-center justify-center gap-5">
+            <button
+              type="button"
+              onClick={() => { seekSong(0); resumeSong(); }}
+              aria-label="Replay song"
+              title="Replay"
+              className="p-2.5 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-800/80 transition"
+            >
+              <RotateCcw className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={previousSong}
+              aria-label="Previous song"
+              title="Previous"
+              className="p-3 rounded-full text-zinc-200 hover:bg-zinc-800/80 transition"
+            >
+              <SkipBack className="w-5 h-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={isPlaying ? pauseSong : resumeSong}
+              aria-label={isBuffering ? 'Buffering' : isPlaying ? 'Pause' : 'Play'}
+              className="w-14 h-14 rounded-full bg-white hover:bg-zinc-200 text-zinc-950 flex items-center justify-center shadow-lg active:scale-95 transition"
+            >
+              {isBuffering ? (
+                <Loader2 className="w-6 h-6 animate-spin" />
+              ) : isPlaying ? (
+                <Pause className="w-6 h-6 fill-current" />
+              ) : (
+                <Play className="w-6 h-6 fill-current ml-0.5" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={skipSong}
+              aria-label="Skip song"
+              title="Next"
+              className="p-3 rounded-full text-zinc-200 hover:bg-zinc-800/80 transition"
+            >
+              <SkipForward className="w-5 h-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setVolume(volume > 0 ? 0 : 0.65)}
+              aria-label={volume === 0 ? 'Unmute' : 'Mute'}
+              className="p-2.5 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-800/80 transition"
+            >
+              {volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+          </div>
+
+          <p className="text-[11px] text-zinc-500">
+            Swipe down to close · Swipe left/right for next or previous
+          </p>
+
+          {/* Source & Licence attribution */}
+          {(!isYoutube || creditUrl) && (
+            <div className="text-xs text-zinc-400 flex flex-wrap items-center justify-center gap-1.5">
+              <span>
+                {currentSong.attribution_text ||
+                  `${currentSong.artist || 'Artist'}${currentSong.license ? ` · ${currentSong.license}` : ''}`}
+              </span>
+              {creditUrl && (
+                <a
+                  href={creditUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-teal-400 hover:underline"
+                >
+                  {currentSong.license || `Open on ${sourceLabel}`}
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+            </div>
+          )}
+
+          {!simple && currentSong.energy != null && (
+            <p className="text-[11px] font-mono text-zinc-500">
+              {currentSong.tempo} BPM · Energy {(currentSong.energy * 100).toFixed(0)}% · Happiness {(currentSong.happiness * 100).toFixed(0)}%
+            </p>
+          )}
+        </div>
+
+        {/* Why this song */}
+        {reasons.length > 0 && (
+          <section className="rounded-2xl border border-zinc-800/80 bg-zinc-900/60 p-4 space-y-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
+              <Sparkles className="w-4 h-4 text-teal-400" />
+              <span>Why this song</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {reasons.map((r: any, idx: number) => (
+                <span
+                  key={r.reason_id || idx}
+                  className="px-2.5 py-1 rounded-full text-xs bg-zinc-800 text-zinc-200 border border-zinc-700/70"
+                >
+                  {r.reason_text}
+                </span>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Similar tracks */}
+        <SimilarTracks />
+      </div>
+    </div>
+  );
+};
