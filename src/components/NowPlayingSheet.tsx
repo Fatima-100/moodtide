@@ -13,7 +13,6 @@ import { AddToPlaylistButton } from './AddToPlaylistButton';
 import { openArtistPage } from '../lib/creator';
 import { useI18n } from '../i18n';
 import { LyricsPanel } from './LyricsPanel';
-import { useI18n } from '../i18n';
 
 interface NowPlayingSheetProps {
   open: boolean;
