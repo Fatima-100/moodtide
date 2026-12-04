@@ -106,7 +106,7 @@ const MainLayout: React.FC = () => {
         onOpenAuth={() => setAuthModalOpen(true)}
       />
 
-      <main id="main-content" tabIndex={-1} className="flex-1 relative z-10 pb-28">
+      <main id="main-content" tabIndex={-1} className="flex-1 relative z-10 pb-40 sm:pb-28">
         {currentTab === 'player' && <PlayerHome />}
         {currentTab === 'clips' && <ClipsFeedPage />}
         {currentTab === 'onboarding' && <OnboardingPage onDone={() => setCurrentTab('player')} />}

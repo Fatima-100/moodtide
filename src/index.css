@@ -72,6 +72,14 @@
   background: rgba(113, 113, 122, 0.8);
 }
 
+/* B45: Safe-area insets for notched devices */
+.safe-top {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+.safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
 /* B32: honour user reduced-motion preference */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

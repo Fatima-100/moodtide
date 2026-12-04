@@ -169,7 +169,7 @@ export const PlayerBar: React.FC = () => {
   };
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-40 bg-zinc-950/95 border-t border-zinc-800/80 backdrop-blur-xl shadow-2xl px-4 py-3">
+    <div className="fixed bottom-0 left-0 right-0 z-40 bg-zinc-950/95 border-t border-zinc-800/80 backdrop-blur-xl shadow-2xl px-4 pt-3 safe-bottom">
       <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-4">
         {/* Track Info (tap artwork or title to open Now Playing screen, B29) */}
         <div className="flex items-center gap-3 w-full sm:w-1/3 min-w-0">
@@ -252,15 +252,15 @@ export const PlayerBar: React.FC = () => {
 
         {/* Player Controls & Progress Bar */}
         <div className="flex flex-col items-center gap-1.5 w-full sm:w-1/2 max-w-xl">
-          <div className="flex items-center gap-4">
-            <button onClick={replay} title="Replay song" aria-label="Replay song" className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-800/80 transition-colors">
+          <div className="flex items-center gap-3 sm:gap-4">
+            <button onClick={replay} title="Replay song" aria-label="Replay song" className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-800/80 transition-colors">
               <RotateCcw className="w-4 h-4" />
             </button>
 
             <button
               onClick={isPlaying ? pauseSong : resumeSong}
               aria-label={isBuffering ? 'Buffering' : isPlaying ? 'Pause' : 'Play'}
-              className="w-9 h-9 rounded-full bg-white hover:bg-zinc-200 text-zinc-950 flex items-center justify-center transition-all shadow-md active:scale-95"
+              className="w-11 h-11 sm:w-9 sm:h-9 rounded-full bg-white hover:bg-zinc-200 text-zinc-950 flex items-center justify-center transition-all shadow-md active:scale-95"
             >
               {isBuffering ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -275,7 +275,7 @@ export const PlayerBar: React.FC = () => {
               onClick={skipSong}
               title={simple ? 'Skip song' : 'Skip Song (counts as a skip in your listening history)'}
               aria-label="Skip song"
-              className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-800/80 transition-colors"
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-800/80 transition-colors"
             >
               <SkipForward className="w-4 h-4" />
             </button>
