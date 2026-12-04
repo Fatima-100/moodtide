@@ -16,6 +16,17 @@ export const loginSchema = z.object({
   email: z.string().trim().email('Invalid email address'),
   password: z.string().min(1, 'password is required'),
   tz: z.string().max(64).optional(),
+  stay_signed_in: z.boolean().optional().default(true),
+});
+
+// A54: Password reset schemas
+export const forgotPasswordSchema = z.object({
+  email: z.string().trim().email('Invalid email address').max(255),
+});
+
+export const resetPasswordSchema = z.object({
+  token: z.string().trim().min(16, 'invalid reset token').max(256),
+  new_password: z.string().min(6, 'new_password must be at least 6 characters long').max(200),
 });
 
 export const preferencesSchema = z.object({
@@ -43,6 +54,10 @@ export const playSchema = z.object({
   completed: z.boolean().optional(),
   listenedSec: z.number().nonnegative().optional(),
   source: z.string().max(50).optional(),
+  sourceContext: z.string().max(50).optional(),
+  suggestionId: z.string().nullable().optional(),
+  decisionId: z.string().max(100).nullable().optional(),
+  isReplay: z.boolean().optional(),
   signal: z.enum(['play', 'skip', 'complete', 'replay', 'add_to_playlist']).optional(),
 });
 

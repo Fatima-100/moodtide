@@ -1,0 +1,209 @@
+# MoodTide Phase 2 API Contract (`v2`)
+
+This document is the shared contract between Person A (Backend) and Person B (Frontend) for Phase 2 tasks (**A51–A100**).
+
+---
+
+## Block 11: Rich Sign-Up, Profile, Password Reset & Fast Home (A51–A55)
+
+### `GET /api/profile` (Auth required)
+Returns the authenticated user's profile, personalisation settings, under-18 flag, and seed artists.
+
+**Response `200`:**
+```json
+{
+  "user_id": "usr_...",
+  "username": "Fatima",
+  "email": "fatima@example.com",
+  "tz": "Asia/Karachi",
+  "region_pref": "pakistani",
+  "explore_rate": 0.25,
+  "handle": "fatima_pk",
+  "display_name": "Fatima",
+  "age_band": "18_24",
+  "profession": "student",
+  "relationship_status": "prefer_not_to_say",
+  "personalise_with_status": false,
+  "city": "Lahore",
+  "languages": ["urdu", "english"],
+  "purposes": ["relax", "focus"],
+  "listen_times": ["night"],
+  "adventurousness": 0.75,
+  "profile_visibility": "friends_only",
+  "history_paused": false,
+  "autoplay_enabled": true,
+  "autoplay_library_only": false,
+  "prayer_aware": false,
+  "onboarding_step": 4,
+  "is_under_18": false,
+  "seed_artists": [{ "artist_id": "art_1", "name": "Atif Aslam", "country": "Pakistan" }]
+}
+```
+
+### `PUT /api/profile` (Auth required)
+Updates any subset of profile fields.
+- `handle`: `^[a-zA-Z0-9_]{3,20}$` (case-insensitive unique; returns `409` if taken).
+- **Under-18 gate:** when `age_band = "under_18"`, the server automatically enforces `relationship_status = "prefer_not_to_say"`, `personalise_with_status = false`, and `profile_visibility = "friends_only"`.
+
+### `GET /api/profile/handle-available?handle=fatima_pk` (Auth required)
+Returns `{ "handle": "fatima_pk", "available": true }`.
+
+### `POST /api/onboarding/taste` (Auth required)
+Phase 2 Sign-Up Step 3. Seeds genre affinities (`4.0` chosen, `4.5` seed-artist genres, `2.5` others), artist affinities (`4.5`), region preference, and starting `explore_rate` (`0.10 + 0.20 * adventurousness`).
+
+**Body:**
+```json
+{
+  "languages": ["urdu", "english"],
+  "genres": ["gen_ghazal", "gen_pop"],
+  "artist_ids": ["art_1"],
+  "purposes": ["relax", "focus"],
+  "listen_times": ["evening", "night"],
+  "adventurousness": 0.5
+}
+```
+**Response `201`:** `{ "onboarding_step": 3, "region": "all", "explore_rate": 0.2, "taste_rows_seeded": 12, "seed_artists_saved": 1 }`
+
+### `GET /api/onboarding/mix` (Auth required)
+Phase 2 Sign-Up Step 4. Returns `{ "count": 12, "songs": [...] }` matching the user's chosen genres and region so they can pick 3 loved songs.
+
+### `POST /api/onboarding/complete` (Auth required)
+Phase 2 Sign-Up Step 4 finish. Seeds 5-star ratings and artist affinity for up to 5 loved songs, sets `onboarding_step = 4`, and generates the first suggestion batch.
+
+**Body:** `{ "loved_song_ids": ["song_1", "song_2", "song_3"] }`  
+**Response `201`:** `{ "onboarding_step": 4, "batch_id": "bat_...", "loved_songs_seeded": 3, "explore_rate": 0.2, "region": "pakistani" }`
+
+### `POST /api/auth/login` (Upgraded)
+Accepts optional `stay_signed_in: boolean` (default `true` = 7-day session; `false` = 24-hour session).
+
+### `POST /api/auth/forgot-password` (Public, rate-limited)
+**Body:** `{ "email": "fatima@example.com" }`  
+**Response `200`:** `{ "ok": true, "message": "If an account exists for that email, a password reset link has been sent." }`
+
+### `POST /api/auth/reset-password` (Public, rate-limited)
+**Body:** `{ "token": "<64-char hex>", "new_password": "..." }`  
+**Response `200`:** Updates password, marks token used, and revokes all active sessions.
+
+### `GET /api/home` (Auth required)
+Single parallel call powering the "Calm Tide" Home screen.
+
+**Response `200`:**
+```json
+{
+  "greeting": { "title": "Good evening, Fatima", "subtitle": "Saturday evening · Pick a mood or talk it through", "time_of_day": "evening", "weekday": "Saturday" },
+  "current_mood": { "mood": "calm", "confidence": 0.78, "should_talk_it_through": false, "accent": "calm", "calculated_at": "..." },
+  "mood_weather": { "label": "Calm Evening", "icon": "wave", "mood": "calm" },
+  "onboarding_step": 4,
+  "shelves": [
+    { "id": "for_your_mood", "title": "For your calm evening", "items": [] },
+    { "id": "continue_listening", "title": "Continue listening", "items": [] },
+    { "id": "trending_pakistan", "title": "Trending in Pakistan", "items": [] }
+  ],
+  "active_program": null
+}
+```
+
+
+---
+
+## Block 12: Smart Browsing, Listening History, Activity Detection & Prayer Card (A57–A61)
+
+### `GET /api/browse/shelves` (Auth required)
+Returns 7 personalized shelves (`for_your_mood`, `because_you_like`, `continue_listening`, `rediscover`, `try_something_new`, `trending_pakistan`, `new_arrivals`), each card carrying a `reason` string. Cached per user for 60s (`X-Shelf-Cache: HIT | MISS`).
+
+### `POST /api/feedback/taste` (Auth required)
+"More like this" / "Less like this" instant steering.
+- **Body:** `{ "songId": "song_1", "direction": "more" | "less", "shelfId": "for_your_mood" }`
+- **Response `200`:** `{ "ok": true, "song_id": "song_1", "direction": "less", "genre_affinity": 2.1, "artist_affinity": 2.5, "replacement_songs": [...] }`
+
+### `GET /api/history` (Auth required)
+- **Legacy mode (no query params):** returns plain array (Phase 1 compatibility).
+- **Phase 2 mode (`paged=true` or any of `cursor`, `limit`, `mood`, `genre`, `source`, `from`, `to`, `q`):** returns `{ "items": [...], "next_cursor": "...", "has_more": true, "history_paused": false }`.
+
+### `DELETE /api/history/:id` & `DELETE /api/history` (Auth required)
+Deletes one listening history entry (`404` if not owned) or clears all entries for the user.
+
+### `GET /api/context/current` (Auth required)
+Returns `{ "context": "focus" | "workout" | "commute" | "wind_down" | "social" | null, "confidence": 0.72, "should_ask_confirm": true, "reason": "...", "prompt": "..." }`.
+
+### `POST /api/context/feedback` (Auth required)
+- **Body:** `{ "context": "focus", "confirmed": true | false }`
+- Confirming boosts the rule weight; rejecting suppresses that context for 30 days.
+
+### `GET /api/context/prayer-card` (Auth required)
+Returns `{ "enabled": true, "city": "Lahore", "card": { "kind": "jummah" | "fajr" | "maghrib", "title": "...", "subtitle": "...", "recommended_content_type": "islamic", "recommended_mood": "calm" } | null }`.
+
+
+---
+
+## Block 13: The Next Song Brain, Adaptive 80/20 & Taste Profile (A63–A68)
+
+### `POST /api/next` (Auth required)
+4-stage Next Song Brain with devotional/music lock, artist variety, 15-play cooldown, adaptive 80/20 + bandit, and decision logging.
+- **Body:** `{ "current_song_id": "song_1", "session_id": "sess_abc", "exclude_song_ids": [] }`
+- **Response `200`:**
+```json
+{
+  "decision_id": "dec_...",
+  "next_song": { "song_id": "...", "title": "...", "artist_name": "...", "content_type": "music", "score": 0.74 },
+  "alternates": [],
+  "reason": "Usually flows well next at this hour",
+  "confidence": 0.68,
+  "is_exploration": false,
+  "explore_rate": 0.20,
+  "explore_mode": "adaptive",
+  "intent": "wind_down",
+  "content_type_locked": "music",
+  "model_version": "brain_v1_weighted"
+}
+```
+
+### `POST /api/next/:decisionId/outcome` (Auth required)
+Records real autoplay outcome (`completed | quick_skip | skip | liked`) and updates bandit arms.
+- **Body:** `{ "completed": false, "listened_sec": 6, "liked": false }`
+- **Note:** `POST /api/plays` also accepts optional `decisionId` and resolves the outcome automatically.
+
+### `GET /api/intent/current` (Auth required)
+Returns `{ "intent": "focus" | "energise" | "wind_down" | "lift_mood" | "explore" | "comfort_replay", "confidence": 0.72, "label": "...", "reasons": [...] }`.
+
+### `GET /api/explore/settings` & `PUT /api/explore/settings` (Auth required)
+Reads or updates the user's "Surprise me" exploration slider (`{ "manual_override": 0.10..0.35 | null }`; `null` = adapt automatically).
+
+### `GET /api/profile/stats` (Auth required)
+Returns 30-day private music metrics (`summary`, `top_genres`, `top_artists`, `mood_map`, `time_of_day_curve`).
+
+### `GET /api/profile/styles` & `PUT /api/profile/styles/:key/hide` (Auth required)
+Returns evidence-based non-devotional listening style cards (`night_owl`, `explorer`, `comfort_replayer`, `energizer`, `mellow_soul`, `focus_builder`) and lets users hide any card ("This is not me").
+
+### `GET /api/profile/weekly-insight` (Auth required)
+Returns a warm 7-day listening headline + counts.
+
+### `GET /api/journal`, `POST /api/journal`, `DELETE /api/journal/:id` (Auth required)
+Private 1-line song journal notes (`note` 1–200 chars, optional `mood`).
+
+
+---
+
+## Block 14: AI Mood Conversation, Prompt-to-Playlist & Voice Check-In (A70–A75)
+
+### `POST /api/mood/conversation/start` (Auth required)
+Starts an adaptive 3–5 question mood conversation (Q1 always from `body`, time-window aware, respecting 14-day no-repeat and `world <= 2/week`).
+- **Response `201`:** `{ "session_id": "mcs_...", "step": 1, "max_steps": 5, "time_window": "evening", "question": { "question_id": "q_body_1", "text_en": "...", "text_ur": "...", "answer_type": "cards", "options": [...] } }`
+
+### `POST /api/mood/conversation/:id/answer` (Auth required)
+- **Body:** `{ "question_id": "q_body_1", "answer_value": "tired", "skipped": false }`
+- **Response `200`:** Either `{ "done": false, "step": 2, "confidence": 0.55, "question": {...} }`, `{ "done": true, "result": { "mood": "calm", "confidence": 0.78, "reasons": [...], "ai_assisted": false } }`, or `{ "safety_triggered": true, "done": true }` (never logged to analytics).
+
+### `POST /api/mood/conversation/:id/confirm` (Auth required)
+- **Body:** `{ "confirmed": true, "corrected_mood": "calm" }`
+- Saves a `source = 'conversation'` check-in, nudges per-user 4D mood weights by `±0.1`, runs 3-hour mood fusion, and returns `{ "checkin_id", "mood", "batch_id", "detected", "weights" }`.
+
+### `POST /api/playlists/from-prompt` (Auth required)
+Natural-language playlist concierge (Free: 3/day -> `402 LIMIT_REACHED`, Premium: unlimited).
+- **Body:** `{ "prompt": "rainy evening in Lahore with calm ghazals", "limit": 12, "save_as_playlist": false }`
+- **Response `201`:** `{ "title": "...", "parsed_intent": {...}, "ai_assisted": false, "playlist_id": null, "songs": [...] }`
+
+### `POST /api/mood/voice-checkin` (Auth required)
+Accepts on-device transcribed text only (zero raw audio stored).
+- **Body:** `{ "transcript": "Feeling peaceful after a quiet walk" }`
+- **Response `200`:** `{ "safety_triggered": false, "proposed_mood": "calm", "confidence": 0.76, "ai_assisted": false, "reasons": [...] }`

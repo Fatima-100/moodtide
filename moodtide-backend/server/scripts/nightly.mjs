@@ -17,6 +17,8 @@ import { runScript } from './lib/db.js';
 import { getFlags } from './lib/flags.js';
 import { query, withTx } from '../src/db.js';
 import * as engine from '../src/engine.js';
+import { computeTransitions } from '../src/transitions.js';
+import { adaptiveExploreJob } from '../src/adaptive-explore.js';
 import { streamsToCheck, markDead } from './lib/report.js';
 import { checkAll, looksLikeOutage } from './lib/linkcheck.js';
 import { runJobs, summary, deadLinksJob, metricsJob } from './lib/nightly.js';
@@ -35,10 +37,26 @@ async function similarityJob(log) {
   return { ok: true, detail: `${pairs} user pairs` };
 }
 
+async function transitionsJob(log) {
+  if (DRY_RUN) return { ok: true, detail: 'dry run, skipped' };
+  const r = await computeTransitions();
+  log(`  states ${r.states}, user transitions ${r.userRows}, global transitions ${r.globalRows}`);
+  return { ok: true, detail: `${r.globalRows} global, ${r.userRows} user rows` };
+}
+
+async function adaptiveExploreNightly(log) {
+  if (DRY_RUN) return { ok: true, detail: 'dry run, skipped' };
+  const r = await adaptiveExploreJob();
+  log(`  checked ${r.users} adaptive users, updated ${r.changed}`);
+  return { ok: true, detail: `${r.changed}/${r.users} updated` };
+}
+
 async function main() {
   console.log(`MoodTide nightly jobs, ${new Date().toISOString()}${DRY_RUN ? '  (dry run)' : ''}`);
   const results = await runJobs([
     { name: 'User similarity', run: similarityJob },
+    { name: 'Song state transitions (A63)', run: transitionsJob },
+    { name: 'Adaptive 80/20 explore rates (A67)', run: adaptiveExploreNightly },
     { name: 'Metric views and table stats', run: (log) => metricsJob({ query, log }) },
     {
       name: 'Dead stream links',
