@@ -207,3 +207,32 @@ Natural-language playlist concierge (Free: 3/day -> `402 LIMIT_REACHED`, Premium
 Accepts on-device transcribed text only (zero raw audio stored).
 - **Body:** `{ "transcript": "Feeling peaceful after a quiet walk" }`
 - **Response `200`:** `{ "safety_triggered": false, "proposed_mood": "calm", "confidence": 0.76, "ai_assisted": false, "reasons": [...] }`
+
+
+---
+
+## Block 15: Wellbeing Check, Safety Path, Goal Programs & Privacy Control Center (A76–A81)
+
+### `GET /api/wellbeing/safety-resources?country=PK` (Auth required)
+Returns verified local emergency number & crisis helplines. **Never writes to `events` or `audit_log`.**
+
+### `GET /api/wellbeing/consent` & `POST /api/wellbeing/consent` (Auth required)
+Reads or saves opt-in wellbeing consent (`age_18_confirmed`, `keep_raw_answers`, `use_for_calmer_music`). Under-18 profiles are locked to `age_18_confirmed = false`.
+
+### `POST /api/wellbeing/gentle` (Auth required)
+Level 1 weekly check (`{ sleep, energy, connection, overwhelmed }` each `1..5`). Returns non-diagnostic band (`doing_okay | bit_stretched | carrying_a_lot`), `offer_level_2`, and mandatory non-diagnosis disclaimer.
+
+### `POST /api/wellbeing/questionnaire` (Auth required, 18+ opt-in only)
+Level 2 standard questionnaires (`phq2 | phq9 | gad2 | gad7`). PHQ-9 Q9 `> 0` immediately returns the Safety Path response with zero analytics logging. Raw answers are stored only if `keep_raw_answers = true`.
+
+### `GET /api/wellbeing/suggestions` & `POST /api/wellbeing/suggestions/:key/dismiss` (Auth required)
+Returns at most 2 kindness suggestion cards (`call_friend`, `breathing_break`, `walk_or_trip`, `sleep_mode`, `professional_directory`, `share_mood`). Dismiss accepts `{ "mode": "snooze" | "never" }`.
+
+### `GET /api/wellbeing/directory?city=&language=`, `GET /api/wellbeing/history`, `GET /api/wellbeing/export`, `DELETE /api/wellbeing/data` (Auth required)
+Curated local directory (with sample demo flags), user's own summaries, JSON export, and one-tap deletion.
+
+### `GET /api/programs`, `POST /api/programs/:id/enroll`, `POST /api/programs/:id/complete-day` (Auth required)
+7-Day Goal Programs (`prog_calm_7` with Day 1 free preview, `prog_focus_7`, `prog_sleep_7`). Enforces Premium via `402 LIMIT_REACHED`.
+
+### `GET /api/privacy/overview`, `PUT /api/privacy/settings`, `GET /api/privacy/export`, `DELETE /api/privacy/account` (Auth required)
+Full transparency & data control dashboard, JSON archive export, and password-confirmed full cascade account deletion.

@@ -1,0 +1,38 @@
+{
+  "notice": "Sample academic prototype directory. Replace with verified local partner professionals before any real public launch.",
+  "entries": [
+    {
+      "id": "dir_sample_1",
+      "name": "Dr. Ayesha Siddiqui (Sample Demo Entry)",
+      "role": "Clinical Psychologist",
+      "city": "Lahore",
+      "languages": ["Urdu", "English"],
+      "mode": ["In-person", "Online"],
+      "booking_url": "https://example.org/book-sample-lahore",
+      "contact_email": "demo-counsellor@example.org",
+      "is_sample": true
+    },
+    {
+      "id": "dir_sample_2",
+      "name": "Saad Mahmood, MS Counselling (Sample Demo Entry)",
+      "role": "Student & Young Adult Counsellor",
+      "city": "Karachi",
+      "languages": ["Urdu", "English"],
+      "mode": ["Online"],
+      "booking_url": "https://example.org/book-sample-karachi",
+      "contact_email": "demo-karachi@example.org",
+      "is_sample": true
+    },
+    {
+      "id": "dir_sample_3",
+      "name": "Dr. Hina Tariq (Sample Demo Entry)",
+      "role": "Psychiatrist & Wellbeing Specialist",
+      "city": "Islamabad",
+      "languages": ["Urdu", "English", "Punjabi"],
+      "mode": ["In-person", "Online"],
+      "booking_url": "https://example.org/book-sample-islamabad",
+      "contact_email": "demo-islamabad@example.org",
+      "is_sample": true
+    }
+  ]
+}

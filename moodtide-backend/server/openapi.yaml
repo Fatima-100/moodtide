@@ -4429,6 +4429,373 @@ paths:
                 songs: []
         "402":
           $ref: "#/components/responses/LimitReached"
+  /api/wellbeing/safety-resources:
+    get:
+      tags:
+        - Mood
+      summary: Verified local crisis helplines without analytics logging (A77)
+      operationId: getWellbeingSafetyResources
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                safety_triggered: true
+                country: PK
+                emergency_number: "1122"
+                helplines: []
+  /api/wellbeing/consent:
+    get:
+      tags:
+        - Mood
+      summary: Read opt-in wellbeing consent state (A78)
+      operationId: getWellbeingConsent
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                consented: false
+                age_18_confirmed: false
+    post:
+      tags:
+        - Mood
+      summary: Save opt-in wellbeing consent and 18+ confirmation (A78)
+      operationId: postWellbeingConsent
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              age_18_confirmed: true
+              keep_raw_answers: false
+              use_for_calmer_music: false
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                consented: true
+                age_18_confirmed: true
+  /api/wellbeing/gentle:
+    post:
+      tags:
+        - Mood
+      summary: Submit Level 1 gentle weekly wellbeing check (A78)
+      operationId: postWellbeingGentle
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              sleep: 4
+              energy: 4
+              connection: 4
+              overwhelmed: 2
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                check_id: wbc_demo
+                level: gentle
+                band: doing_okay
+                offer_level_2: false
+  /api/wellbeing/questionnaire:
+    post:
+      tags:
+        - Mood
+      summary: Submit opt-in 18+ PHQ/GAD check with Q9 safety intercept (A78)
+      operationId: postWellbeingQuestionnaire
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              level: phq2
+              answers:
+                - 1
+                - 0
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                check_id: wbc_demo
+                level: phq2
+                score: 1
+                band: low
+                needs_full_check: false
+  /api/wellbeing/history:
+    get:
+      tags:
+        - Mood
+      summary: List user's own wellbeing summaries (A78)
+      operationId: getWellbeingHistory
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                count: 0
+                checks: []
+  /api/wellbeing/suggestions:
+    get:
+      tags:
+        - Mood
+      summary: Get at most 2 kindness suggestion cards (A79)
+      operationId: getWellbeingSuggestions
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                count: 2
+                suggestions: []
+  /api/wellbeing/suggestions/{key}/dismiss:
+    post:
+      tags:
+        - Mood
+      summary: Snooze or permanently mute a kindness suggestion card (A79)
+      operationId: postDismissWellbeingSuggestion
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              mode: snooze
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                suggestion_key: breathing_break
+                mode: snooze
+  /api/wellbeing/directory:
+    get:
+      tags:
+        - Mood
+      summary: Browse curated local professional support directory (A79)
+      operationId: getWellbeingDirectory
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                entries: []
+  /api/wellbeing/export:
+    get:
+      tags:
+        - Mood
+      summary: Export user's own wellbeing records as JSON (A78)
+      operationId: getWellbeingExport
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                checks: []
+  /api/wellbeing/data:
+    delete:
+      tags:
+        - Mood
+      summary: One-tap delete all wellbeing data for the user (A78)
+      operationId: deleteWellbeingData
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                deleted_checks: 2
+  /api/programs:
+    get:
+      tags:
+        - Playlists
+      summary: List 7-day goal programs and enrollment progress (A80)
+      operationId: getGoalPrograms
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                has_premium: false
+                programs: []
+  /api/programs/{id}/enroll:
+    post:
+      tags:
+        - Playlists
+      summary: Enroll in a 7-day goal program (A80)
+      operationId: postEnrollGoalProgram
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                ok: true
+                program_id: prog_calm_7
+        "402":
+          $ref: "#/components/responses/LimitReached"
+  /api/programs/{id}/complete-day:
+    post:
+      tags:
+        - Playlists
+      summary: Complete a day in an enrolled goal program (A80)
+      operationId: postCompleteGoalProgramDay
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              day: 1
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                finished: false
+        "402":
+          $ref: "#/components/responses/LimitReached"
+  /api/privacy/overview:
+    get:
+      tags:
+        - Account
+      summary: View all inferred traits, styles, counts, and privacy toggles (A81)
+      operationId: getPrivacyOverview
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                is_under_18: false
+                settings:
+                  history_paused: false
+  /api/privacy/settings:
+    put:
+      tags:
+        - Account
+      summary: Update privacy and personalisation toggles (A81)
+      operationId: putPrivacySettings
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              history_paused: true
+              prayer_aware: false
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                under_18_enforced: false
+  /api/privacy/export:
+    get:
+      tags:
+        - Account
+      summary: Export complete user data archive as JSON (A81)
+      operationId: getPrivacyExport
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                exported_at: 2026-12-05T00:00:00.000Z
+                playlists: []
+  /api/privacy/account:
+    delete:
+      tags:
+        - Account
+      summary: Password-confirmed full cascade account deletion (A81)
+      operationId: deletePrivacyAccount
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              password: my-current-password
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                deleted: true
 components:
   securitySchemes:
     bearerAuth:
