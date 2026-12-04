@@ -17,3 +17,7 @@ backups/
 
 # A48: demo package (db/demo.dump is already covered by *.dump)
 moodtide-demo.zip
+
+# B48: Playwright test outputs
+playwright-report/
+test-results/

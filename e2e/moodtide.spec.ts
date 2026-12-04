@@ -1,0 +1,300 @@
+import { expect, Page, test } from '@playwright/test';
+
+// Minimal valid PCM WAV data URI so HTMLAudioElement loads cleanly without network calls
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQQAAAAAAAAA';
+
+function makeSuggestions(mood: string) {
+  return Array.from({ length: 20 }, (_, i) => {
+    const n = i + 1;
+    return {
+      suggestion_id: `sug_${mood}_${n}`,
+      song_id: `song_${mood}_${n}`,
+      artist_id: `art_${n}`,
+      title: `${mood[0].toUpperCase()}${mood.slice(1)} Track ${n}`,
+      artist: `Artist ${n}`,
+      genre: 'Lo-Fi Chillhop',
+      region: 'international',
+      source: 'jamendo',
+      audio_url: SILENT_WAV_DATA_URI,
+      license: 'CC BY',
+      duration_sec: 180,
+      tempo: 88,
+      energy: 0.35,
+      happiness: 0.6,
+      mood_match_score: 0.92 - i * 0.01,
+      taste_score: 0.8,
+      similar_users_score: 0.5,
+      freshness_score: 0.7,
+      recent_penalty: 0,
+      total_score: 0.85 - i * 0.01,
+      reasons: [{ reason_id: `r_${n}`, reason_text: `Fits your ${mood} mood` }],
+    };
+  });
+}
+
+interface MockOpts {
+  startLoggedIn?: boolean;
+  initialSkips?: number;
+  initialPremium?: boolean;
+}
+
+async function setupApp(page: Page, opts: MockOpts = {}) {
+  let authedUser: { user_id: string; username: string; email: string; role: string } | null =
+    opts.startLoggedIn
+      ? { user_id: 'usr_e2e', username: 'e2e_listener', email: 'e2e@example.com', role: 'user' }
+      : null;
+  let skipsUsed = opts.initialSkips ?? 0;
+  let isPremium = opts.initialPremium ?? false;
+  let activeMood = 'calm';
+  let suggestions = opts.startLoggedIn ? makeSuggestions('calm') : [];
+  const invoices: Array<{ invoice_id: string; amount_mock: number; status: string; created_at: string }> = [];
+
+  await page.addInitScript(
+    ({ token }: { token: string | null }) => {
+      window.localStorage.setItem('moodtide_guide_seen', '1');
+      if (token) window.localStorage.setItem('moodtide_token', token);
+      else window.localStorage.removeItem('moodtide_token');
+    },
+    { token: opts.startLoggedIn ? 'e2e-jwt-token' : null }
+  );
+
+  await page.route('**/api/**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname.replace(/^\/api/, '');
+    const method = req.method();
+    const body = req.postData() ? JSON.parse(req.postData()!) : null;
+
+    if (path === '/auth/register' && method === 'POST') {
+      authedUser = {
+        user_id: 'usr_e2e_new',
+        username: body.username || 'zara_test',
+        email: body.email,
+        role: 'user',
+      };
+      return route.fulfill({ status: 200, json: { token: 'e2e-jwt-token', user: authedUser } });
+    }
+
+    if (path === '/auth/login' && method === 'POST') {
+      authedUser = authedUser || {
+        user_id: 'usr_e2e_new',
+        username: 'zara_test',
+        email: body.email,
+        role: 'user',
+      };
+      return route.fulfill({ status: 200, json: { token: 'e2e-jwt-token', user: authedUser } });
+    }
+
+    if (path === '/auth/me') {
+      if (!authedUser) return route.fulfill({ status: 401, json: { error: 'Unauthorized' } });
+      return route.fulfill({ status: 200, json: authedUser });
+    }
+
+    if (path === '/auth/logout') {
+      authedUser = null;
+      return route.fulfill({ status: 200, json: { ok: true } });
+    }
+
+    if (path === '/charts/pakistan') {
+      return route.fulfill({ status: 200, json: { tracks: [], fetched_at: new Date().toISOString() } });
+    }
+
+    if (path === '/mood') {
+      return route.fulfill({ status: 200, json: { detected_mood: activeMood, mood_score: 70, skip_count: skipsUsed } });
+    }
+
+    if (path === '/checkins' && method === 'POST') {
+      activeMood = body?.mood || 'calm';
+      suggestions = makeSuggestions(activeMood);
+      return route.fulfill({
+        status: 201,
+        json: { detected: { detected_mood: activeMood, mood_score: 80, skip_count: skipsUsed } },
+      });
+    }
+
+    if (path === '/suggestions') {
+      return route.fulfill({
+        status: 200,
+        json: { batch: { batch_id: `bat_${activeMood}` }, suggestions },
+      });
+    }
+
+    if (path === '/preferences') {
+      return route.fulfill({ status: 200, json: { region: 'all', tz: 'Asia/Karachi' } });
+    }
+
+    if (path === '/history') {
+      return route.fulfill({ status: 200, json: [] });
+    }
+
+    if (path === '/me/plan') {
+      return route.fulfill({
+        status: 200,
+        json: {
+          plan: isPremium
+            ? { plan_id: 'plan_premium', name: 'Premium', price_pkr_mock: 499 }
+            : { plan_id: 'plan_free', name: 'Free', price_pkr_mock: 0 },
+          subscription: isPremium
+            ? { status: 'active', started_at: new Date().toISOString(), ends_at: null, cancel_at_period_end: false }
+            : null,
+          limits: isPremium
+            ? { skips: null, refreshes: null, journeys: null, playlists: null }
+            : { skips: 10, refreshes: 5, journeys: 2, playlists: 3 },
+          usage: { skips: skipsUsed, refreshes: 0, journeys: 0, playlists: 0 },
+          day: '2026-12-04',
+        },
+      });
+    }
+
+    if (path === '/plays' && method === 'POST') {
+      if (body?.completed === false) {
+        if (!isPremium && skipsUsed >= 10) {
+          return route.fulfill({
+            status: 402,
+            json: {
+              error: 'Daily skip limit reached',
+              code: 'LIMIT_REACHED',
+              metric: 'skips',
+              limit: 10,
+              used: 10,
+            },
+          });
+        }
+        skipsUsed += 1;
+      }
+      return route.fulfill({ status: 201, json: { ok: true } });
+    }
+
+    if (path === '/billing/checkout' && method === 'POST') {
+      const digits = String(body?.card_number || '').replace(/\D/g, '');
+      if (digits !== '4242424242424242') {
+        return route.fulfill({ status: 402, json: { error: 'Card declined' } });
+      }
+      isPremium = true;
+      const invoice = {
+        invoice_id: 'inv_e2e_001',
+        amount_mock: 499,
+        status: 'paid',
+        created_at: new Date().toISOString(),
+      };
+      invoices.unshift(invoice);
+      return route.fulfill({ status: 200, json: { invoice, subscription: { status: 'active' } } });
+    }
+
+    if (path === '/billing/invoices') {
+      return route.fulfill({ status: 200, json: invoices });
+    }
+
+    if (path.endsWith('/stream')) {
+      return route.fulfill({ status: 200, json: { stream_url: SILENT_WAV_DATA_URI, expires_in: null } });
+    }
+
+    if (path.endsWith('/similar')) {
+      return route.fulfill({ status: 200, json: { songs: [] } });
+    }
+
+    if (path.startsWith('/songs/') && method === 'GET') {
+      const id = path.split('/')[2];
+      const match = suggestions.find((s) => s.song_id === id) || makeSuggestions('calm')[0];
+      return route.fulfill({ status: 200, json: match });
+    }
+
+    if (path === '/events') {
+      return route.fulfill({ status: 204, body: '' });
+    }
+
+    return route.fulfill({ status: 200, json: {} });
+  });
+}
+
+test.describe('MoodTide core user journeys (B48)', () => {
+  test('1. register and login', async ({ page }) => {
+    await setupApp(page, { startLoggedIn: false });
+    await page.goto('/');
+
+    await page.getByRole('button', { name: 'Sign in' }).first().click();
+    const authDialog = page.getByRole('dialog', { name: 'Sign in to MoodTide' });
+    await authDialog.getByRole('button', { name: /Create an account/i }).click();
+    const signUpDialog = page.getByRole('dialog', { name: 'Create account' });
+    await signUpDialog.getByPlaceholder('Your name').fill('zara_test');
+    await signUpDialog.getByPlaceholder('you@example.com').fill('zara@example.com');
+    await signUpDialog.getByPlaceholder('••••••••').fill('secret123');
+    await signUpDialog.getByRole('button', { name: 'Create account' }).click();
+
+    const accountBtn = page.getByRole('button', { name: 'Account menu' });
+    await expect(accountBtn).toContainText('zara_test');
+
+    await accountBtn.click();
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByRole('button', { name: 'Sign in' }).first()).toBeVisible();
+
+    await page.getByRole('button', { name: 'Sign in' }).first().click();
+    const anyAuthDialog = page.getByRole('dialog');
+    const switchToSignIn = anyAuthDialog.getByRole('button', { name: /Already have an account/i });
+    if (await switchToSignIn.isVisible()) {
+      await switchToSignIn.click();
+    }
+    const loginDialog = page.getByRole('dialog', { name: 'Sign in to MoodTide' });
+    await loginDialog.getByPlaceholder('you@example.com').fill('zara@example.com');
+    await loginDialog.getByPlaceholder('••••••••').fill('secret123');
+    await loginDialog.getByRole('button', { name: 'Sign In', exact: true }).click();
+
+    await expect(page.getByRole('button', { name: 'Account menu' })).toContainText('zara_test');
+  });
+
+  test('2. check in and get 20 suggestions', async ({ page }) => {
+    await setupApp(page, { startLoggedIn: true });
+    await page.goto('/');
+
+    await page.getByRole('button', { name: /Calm Slow and soft/i }).click();
+    await expect(page.getByRole('heading', { name: 'Calm Track 1', exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: /Show more songs \(10 left\)/i }).click();
+    await expect(page.getByRole('heading', { name: 'Calm Track 20', exact: true })).toBeVisible();
+  });
+
+  test('3. play a legal Jamendo track and skip to next', async ({ page }) => {
+    await setupApp(page, { startLoggedIn: true });
+    await page.goto('/');
+
+    await page.getByRole('button', { name: /Play my mood mix/i }).click();
+    await expect(page.getByText('Jamendo', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Calm Track 1', exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Skip song' }).click();
+    await expect(page.getByRole('button', { name: 'Calm Track 2', exact: true })).toBeVisible();
+  });
+
+  test('4. hit daily skip limit and open upgrade modal', async ({ page }) => {
+    await setupApp(page, { startLoggedIn: true, initialSkips: 10 });
+    await page.goto('/');
+
+    await page.getByRole('button', { name: /Play my mood mix/i }).click();
+    await expect(page.getByRole('button', { name: 'Skip song' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Skip song' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Daily Free Limit Reached' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('You have used 10 of 10 skips today.');
+    await expect(dialog.getByRole('button', { name: 'See Premium' })).toBeVisible();
+  });
+
+  test('5. upgrade with test card and see Premium badge', async ({ page }) => {
+    await setupApp(page, { startLoggedIn: true });
+    await page.goto('/');
+
+    await page.getByRole('button', { name: 'Pricing' }).first().click();
+    await page.getByRole('button', { name: 'Upgrade to Premium' }).click();
+
+    await page.getByLabel('Name on card').fill('Fatima Khan');
+    await page.getByLabel('Test card number').fill('4242 4242 4242 4242');
+    await page.getByLabel('Expiry (MM/YY)').fill('12/30');
+    await page.getByLabel('CVC').fill('123');
+    await page.getByRole('button', { name: /Confirm Mock Upgrade/i }).click();
+
+    await expect(page.getByText('Upgrade complete!')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Premium Active' })).toBeVisible();
+    await expect(page.getByTitle('View plan and pricing')).toContainText('Premium');
+  });
+});
