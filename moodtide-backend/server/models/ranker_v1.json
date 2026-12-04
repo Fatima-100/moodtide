@@ -1,0 +1,36 @@
+{
+  "version": "ranker_v1",
+  "trained_at": "2026-12-05T00:00:00.000Z",
+  "description": "Calibrated Logistic Regression coefficients for pure-JS Next Song Brain inference (retrain via eval/train_ranker.py)",
+  "bias": -0.35,
+  "means": {
+    "transition_fit": 0.15,
+    "taste": 0.60,
+    "mood_intent_fit": 0.65,
+    "context_fit": 0.55,
+    "freshness": 0.65,
+    "social_proof": 0.35,
+    "signup_prior": 0.60,
+    "skip_risk": 0.10
+  },
+  "stds": {
+    "transition_fit": 0.20,
+    "taste": 0.22,
+    "mood_intent_fit": 0.20,
+    "context_fit": 0.25,
+    "freshness": 0.25,
+    "social_proof": 0.30,
+    "signup_prior": 0.25,
+    "skip_risk": 0.25
+  },
+  "weights": {
+    "transition_fit": 0.72,
+    "taste": 0.85,
+    "mood_intent_fit": 0.68,
+    "context_fit": 0.35,
+    "freshness": 0.30,
+    "social_proof": 0.28,
+    "signup_prior": 0.22,
+    "skip_risk": -1.15
+  }
+}

@@ -5229,6 +5229,24 @@ paths:
               example:
                 room_id: rom_demo
                 server_ts: 1733350000000
+  /api/admin/experiments/phase2:
+    get:
+      tags:
+        - Admin
+      summary: Live Phase 2 A/B analytics with 95% confidence intervals (A92)
+      operationId: getAdminPhase2Experiments
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ranker_ab: []
+                exploration_ab: []
+                mood_conversation:
+                  total_sessions: 0
 components:
   securitySchemes:
     bearerAuth:

@@ -18,6 +18,7 @@ import {
   resolveExploreRate,
   updateBandit,
 } from './adaptive-explore.js';
+import { loadRankerModel, pickRankerCohort, scoreLearned } from './ranker.js';
 
 export const MODEL_VERSION = 'brain_v1_weighted';
 export const LOW_CONFIDENCE_THRESHOLD = 0.40;
@@ -288,7 +289,10 @@ nextBrainRouter.post('/', wrap(async (req, res) => {
     const regionPref = userRow?.region_pref ?? 'all';
     const allowStatusPrior = prof?.age_band !== 'under_18' && !!prof?.personalise_with_status && prof?.relationship_status !== 'prefer_not_to_say';
 
-    // 2. Score all candidates on the 8 features
+    const rankerModel = loadRankerModel();
+    const activeModelVersion = pickRankerCohort(userId, !!rankerModel);
+
+    // 2. Score all candidates on the 8 features (weighted sum vs pure-JS learned ranker A/B)
     const scored = pool.map((s) => {
       const gid = s.genre_id ?? 'gen_1';
       const stKey = s.state_key ?? stateKey(gid, s.energy ?? 0.5, s.tempo ?? 100);
@@ -323,7 +327,9 @@ nextBrainRouter.post('/', wrap(async (req, res) => {
         skip_risk: skipRisk,
         signup_prior: +signupPrior.toFixed(3),
       };
-      const score = scoreCandidate(features);
+      const score = activeModelVersion === 'ranker_v1'
+        ? scoreLearned(features, rankerModel)
+        : scoreCandidate(features);
       return {
         ...s,
         state_key: stKey,
@@ -377,7 +383,7 @@ nextBrainRouter.post('/', wrap(async (req, res) => {
         intent: intentResult.intent,
         tb: timeBucket,
         conf: picked.confidence,
-        mv: MODEL_VERSION,
+        mv: activeModelVersion,
         reason,
         feat: JSON.stringify(picked.chosen.features),
         top10: JSON.stringify(top10),
@@ -414,7 +420,7 @@ nextBrainRouter.post('/', wrap(async (req, res) => {
       explore_mode: resolved.mode,
       intent: intentResult.intent,
       content_type_locked: contentType,
-      model_version: MODEL_VERSION,
+      model_version: activeModelVersion,
     };
   });
 

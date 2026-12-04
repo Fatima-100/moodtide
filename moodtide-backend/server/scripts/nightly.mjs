@@ -51,12 +51,30 @@ async function adaptiveExploreNightly(log) {
   return { ok: true, detail: `${r.changed}/${r.users} updated` };
 }
 
+async function retentionCleanupJob(log) {
+  if (DRY_RUN) return { ok: true, detail: 'dry run, skipped' };
+  const prunedEvents = await query(`DELETE FROM events WHERE created_at < now() - interval '90 days' RETURNING 1`);
+  let cleanedTokens = 0;
+  if ((await query(`SELECT to_regclass('public.password_resets') IS NOT NULL AS ok`))[0].ok) {
+    cleanedTokens += (await query(`DELETE FROM password_resets WHERE expires_at < now() - interval '1 day' RETURNING 1`)).length;
+  }
+  if ((await query(`SELECT to_regclass('public.friend_invites') IS NOT NULL AS ok`))[0].ok) {
+    cleanedTokens += (await query(`DELETE FROM friend_invites WHERE expires_at < now() RETURNING 1`)).length;
+  }
+  if ((await query(`SELECT to_regclass('public.listening_rooms') IS NOT NULL AS ok`))[0].ok) {
+    await query(`UPDATE listening_rooms SET is_active = false WHERE is_active = true AND last_activity_at < now() - interval '24 hours'`);
+  }
+  log(`  pruned ${prunedEvents.length} old events (>90d) and ${cleanedTokens} expired tokens`);
+  return { ok: true, detail: `${prunedEvents.length} events, ${cleanedTokens} tokens` };
+}
+
 async function main() {
   console.log(`MoodTide nightly jobs, ${new Date().toISOString()}${DRY_RUN ? '  (dry run)' : ''}`);
   const results = await runJobs([
     { name: 'User similarity', run: similarityJob },
     { name: 'Song state transitions (A63)', run: transitionsJob },
     { name: 'Adaptive 80/20 explore rates (A67)', run: adaptiveExploreNightly },
+    { name: 'Retention & token cleanup (A95)', run: retentionCleanupJob },
     { name: 'Metric views and table stats', run: (log) => metricsJob({ query, log }) },
     {
       name: 'Dead stream links',
