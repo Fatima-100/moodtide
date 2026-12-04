@@ -6,8 +6,9 @@ import { ytPlayer } from '../lib/youtubePlayer';
 import { engineForSong } from '../lib/player';
 import {
   Play, Pause, SkipForward, RotateCcw, Volume2, VolumeX, ListPlus, Music,
-  Check, Plus, Video, VideoOff, ExternalLink, X, Loader2, Flag,
+  Check, Plus, Video, VideoOff, ExternalLink, X, Loader2, Flag, Maximize2,
 } from 'lucide-react';
+import { NowPlayingSheet } from './NowPlayingSheet';
 
 const SOURCE_BADGE: Record<string, { label: string; cls: string }> = {
   youtube: { label: 'YouTube', cls: 'bg-red-500/15 text-red-300 border-red-500/30' },
@@ -42,6 +43,7 @@ export const PlayerBar: React.FC = () => {
   const [reportReason, setReportReason] = useState('cannot_play');
   const [reportNote, setReportNote] = useState('');
   const [reporting, setReporting] = useState(false);
+  const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
   const { simple } = useViewMode();
 
   // load the user's playlists from the backend each time the menu opens
@@ -138,9 +140,14 @@ export const PlayerBar: React.FC = () => {
   return (
     <div className="fixed bottom-0 left-0 right-0 z-40 bg-zinc-950/95 border-t border-zinc-800/80 backdrop-blur-xl shadow-2xl px-4 py-3">
       <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-4">
-        {/* Track Info */}
+        {/* Track Info (tap artwork or title to open Now Playing screen, B29) */}
         <div className="flex items-center gap-3 w-full sm:w-1/3 min-w-0">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-zinc-800 to-zinc-900 border border-zinc-700/60 flex items-center justify-center text-teal-400 shrink-0 shadow-inner relative overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setNowPlayingOpen(true)}
+            aria-label="Open Now Playing screen"
+            className="w-12 h-12 rounded-xl bg-gradient-to-br from-zinc-800 to-zinc-900 border border-zinc-700/60 flex items-center justify-center text-teal-400 shrink-0 shadow-inner relative overflow-hidden hover:border-teal-400/60 transition"
+          >
             {currentSong.cover_url ? (
               <img src={currentSong.cover_url} alt="" className="w-full h-full object-cover" />
             ) : (
@@ -153,11 +160,18 @@ export const PlayerBar: React.FC = () => {
                 <span className="w-1 bg-teal-400 animate-pulse delay-150 h-1.5 rounded-t" />
               </div>
             )}
-          </div>
+          </button>
 
-          <div className="flex flex-col min-w-0">
+          <div className="flex flex-col min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <h4 className="text-sm font-semibold text-zinc-100 truncate" dir="auto">{currentSong.title}</h4>
+              <button
+                type="button"
+                onClick={() => setNowPlayingOpen(true)}
+                className="text-sm font-semibold text-zinc-100 hover:text-teal-300 truncate text-left"
+                dir="auto"
+              >
+                {currentSong.title}
+              </button>
               <span className={`px-1.5 py-0.5 text-[10px] font-medium rounded-full border shrink-0 ${badge.cls}`}>
                 {badge.label}
               </span>
@@ -335,6 +349,17 @@ export const PlayerBar: React.FC = () => {
             />
           </div>
 
+          {/* Expand Now Playing button (B29) */}
+          <button
+            type="button"
+            onClick={() => setNowPlayingOpen(true)}
+            title="Open Now Playing"
+            aria-label="Open Now Playing"
+            className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-teal-500/40 text-zinc-400 hover:text-teal-300 transition-colors"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+          </button>
+
           {/* Cross: stop the music and close the player */}
           <button
             onClick={closePlayer}
@@ -346,6 +371,14 @@ export const PlayerBar: React.FC = () => {
           </button>
         </div>
       </div>
+
+      <NowPlayingSheet
+        open={nowPlayingOpen}
+        onClose={() => setNowPlayingOpen(false)}
+        onOpenReport={() => setReportOpen(true)}
+        sourceLabel={badge.label}
+        sourceBadgeClass={badge.cls}
+      />
 
       {/* Report this track modal (B12 / B20) */}
       {reportOpen && (
