@@ -253,10 +253,7 @@ api.put('/preferences', validateBody(preferencesSchema), wrap(async (req, res) =
   res.json({ region: u.region_pref, tz: u.tz });
 }));
 
-api.get('/history', wrap(async (req, res) => res.json(await query(
-  `SELECT h.history_id, h.played_at, h.listened_sec, h.completed, h.source, s.song_id, s.title, ar.name AS artist
-   FROM Listening_History h JOIN Songs s ON s.song_id = h.song_id JOIN Artists ar ON ar.artist_id = s.artist_id
-   WHERE h.user_id = @u ORDER BY h.played_at DESC LIMIT 100`, { u: req.user.id }))));
+// GET/DELETE /api/history are served by historyRouter (src/history.js, task A59)
 
 api.post('/plays', validateBody(playSchema), wrap(async (req, res) => {
   if (!req.body?.songId) throw new HttpError(400, 'songId required');

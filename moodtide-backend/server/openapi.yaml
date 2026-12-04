@@ -1612,6 +1612,49 @@ paths:
                   artist: Sample Artist One
         "401":
           $ref: "#/components/responses/Unauthorized"
+    delete:
+      tags:
+        - Listening
+      summary: Clear all listening history for the authenticated user (A59)
+      operationId: clearHistory
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                deleted: 12
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/history/{id}:
+    delete:
+      tags:
+        - Listening
+      summary: Delete a single listening history entry (A59)
+      operationId: deleteHistoryItem
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                deleted_id: his_c9a464218b88
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/ratings:
     post:
       tags:
@@ -3726,6 +3769,666 @@ paths:
           $ref: "#/components/responses/AdminOnly"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/auth/forgot-password:
+    post:
+      tags:
+        - Auth
+      summary: Request a password reset link (A54)
+      operationId: postForgotPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              email: fatima@example.com
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                message: If an account exists for that email, a password reset link has been sent.
+  /api/auth/reset-password:
+    post:
+      tags:
+        - Auth
+      summary: Complete a password reset and revoke active sessions (A54)
+      operationId: postResetPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              token: 0123456789abcdef0123456789abcdef
+              new_password: new-strong-password
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                message: Password updated. Please sign in with your new password.
+  /api/profile:
+    get:
+      tags:
+        - Account
+      summary: Get rich user profile and settings (A52)
+      operationId: getProfile
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                user_id: usr_demo
+                handle: fatima_pk
+                age_band: 18_24
+                onboarding_step: 4
+                is_under_18: false
+    put:
+      tags:
+        - Account
+      summary: Update rich user profile with under-18 safety gates (A52)
+      operationId: putProfile
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              handle: fatima_pk
+              display_name: Fatima
+              age_band: 18_24
+              city: Lahore
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                handle: fatima_pk
+                is_under_18: false
+                under_18_enforced: false
+  /api/profile/handle-available:
+    get:
+      tags:
+        - Account
+      summary: Check whether a handle is available (A52)
+      operationId: getHandleAvailable
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                handle: fatima_pk
+                available: true
+  /api/profile/stats:
+    get:
+      tags:
+        - Account
+      summary: Get 30-day private music profile statistics (A68)
+      operationId: getProfileStats
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                window_days: 30
+                summary:
+                  plays: 42
+                  minutes: 140.5
+  /api/profile/styles:
+    get:
+      tags:
+        - Account
+      summary: Get playful evidence-based listening style cards (A68)
+      operationId: getProfileStyles
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                styles: []
+                hidden_count: 0
+  /api/profile/styles/{key}/hide:
+    put:
+      tags:
+        - Account
+      summary: Hide or show a listening style card (A68)
+      operationId: putHideProfileStyle
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              hidden: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                style_key: night_owl
+                hidden: true
+  /api/profile/weekly-insight:
+    get:
+      tags:
+        - Account
+      summary: Get warm 7-day listening insight card (A68)
+      operationId: getWeeklyInsight
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                plays: 18
+                minutes: 62
+                distinct_artists: 7
+                headline: You listened for 62 minutes across 7 artists.
+  /api/onboarding/taste:
+    post:
+      tags:
+        - Account
+      summary: Phase 2 Sign-Up Step 3 taste and cold-start seeding (A52-A53)
+      operationId: postOnboardingTaste
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              languages:
+                - urdu
+              genres:
+                - gen_ghazal
+              adventurousness: 0.5
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                onboarding_step: 3
+                region: pakistani
+                explore_rate: 0.2
+  /api/onboarding/mix:
+    get:
+      tags:
+        - Account
+      summary: Phase 2 Sign-Up Step 4 starter mix of 12 songs (A52)
+      operationId: getOnboardingMix
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                count: 12
+                songs: []
+  /api/onboarding/complete:
+    post:
+      tags:
+        - Account
+      summary: Phase 2 Sign-Up Step 4 finish and first batch generation (A53)
+      operationId: postOnboardingComplete
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              loved_song_ids:
+                - dev_s_01
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                onboarding_step: 4
+                batch_id: bat_demo
+                loved_songs_seeded: 1
+  /api/home:
+    get:
+      tags:
+        - Listening
+      summary: Unified fast Calm Tide Home payload (A55)
+      operationId: getHome
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                greeting:
+                  title: Good evening, Fatima
+                shelves: []
+  /api/browse/shelves:
+    get:
+      tags:
+        - Catalog
+      summary: Seven personalized browse shelves with 60s cache (A57)
+      operationId: getBrowseShelves
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                shelves: []
+  /api/feedback/taste:
+    post:
+      tags:
+        - Listening
+      summary: More like this / Less like this shelf steering (A58)
+      operationId: postTasteFeedback
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              songId: dev_s_01
+              direction: more
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                direction: more
+                replacement_songs: []
+  /api/context/current:
+    get:
+      tags:
+        - Mood
+      summary: Detect current listening activity context (A60)
+      operationId: getCurrentContext
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                context: focus
+                confidence: 0.72
+                should_ask_confirm: true
+  /api/context/feedback:
+    post:
+      tags:
+        - Mood
+      summary: Confirm or suppress a detected activity context (A60)
+      operationId: postContextFeedback
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              context: focus
+              confirmed: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                rule:
+                  context_name: focus
+                  weight: 1.15
+  /api/context/prayer-card:
+    get:
+      tags:
+        - Mood
+      summary: Opt-in city-based prayer and Friday reflection card (A61)
+      operationId: getPrayerCard
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                enabled: false
+                city: null
+                card: null
+  /api/next:
+    post:
+      tags:
+        - Suggestions
+      summary: 4-stage Next Song Brain autoplay prediction (A65)
+      operationId: postNextSongBrain
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              current_song_id: dev_s_01
+              session_id: sess_demo
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                decision_id: dec_demo
+                reason: Usually flows well next at this hour
+                confidence: 0.72
+                content_type_locked: music
+  /api/next/{decisionId}/outcome:
+    post:
+      tags:
+        - Suggestions
+      summary: Record autoplay decision outcome and update bandit (A66)
+      operationId: postNextDecisionOutcome
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: decisionId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              completed: true
+              listened_sec: 180
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                decision_id: dec_demo
+                outcome: completed
+  /api/intent/current:
+    get:
+      tags:
+        - Suggestions
+      summary: Get inferred session listening intent (A64)
+      operationId: getCurrentIntent
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                intent: focus
+                confidence: 0.7
+  /api/explore/settings:
+    get:
+      tags:
+        - Suggestions
+      summary: Get adaptive 80/20 exploration settings (A67)
+      operationId: getExploreSettings
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                mode: adaptive
+                rate: 0.2
+                adapts_automatically: true
+    put:
+      tags:
+        - Suggestions
+      summary: Update Surprise-me manual exploration override (A67)
+      operationId: putExploreSettings
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              manual_override: 0.25
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                mode: manual
+                manual_override: 0.25
+  /api/journal:
+    get:
+      tags:
+        - Listening
+      summary: List private song journal notes (A68)
+      operationId: getJournal
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                count: 0
+                notes: []
+    post:
+      tags:
+        - Listening
+      summary: Create a private 1-line song journal note (A68)
+      operationId: postJournal
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              song_id: dev_s_01
+              note: Rainy evening in Lahore
+              mood: calm
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                note_id: jrn_demo
+                song_id: dev_s_01
+                note: Rainy evening in Lahore
+  /api/journal/{id}:
+    delete:
+      tags:
+        - Listening
+      summary: Delete a private song journal note (A68)
+      operationId: deleteJournalNote
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                deleted_id: jrn_demo
+  /api/mood/conversation/start:
+    post:
+      tags:
+        - Mood
+      summary: Start an adaptive 3-5 question mood conversation (A71)
+      operationId: postMoodConversationStart
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                session_id: mcs_demo
+                step: 1
+                max_steps: 5
+  /api/mood/conversation/{id}/answer:
+    post:
+      tags:
+        - Mood
+      summary: Answer or skip a mood conversation question (A71)
+      operationId: postMoodConversationAnswer
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              question_id: q_body_1
+              answer_value: light
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                done: false
+                step: 2
+                confidence: 0.62
+  /api/mood/conversation/{id}/confirm:
+    post:
+      tags:
+        - Mood
+      summary: Confirm or correct mood conversation result and generate batch (A71-A72)
+      operationId: postMoodConversationConfirm
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              confirmed: true
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                checkin_id: chk_demo
+                mood: calm
+                batch_id: bat_demo
+  /api/mood/voice-checkin:
+    post:
+      tags:
+        - Mood
+      summary: Infer mood from an on-device voice transcript (A75)
+      operationId: postVoiceCheckin
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              transcript: Feeling peaceful after a quiet walk
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                safety_triggered: false
+                proposed_mood: calm
+                confidence: 0.76
+  /api/playlists/from-prompt:
+    post:
+      tags:
+        - Playlists
+      summary: Generate a playlist from a natural-language prompt (A74)
+      operationId: postPlaylistFromPrompt
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              prompt: Rainy evening in Lahore with calm ghazals
+              limit: 12
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                title: Rainy evening in Lahore with calm ghazals
+                ai_assisted: false
+                songs: []
+        "402":
+          $ref: "#/components/responses/LimitReached"
 components:
   securitySchemes:
     bearerAuth:
