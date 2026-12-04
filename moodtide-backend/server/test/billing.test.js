@@ -42,8 +42,8 @@ describe('A26 mock billing', () => {
     assert.equal(p.plan.plan_id, 'plan_free');
     assert.equal(p.subscription.status, 'active');
     assert.equal(p.subscription.cancel_at_period_end, false);
-    assert.deepEqual(p.limits, { refreshes: 5, skips: 10, journeys: 2, playlists: 3, prompt_playlists: 3 });
-    assert.deepEqual(p.usage, { refreshes: 0, skips: 0, journeys: 0, playlists: 0, prompt_playlists: 0 });
+    assert.deepEqual(p.limits, { refreshes: 5, skips: 10, journeys: 2, playlists: 3 });
+    assert.deepEqual(p.usage, { refreshes: 0, skips: 0, journeys: 0, playlists: 0 });
     await request(app).post('/api/playlists').set(auth(u)).send({ name: 'One' });
     assert.equal((await myPlan(u)).usage.playlists, 1, "today's usage is counted");
   });
@@ -61,7 +61,7 @@ describe('A26 mock billing', () => {
 
     const p = await myPlan(u);
     assert.equal(p.plan.plan_id, 'plan_premium');
-    assert.deepEqual(p.limits, { refreshes: null, skips: null, journeys: null, playlists: null, prompt_playlists: null });
+    assert.deepEqual(p.limits, { refreshes: null, skips: null, journeys: null, playlists: null });
     const subs = await query('SELECT plan_id, status FROM subscriptions WHERE user_id = @u ORDER BY started_at', { u: u.id });
     assert.deepEqual(subs.map((s) => `${s.plan_id}:${s.status}`).sort(), ['plan_free:cancelled', 'plan_premium:active']);
     assert.equal(subs.filter((s) => s.status === 'active').length, 1);
