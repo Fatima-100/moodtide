@@ -31,6 +31,7 @@ import { CreatorPage } from './pages/CreatorPage';
 import { ArtistPage } from './pages/ArtistPage';
 import { ArtistTarget, parseArtistTargetFromSearch } from './lib/creator';
 import { I18nProvider } from './i18n';
+import { InstallPromptBanner } from './components/InstallPromptBanner';
 
 const MainLayout: React.FC = () => {
   const { currentMood, currentUser } = useApp();
@@ -135,6 +136,7 @@ const MainLayout: React.FC = () => {
       />
 
       <ToastContainer />
+      <InstallPromptBanner />
     </div>
   );
 };

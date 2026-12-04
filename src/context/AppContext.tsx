@@ -4,6 +4,12 @@ import { MOOD_COORDINATES, MoodType } from '../lib/mood';
 import { player } from '../lib/player';
 import { track } from '../lib/events';
 import { isLimitReachedError } from '../lib/planLimits';
+import {
+  setMediaSessionHandlers,
+  updateMediaSessionMetadata,
+  updateMediaSessionPlaybackState,
+  updateMediaSessionPosition,
+} from '../lib/mediaSession';
 
 export interface ToastMessage {
   id: string;
@@ -521,6 +527,34 @@ useEffect(() => {
     }, 1000);
     return () => clearInterval(id);
   }, [isPlaying, currentSong, currentSource, currentSuggestionId]);
+
+  // B41: Lock-screen Media Session metadata, playback state, handlers & position
+  useEffect(() => {
+    if (!currentSong) {
+      updateMediaSessionMetadata(null);
+      updateMediaSessionPlaybackState('none');
+      return;
+    }
+    updateMediaSessionMetadata(currentSong);
+    updateMediaSessionPlaybackState(isPlaying ? 'playing' : 'paused');
+  }, [currentSong, isPlaying]);
+
+  useEffect(() => {
+    if (!currentSong?.duration_sec) return;
+    updateMediaSessionPosition({ duration: Number(currentSong.duration_sec), position: progressSec });
+  }, [currentSong?.duration_sec, progressSec]);
+
+  useEffect(() => {
+    return setMediaSessionHandlers({
+      onPlay: resumeSong,
+      onPause: pauseSong,
+      onNext: skipSong,
+      onPrevious: previousSong,
+      onSeekTo: (sec) => seekSong(Math.floor(sec)),
+      onSeekBackward: () => seekSong(Math.max(0, progressSec - 10)),
+      onSeekForward: () => seekSong(Math.min(currentSong?.duration_sec || progressSec + 10, progressSec + 10)),
+    });
+  }, [resumeSong, pauseSong, skipSong, previousSong, seekSong, progressSec, currentSong?.duration_sec]);
 
   return (
     <AppContext.Provider
