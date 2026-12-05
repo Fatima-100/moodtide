@@ -6,6 +6,7 @@ import { MOOD_COORDINATES } from '../lib/mood';
 import { Badge, Button, Chip, GlassCard, ReasonChip, SkeletonCard } from '../components/ui';
 import { COPY } from '../copy';
 import { openArtistPage } from '../lib/creator';
+import { PromptPlaylistBar } from '../components/PromptPlaylistBar';
 
 const REGIONS = [
   { id: 'all', label: 'Everything', hint: 'A mix of all music' },
@@ -372,6 +373,9 @@ export const BrowsePage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* B76: Prompt-to-Playlist bar */}
+      <PromptPlaylistBar />
 
       {/* Search + Sort + Music/Islamic toggle */}
       <div className="flex flex-col sm:flex-row gap-3">

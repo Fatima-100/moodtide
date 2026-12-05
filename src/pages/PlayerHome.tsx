@@ -8,6 +8,7 @@ import {
 } from '../lib/api';
 import { AddToPlaylistButton } from '../components/AddToPlaylistButton';
 import { SimilarTracks } from '../components/SimilarTracks';
+import { PromptPlaylistBar } from '../components/PromptPlaylistBar';
 import { trackImpressionOnce } from '../lib/events';
 import { openArtistPage } from '../lib/creator';
 import { useI18n } from '../i18n';
@@ -420,6 +421,9 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
           )}
         </GlassCard>
       )}
+
+      {/* B76: Natural-Language Prompt-to-Playlist Bar */}
+      <PromptPlaylistBar />
 
       {/* What the app understands + main action */}
       <section className="rounded-2xl bg-zinc-900/50 border border-zinc-800/80 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">

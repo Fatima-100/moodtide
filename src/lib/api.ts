@@ -763,6 +763,23 @@ export const moodConversationApi = {
     ),
 };
 
+export interface PromptPlaylistResponse {
+  title: string;
+  parsed_intent?: Record<string, any>;
+  ai_assisted: boolean;
+  playlist_id: string | null;
+  usage?: any;
+  songs: any[];
+}
+
+export const promptPlaylistApi = {
+  generate: (payload: { prompt: string; limit?: number; save_as_playlist?: boolean }) =>
+    request<PromptPlaylistResponse>('/playlists/from-prompt', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+};
+
 export const feedApi = {
   clips: (params?: { limit?: number; cursor?: string | null; mood?: string | null }) => {
     const qs = new URLSearchParams();
