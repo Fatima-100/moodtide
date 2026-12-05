@@ -167,11 +167,45 @@ export const feedbackApi = {
       ok: boolean;
       song_id: string;
       direction: 'more' | 'less';
-      replacement_songs?: any[];
+      genre_affinity: number | null;
+      artist_affinity: number | null;
+      replacement_songs: any[];
     }>('/feedback/taste', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+};
+
+export interface BrowseShelfItem {
+  song_id: string;
+  title: string;
+  duration_sec?: number | null;
+  audio_url?: string | null;
+  source?: string | null;
+  external_id?: string | null;
+  region?: string | null;
+  content_type?: string | null;
+  artist_id?: string | null;
+  artist_name?: string;
+  cover_url?: string | null;
+  suggestion_id?: string | null;
+  is_exploration?: boolean;
+  reason?: string;
+}
+
+export interface BrowseShelf {
+  id: string;
+  title: string;
+  items: BrowseShelfItem[];
+}
+
+export interface BrowseShelvesResponse {
+  generated_at: string;
+  shelves: BrowseShelf[];
+}
+
+export const browseApi = {
+  shelves: () => request<BrowseShelvesResponse>('/browse/shelves'),
 };
 export const prefsApi = {
   get: () => request<{ region: string }>('/preferences'),
