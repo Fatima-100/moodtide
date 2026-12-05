@@ -510,6 +510,36 @@ export const nextBrainApi = {
     ),
 };
 
+export interface ContextCurrentResponse {
+  context: 'focus' | 'workout' | 'commute' | 'wind_down' | 'social' | null;
+  confidence: number;
+  should_ask_confirm: boolean;
+  reason: string | null;
+  prompt: string | null;
+}
+
+export interface PrayerCardResponse {
+  enabled: boolean;
+  city: string | null;
+  card: {
+    kind: 'jummah' | 'fajr' | 'maghrib';
+    title: string;
+    subtitle: string;
+    recommended_content_type: 'islamic';
+    recommended_mood: string;
+  } | null;
+}
+
+export const contextApi = {
+  current: () => request<ContextCurrentResponse>('/context/current'),
+  feedback: (context: string, confirmed: boolean) =>
+    request<{ ok: boolean }>('/context/feedback', {
+      method: 'POST',
+      body: JSON.stringify({ context, confirmed }),
+    }),
+  prayerCard: () => request<PrayerCardResponse>('/context/prayer-card'),
+};
+
 export const feedApi = {
   clips: (params?: { limit?: number; cursor?: string | null; mood?: string | null }) => {
     const qs = new URLSearchParams();
