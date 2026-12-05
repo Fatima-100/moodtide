@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Waves, User as UserIcon, Shield, ChevronDown, HelpCircle, LogOut, LogIn, Crown, Settings, Mic2, Menu, X } from 'lucide-react';
+import { Waves, User as UserIcon, Shield, ChevronDown, HelpCircle, LogOut, LogIn, Crown, Settings, Mic2, Menu, X, Sun, Moon, Wind } from 'lucide-react';
 import { useViewMode } from '../lib/viewMode';
 import { formatLimitMeter } from '../lib/planLimits';
 import { useI18n } from '../i18n';
+import { useTheme } from '../lib/theme';
 
 interface HeaderProps {
   currentTab: string;
@@ -17,6 +18,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const { simple, setMode, openGuide } = useViewMode();
   const { language, toggleLanguage, t } = useI18n();
+  const { isDark, toggleTheme } = useTheme();
 
   useEffect(() => {
     if (!mobileNavOpen) return;
@@ -118,6 +120,16 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
 
           <button
             type="button"
+            onClick={toggleTheme}
+            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={isDark ? 'Light mode' : 'Dark mode'}
+            className="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-teal-400/50 text-zinc-200 transition shrink-0"
+          >
+            {isDark ? <Sun className="w-3.5 h-3.5 text-amber-300" /> : <Moon className="w-3.5 h-3.5 text-teal-400" />}
+          </button>
+
+          <button
+            type="button"
             onClick={toggleLanguage}
             aria-label={t('lang.toggleAria')}
             className="px-2.5 py-1 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-teal-400/50 text-xs font-semibold text-zinc-200 transition shrink-0"
@@ -181,6 +193,16 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                       className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
                     >
                       <Mic2 className="w-3.5 h-3.5 text-teal-400" /> {t('nav.creator')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserDropdownOpen(false);
+                        onTabChange('breathing');
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
+                    >
+                      <Wind className="w-3.5 h-3.5 text-teal-400" /> Breathing Break
                     </button>
                     <button
                       type="button"

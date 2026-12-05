@@ -18,6 +18,7 @@ import { PlayerHome } from './pages/PlayerHome';
 import { MOOD_COORDINATES } from './lib/mood';
 import { ArtistTarget, parseArtistTargetFromSearch } from './lib/creator';
 import { I18nProvider } from './i18n';
+import { ThemeProvider } from './lib/theme';
 import { InstallPromptBanner } from './components/InstallPromptBanner';
 
 const PlaylistsPage = lazy(() => import('./pages/PlaylistsPage').then((m) => ({ default: m.PlaylistsPage })));
@@ -33,6 +34,7 @@ const BrowsePage = lazy(() => import('./pages/BrowsePage').then((m) => ({ defaul
 const UiShowcasePage = lazy(() => import('./pages/UiShowcasePage').then((m) => ({ default: m.UiShowcasePage })));
 const CreatorPage = lazy(() => import('./pages/CreatorPage').then((m) => ({ default: m.CreatorPage })));
 const ArtistPage = lazy(() => import('./pages/ArtistPage').then((m) => ({ default: m.ArtistPage })));
+const BreathingBreakPage = lazy(() => import('./pages/BreathingBreakPage').then((m) => ({ default: m.BreathingBreakPage })));
 
 const RouteFallback: React.FC = () => (
   <div className="max-w-7xl mx-auto px-6 py-12 space-y-4">
@@ -43,6 +45,11 @@ const RouteFallback: React.FC = () => (
 
 const MainLayout: React.FC = () => {
   const { currentMood, currentUser } = useApp();
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.mood = currentMood;
+    }
+  }, [currentMood]);
   const initialArtist = typeof window !== 'undefined' ? parseArtistTargetFromSearch(window.location.search) : null;
   const [currentTab, setCurrentTab] = useState<string>(initialArtist ? 'artist' : 'player');
   const [previousTab, setPreviousTab] = useState<string>('browse');
@@ -116,7 +123,7 @@ const MainLayout: React.FC = () => {
 
       <main id="main-content" tabIndex={-1} className="flex-1 relative z-10 pb-40 sm:pb-28">
         <Suspense fallback={<RouteFallback />}>
-          {currentTab === 'player' && <PlayerHome />}
+          {currentTab === 'player' && <PlayerHome onNavigateTab={handleTabChange} />}
           {currentTab === 'clips' && <ClipsFeedPage />}
           {currentTab === 'onboarding' && <OnboardingPage onDone={() => setCurrentTab('player')} />}
           {currentTab === 'browse' && <BrowsePage />}
@@ -134,6 +141,7 @@ const MainLayout: React.FC = () => {
           )}
           {currentTab === 'pricing' && <PricingPage />}
           {currentTab === 'account' && <AccountPage onGoPricing={() => setCurrentTab('pricing')} />}
+          {currentTab === 'breathing' && <BreathingBreakPage onBack={() => handleTabChange('player')} />}
           {currentTab === 'admin' && isAdmin && <AdminDashboard />}
         </Suspense>
       </main>
@@ -166,10 +174,12 @@ export default function App() {
     );
   }
   return (
-    <I18nProvider>
-      <AppProvider>
-        <MainLayout />
-      </AppProvider>
-    </I18nProvider>
+    <ThemeProvider>
+      <I18nProvider>
+        <AppProvider>
+          <MainLayout />
+        </AppProvider>
+      </I18nProvider>
+    </ThemeProvider>
   );
 }

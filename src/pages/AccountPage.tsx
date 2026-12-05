@@ -5,6 +5,7 @@ import { billingApi } from '../lib/api';
 import { formatLimitMeter, LimitMetric } from '../lib/planLimits';
 import { Badge, Button, Card, Skeleton } from '../components/ui';
 import { useI18n } from '../i18n';
+import { isHapticsEnabled, setHapticsEnabled, tapHaptic } from '../lib/haptics';
 
 const REGIONS = ['all', 'pakistani', 'punjabi', 'asian', 'international'] as const;
 
@@ -15,6 +16,7 @@ export const AccountPage: React.FC<{ onGoPricing: () => void }> = ({ onGoPricing
   const [invoices, setInvoices] = useState<Array<{ invoice_id: string; amount_mock: number; status: string; created_at: string }>>([]);
   const [loadingInv, setLoadingInv] = useState(true);
   const [cancelling, setCancelling] = useState(false);
+  const [hapticsOn, setHapticsOn] = useState<boolean>(() => isHapticsEnabled());
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -161,6 +163,27 @@ export const AccountPage: React.FC<{ onGoPricing: () => void }> = ({ onGoPricing
             </Button>
           </div>
           <p className="text-[11px] text-zinc-500">{t('account.languageHelp')}</p>
+        </div>
+
+        <div className="flex items-center justify-between gap-4 pt-2 border-t border-zinc-800">
+          <div>
+            <p className="text-xs font-medium text-zinc-200">Gentle haptics (mobile)</p>
+            <p className="text-[11px] text-zinc-500">Subtle 10ms tap feedback when liking, skipping, or logging a mood.</p>
+          </div>
+          <Button
+            type="button"
+            variant={hapticsOn ? 'primary' : 'secondary'}
+            size="sm"
+            aria-pressed={hapticsOn}
+            onClick={() => {
+              const next = !hapticsOn;
+              setHapticsEnabled(next);
+              setHapticsOn(next);
+              if (next) tapHaptic();
+            }}
+          >
+            {hapticsOn ? 'On' : 'Off'}
+          </Button>
         </div>
       </Card>
 

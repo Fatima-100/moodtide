@@ -2,12 +2,17 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown, Play, Pause, SkipBack, SkipForward, RotateCcw,
   Volume2, VolumeX, ExternalLink, Music, Loader2, Flag, Sparkles, AlignLeft,
+  Heart, ThumbsUp, ThumbsDown, Moon, Timer,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useViewMode } from '../lib/viewMode';
 import { MOOD_COORDINATES, MOOD_META } from '../lib/mood';
 import { engineForSong } from '../lib/player';
 import { audioEngine } from '../lib/audioEngine';
+import { feedbackApi } from '../lib/api';
+import { COPY } from '../copy';
+import { FOCUS_PRESETS_MIN, SLEEP_PRESETS_MIN, formatCountdown } from '../lib/timers';
+import { claimFirstMilestone, tapHaptic } from '../lib/haptics';
 import { SimilarTracks } from './SimilarTracks';
 import { AddToPlaylistButton } from './AddToPlaylistButton';
 import { openArtistPage } from '../lib/creator';
@@ -58,7 +63,7 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
 }) => {
   const {
     currentSong, isPlaying, isBuffering, progressSec, volume, currentMood, suggestions,
-    pauseSong, resumeSong, seekSong, skipSong, previousSong, setVolume,
+    pauseSong, resumeSong, seekSong, skipSong, previousSong, setVolume, rateSong, addToast,
   } = useApp();
   const { simple } = useViewMode();
   const { t } = useI18n();
@@ -66,6 +71,64 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const [lyricsOpen, setLyricsOpen] = useState(false);
+
+  // B57: Like, taste steering, Sleep Timer & Focus Timer
+  const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set());
+  const [tasteBusy, setTasteBusy] = useState<'more' | 'less' | null>(null);
+  const [sleepSecLeft, setSleepSecLeft] = useState<number | null>(null);
+  const [sleepEndOfTrack, setSleepEndOfTrack] = useState(false);
+  const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
+  const sleepBaseVolRef = useRef<number>(volume);
+  const [focusSecLeft, setFocusSecLeft] = useState<number | null>(null);
+  const [focusMenuOpen, setFocusMenuOpen] = useState(false);
+
+  // Capture base volume before Sleep Timer begins a 5s fade-out
+  useEffect(() => {
+    if (sleepSecLeft === null || sleepSecLeft > 5) {
+      sleepBaseVolRef.current = volume;
+    }
+  }, [volume, sleepSecLeft]);
+
+  // Sleep timer countdown + gentle 5-second fade-out
+  useEffect(() => {
+    if (sleepSecLeft === null) return;
+    if (sleepSecLeft <= 0) {
+      pauseSong();
+      setVolume(sleepBaseVolRef.current || 0.65);
+      setSleepSecLeft(null);
+      addToast({ type: 'info', title: 'Sleep timer', message: COPY.player.sleepEnded });
+      return;
+    }
+    if (sleepSecLeft <= 5) {
+      const target = Math.max(0.02, (sleepBaseVolRef.current || 0.65) * (sleepSecLeft / 5));
+      setVolume(Number(target.toFixed(2)));
+    }
+    const id = window.setTimeout(() => setSleepSecLeft((s) => (s != null ? s - 1 : null)), 1000);
+    return () => clearTimeout(id);
+  }, [sleepSecLeft, pauseSong, setVolume, addToast]);
+
+  // End-of-track sleep mode
+  useEffect(() => {
+    if (!sleepEndOfTrack || !currentSong) return;
+    const dur = Number(currentSong.duration_sec || 0);
+    if (dur > 2 && progressSec >= dur - 1 && isPlaying) {
+      pauseSong();
+      setSleepEndOfTrack(false);
+      addToast({ type: 'info', title: 'Sleep timer', message: COPY.player.sleepEnded });
+    }
+  }, [sleepEndOfTrack, currentSong, progressSec, isPlaying, pauseSong, addToast]);
+
+  // Focus timer countdown
+  useEffect(() => {
+    if (focusSecLeft === null) return;
+    if (focusSecLeft <= 0) {
+      setFocusSecLeft(null);
+      addToast({ type: 'success', title: 'Focus timer', message: COPY.player.focusEnded });
+      return;
+    }
+    const id = window.setTimeout(() => setFocusSecLeft((s) => (s != null ? s - 1 : null)), 1000);
+    return () => clearTimeout(id);
+  }, [focusSecLeft, addToast]);
 
   useEffect(() => {
     if (!open) return;
@@ -359,6 +422,198 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
           <p className="text-[11px] text-zinc-500">
             {t('player.swipeHint')}
           </p>
+
+          {/* B57: Action row (Like, More/Less like this, Sleep Timer, Focus Timer) */}
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              aria-pressed={likedIds.has(currentSong.song_id)}
+              onClick={() => {
+                const already = likedIds.has(currentSong.song_id);
+                setLikedIds((prev) => {
+                  const next = new Set(prev);
+                  if (already) next.delete(currentSong.song_id);
+                  else next.add(currentSong.song_id);
+                  return next;
+                });
+                if (!already) {
+                  tapHaptic();
+                  void rateSong(currentSong.song_id, 5, currentSong.suggestion_id || null);
+                  if (claimFirstMilestone('first_like')) {
+                    addToast({ type: 'success', title: 'First like saved', message: COPY.milestones.firstLike });
+                  }
+                }
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                likedIds.has(currentSong.song_id)
+                  ? 'border-rose-400/50 bg-rose-500/15 text-rose-300 shadow-[0_0_16px_-4px_rgba(251,113,133,0.5)]'
+                  : 'border-zinc-800 bg-zinc-900/70 text-zinc-200 hover:border-rose-400/40'
+              }`}
+            >
+              <Heart className={`w-3.5 h-3.5 ${likedIds.has(currentSong.song_id) ? 'fill-current' : ''}`} />
+              <span>{likedIds.has(currentSong.song_id) ? 'Liked' : 'Like'}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={tasteBusy !== null}
+              onClick={async () => {
+                setTasteBusy('more');
+                try {
+                  await feedbackApi.taste({ songId: currentSong.song_id, direction: 'more' });
+                  addToast({ type: 'success', title: 'Taste tuned', message: COPY.player.moreLikeThis });
+                } catch {
+                  addToast({ type: 'info', title: 'Taste tuned', message: COPY.player.moreLikeThis });
+                } finally {
+                  setTasteBusy(null);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/70 hover:border-teal-500/40 px-3 py-1.5 text-xs font-medium text-zinc-200 disabled:opacity-50 transition"
+            >
+              <ThumbsUp className="w-3.5 h-3.5 text-teal-400" />
+              <span>More like this</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={tasteBusy !== null}
+              onClick={async () => {
+                setTasteBusy('less');
+                try {
+                  await feedbackApi.taste({ songId: currentSong.song_id, direction: 'less' });
+                  addToast({ type: 'info', title: 'Taste tuned', message: COPY.player.lessLikeThis });
+                } catch {
+                  addToast({ type: 'info', title: 'Taste tuned', message: COPY.player.lessLikeThis });
+                } finally {
+                  setTasteBusy(null);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/70 hover:border-amber-500/40 px-3 py-1.5 text-xs font-medium text-zinc-200 disabled:opacity-50 transition"
+            >
+              <ThumbsDown className="w-3.5 h-3.5 text-amber-400" />
+              <span>Less like this</span>
+            </button>
+
+            {/* Sleep Timer */}
+            <div className="relative">
+              <button
+                type="button"
+                aria-expanded={sleepMenuOpen}
+                onClick={() => {
+                  setSleepMenuOpen((o) => !o);
+                  setFocusMenuOpen(false);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                  sleepSecLeft !== null || sleepEndOfTrack
+                    ? 'border-indigo-400/50 bg-indigo-500/15 text-indigo-200'
+                    : 'border-zinc-800 bg-zinc-900/70 text-zinc-200 hover:border-zinc-600'
+                }`}
+              >
+                <Moon className="w-3.5 h-3.5 text-indigo-300" />
+                <span>
+                  {sleepEndOfTrack
+                    ? 'End of track'
+                    : sleepSecLeft !== null
+                      ? `Sleep ${formatCountdown(sleepSecLeft)}`
+                      : 'Sleep timer'}
+                </span>
+              </button>
+              {sleepMenuOpen && (
+                <div className="absolute bottom-full mb-2 start-0 w-44 rounded-xl border border-zinc-800 bg-zinc-900 p-1.5 shadow-2xl z-20 text-start">
+                  {SLEEP_PRESETS_MIN.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => {
+                        setSleepEndOfTrack(false);
+                        setSleepSecLeft(m * 60);
+                        setSleepMenuOpen(false);
+                        addToast({ type: 'info', title: `Sleep timer: ${m} min`, message: COPY.player.sleepSet });
+                      }}
+                      className="w-full px-3 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-zinc-800 text-start"
+                    >
+                      {m} minutes
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSleepSecLeft(null);
+                      setSleepEndOfTrack(true);
+                      setSleepMenuOpen(false);
+                    }}
+                    className="w-full px-3 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-zinc-800 text-start"
+                  >
+                    End of track
+                  </button>
+                  {(sleepSecLeft !== null || sleepEndOfTrack) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSleepSecLeft(null);
+                        setSleepEndOfTrack(false);
+                        setVolume(sleepBaseVolRef.current || 0.65);
+                        setSleepMenuOpen(false);
+                      }}
+                      className="w-full px-3 py-1.5 rounded-lg text-xs text-rose-300 hover:bg-zinc-800 text-start border-t border-zinc-800 mt-1"
+                    >
+                      Turn off
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Focus Pomodoro Timer */}
+            <div className="relative">
+              <button
+                type="button"
+                aria-expanded={focusMenuOpen}
+                onClick={() => {
+                  setFocusMenuOpen((o) => !o);
+                  setSleepMenuOpen(false);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                  focusSecLeft !== null
+                    ? 'border-teal-400/50 bg-teal-500/15 text-teal-200'
+                    : 'border-zinc-800 bg-zinc-900/70 text-zinc-200 hover:border-zinc-600'
+                }`}
+              >
+                <Timer className="w-3.5 h-3.5 text-teal-300" />
+                <span>{focusSecLeft !== null ? `Focus ${formatCountdown(focusSecLeft)}` : 'Focus timer'}</span>
+              </button>
+              {focusMenuOpen && (
+                <div className="absolute bottom-full mb-2 end-0 w-40 rounded-xl border border-zinc-800 bg-zinc-900 p-1.5 shadow-2xl z-20 text-start">
+                  {FOCUS_PRESETS_MIN.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => {
+                        setFocusSecLeft(m * 60);
+                        setFocusMenuOpen(false);
+                        addToast({ type: 'info', title: `Focus timer: ${m} min`, message: COPY.player.focusSet });
+                      }}
+                      className="w-full px-3 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-zinc-800 text-start"
+                    >
+                      {m} min focus
+                    </button>
+                  ))}
+                  {focusSecLeft !== null && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFocusSecLeft(null);
+                        setFocusMenuOpen(false);
+                      }}
+                      className="w-full px-3 py-1.5 rounded-lg text-xs text-rose-300 hover:bg-zinc-800 text-start border-t border-zinc-800 mt-1"
+                    >
+                      Turn off
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
 
           {/* Source & Licence attribution */}
           {(!isYoutube || creditUrl) && (

@@ -204,6 +204,24 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
       return route.fulfill({ status: 204, body: '' });
     }
 
+    if (path === '/home') {
+      return route.fulfill({
+        status: 200,
+        json: {
+          greeting: { title: 'Peaceful afternoon', subtitle: 'Something gentle for right now' },
+          quick_moods: [],
+          continue_listening: [],
+          made_for_you: [],
+          active_program: null,
+          streak_days: 0,
+        },
+      });
+    }
+
+    if (path === '/feedback/taste') {
+      return route.fulfill({ status: 200, json: { ok: true } });
+    }
+
     return route.fulfill({ status: 200, json: {} });
   });
 }

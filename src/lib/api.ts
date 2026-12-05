@@ -72,15 +72,25 @@ export function api<T>(path: string, opts: { method?: string; body?: unknown } =
 }
 
 export const authApi = {
-  login: (email: string, password: string) =>
+  login: (email: string, password: string, staySignedIn = true) =>
     request<{ token: string; user: any }>('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password, tz: browserTz() }),
+      body: JSON.stringify({ email, password, stay_signed_in: staySignedIn, tz: browserTz() }),
     }),
   register: (username: string, email: string, password: string) =>
     request<{ token: string; user: any }>('/auth/register', {
       method: 'POST',
       body: JSON.stringify({ username, email, password, tz: browserTz() }),
+    }),
+  forgotPassword: (email: string) =>
+    request<{ ok: boolean; message: string }>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+  resetPassword: (token: string, newPassword: string) =>
+    request<{ ok: boolean; message: string }>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, new_password: newPassword }),
     }),
   me: () => request<any>('/auth/me'),
   logout: () => request('/auth/logout', { method: 'POST' }).finally(() => setToken(null)),
@@ -151,6 +161,16 @@ export const feedbackApi = {
     request<{ feedback_id: string }>('/feedback', {
       method: 'POST',
       body: JSON.stringify({ page, rating, text: text?.trim() || undefined }),
+    }),
+  taste: (payload: { songId: string; direction: 'more' | 'less'; shelfId?: string }) =>
+    request<{
+      ok: boolean;
+      song_id: string;
+      direction: 'more' | 'less';
+      replacement_songs?: any[];
+    }>('/feedback/taste', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 };
 export const prefsApi = {
@@ -256,6 +276,96 @@ export const onboardingApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  saveTaste: (payload: {
+    languages: string[];
+    genres: string[];
+    artist_ids?: string[];
+    purposes?: string[];
+    listen_times?: string[];
+    adventurousness?: number;
+  }) =>
+    request<{
+      onboarding_step: number;
+      region: string;
+      explore_rate: number;
+      taste_rows_seeded: number;
+      seed_artists_saved: number;
+    }>('/onboarding/taste', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  mix: () => request<{ count: number; songs: any[] }>('/onboarding/mix'),
+  complete: (lovedSongIds: string[]) =>
+    request<{
+      onboarding_step: number;
+      batch_id: string;
+      loved_songs_seeded: number;
+      explore_rate: number;
+      region: string;
+    }>('/onboarding/complete', {
+      method: 'POST',
+      body: JSON.stringify({ loved_song_ids: lovedSongIds }),
+    }),
+};
+
+export interface UserProfileV2 {
+  user_id: string;
+  username: string;
+  email: string;
+  tz: string;
+  region_pref: string;
+  explore_rate: number;
+  handle: string | null;
+  display_name: string;
+  age_band: 'under_18' | '18_24' | '25_34' | '35_44' | '45_plus' | null;
+  profession: string | null;
+  relationship_status: string;
+  personalise_with_status: boolean;
+  city: string | null;
+  languages: string[];
+  purposes: string[];
+  listen_times: string[];
+  adventurousness: number;
+  profile_visibility: 'friends_only' | 'public';
+  history_paused: boolean;
+  autoplay_enabled: boolean;
+  autoplay_library_only: boolean;
+  prayer_aware: boolean;
+  onboarding_step: number;
+  is_under_18: boolean;
+  seed_artists: Array<{ artist_id: string; name: string; country?: string | null }>;
+}
+
+export const profileApi = {
+  get: () => request<UserProfileV2>('/profile'),
+  update: (patch: Partial<UserProfileV2> & { tz?: string }) =>
+    request<UserProfileV2>('/profile', {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    }),
+  checkHandle: (handle: string) =>
+    request<{ handle: string; available: boolean }>(
+      `/profile/handle-available?handle=${encodeURIComponent(handle)}`
+    ),
+};
+
+export interface HomeResponse {
+  greeting: { title: string; subtitle: string; time_of_day: string; weekday: string };
+  current_mood: {
+    mood: string;
+    confidence: number;
+    should_talk_it_through: boolean;
+    accent: string;
+    calculated_at?: string;
+  };
+  mood_weather: { label: string; icon: string; mood: string };
+  onboarding_step: number;
+  shelves: Array<{ id: string; title: string; items: any[] }>;
+  active_program: any | null;
+}
+
+export const homeApi = {
+  get: () => request<HomeResponse>('/home'),
 };
 
 export const feedApi = {
