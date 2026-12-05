@@ -122,7 +122,7 @@ const MainLayout: React.FC = () => {
 
       <main id="main-content" tabIndex={-1} className="flex-1 relative z-10 pb-40 sm:pb-28">
         <Suspense fallback={<RouteFallback />}>
-          {currentTab === 'player' && <PlayerHome />}
+          {currentTab === 'player' && <PlayerHome onNavigateTab={handleTabChange} />}
           {currentTab === 'clips' && <ClipsFeedPage />}
           {currentTab === 'onboarding' && <OnboardingPage onDone={() => setCurrentTab('player')} />}
           {currentTab === 'browse' && <BrowsePage />}

@@ -2,15 +2,18 @@ import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { MOOD_COORDINATES, MoodType } from '../lib/mood';
 import { useViewMode } from '../lib/viewMode';
-import { activityApi, catalogApi, chartsApi, type ChartTrack } from '../lib/api';
+import { activityApi, catalogApi, chartsApi, homeApi, type ChartTrack, type HomeResponse } from '../lib/api';
 import { AddToPlaylistButton } from '../components/AddToPlaylistButton';
 import { SimilarTracks } from '../components/SimilarTracks';
 import { trackImpressionOnce } from '../lib/events';
 import { openArtistPage } from '../lib/creator';
 import { useI18n } from '../i18n';
+import { COPY } from '../copy';
+import { BreathingOrb, EmptyState, GlassCard, SkeletonCard } from '../components/ui';
 import {
   Play, Pause, Star, Sparkles, Activity, Compass, Smile, CloudRain, Flame,
   AlertCircle, HelpCircle, Music2, RefreshCw, Loader2, History, TrendingUp, ExternalLink,
+  MessageCircleHeart, Wind,
 } from 'lucide-react';
 
 const MOODS: Array<{
@@ -39,14 +42,16 @@ const greeting = () => {
 const energyLabel = (n: number) => ['Very low', 'Low', 'Medium', 'High', 'Very high'][n - 1];
 const tempoWord = (bpm?: number) => (!bpm ? '' : bpm < 80 ? 'Slow' : bpm < 110 ? 'Medium' : 'Fast');
 
-export const PlayerHome: React.FC = () => {
+export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = ({ onNavigateTab }) => {
   const {
     currentUser, isAuthenticated, currentMood, latestMoodScore, suggestions, batch,
     checkinMood, correctMood, runMoodDetection, refreshSuggestions, regionPref, setRegionPref, playSong, currentSong, isPlaying,
-    pauseSong, resumeSong, rateSong,
+    pauseSong, resumeSong, rateSong, addToast,
   } = useApp();
   const { simple } = useViewMode();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const [homeData, setHomeData] = useState<HomeResponse | null>(null);
+  const [homeLoading, setHomeLoading] = useState(false);
 
   const greetingText = () => {
     const h = new Date().getHours();
@@ -67,6 +72,30 @@ export const PlayerHome: React.FC = () => {
   const [chartTracks, setChartTracks] = useState<ChartTrack[]>([]);
   const [chartFetchedAt, setChartFetchedAt] = useState<string | null>(null);
   const [chartLoading, setChartLoading] = useState(true);
+
+  // B56: Fast Calm Tide home payload (GET /api/home)
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setHomeData(null);
+      return;
+    }
+    let cancelled = false;
+    setHomeLoading(true);
+    homeApi
+      .get()
+      .then((res) => {
+        if (!cancelled) setHomeData(res);
+      })
+      .catch(() => {
+        if (!cancelled) setHomeData(null);
+      })
+      .finally(() => {
+        if (!cancelled) setHomeLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, currentMood, suggestions.length]);
 
   // B15: log impressions once per visible suggestion card
   useEffect(() => {
@@ -196,18 +225,55 @@ export const PlayerHome: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-8 pb-28">
-      {/* Mood picker (B28: smooth 300ms mood gradient transition) */}
-      <section className={`rounded-3xl bg-gradient-to-br ${moodGlow} bg-zinc-900/70 border border-zinc-800/80 p-6 sm:p-8 backdrop-blur-xl transition-all duration-300`}>
-        <p className="text-sm text-zinc-400">
-          {greetingText()}, <strong className="text-zinc-200">{currentUser.username}</strong>
-          {!simple && currentUser.experiment_group && (
-            <span className="ms-2 px-2 py-0.5 rounded bg-zinc-800 text-teal-400 border border-zinc-700/80 text-xs font-mono">
-              Cohort {currentUser.experiment_group}
-            </span>
-          )}
-        </p>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight mt-1">{t('home.pickMood')}</h1>
-        <p className="text-sm text-zinc-400 mt-1">{t('home.pickMoodSub')}</p>
+      {/* Calm Tide Hero (B56: /api/home + BreathingOrb + Mood Weather) */}
+      <GlassCard glow className={`bg-gradient-to-br ${moodGlow}`}>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <BreathingOrb mood={activeMood} size="sm" label={`Current mood ${activeMood}`} />
+            <div>
+              <p className="text-sm text-zinc-400">
+                {language === 'en' && homeData?.greeting?.title ? (
+                  <span className="font-semibold text-zinc-200">{homeData.greeting.title}</span>
+                ) : (
+                  <>
+                    {greetingText()}, <strong className="text-zinc-200">{currentUser.username}</strong>
+                  </>
+                )}
+                {!simple && currentUser.experiment_group && (
+                  <span className="ms-2 px-2 py-0.5 rounded bg-zinc-800 text-teal-400 border border-zinc-700/80 text-xs font-mono">
+                    Cohort {currentUser.experiment_group}
+                  </span>
+                )}
+              </p>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight mt-0.5">{t('home.pickMood')}</h1>
+              <p className="text-xs sm:text-sm text-zinc-400 mt-1">
+                {(language === 'en' && homeData?.greeting?.subtitle) || t('home.pickMoodSub')}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-2 rounded-2xl border border-zinc-700/70 bg-zinc-950/60 px-3 py-1.5 text-xs">
+              <span className="w-2 h-2 rounded-full bg-teal-400" />
+              <span className="text-zinc-400">Mood Weather:</span>
+              <strong className="text-white">
+                {homeData?.mood_weather?.label || COPY.moodWeather[activeMood] || 'Calm Tide'}
+              </strong>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (onNavigateTab) {
+                  addToast({ type: 'info', title: 'Calm Tide check-in', message: 'Try a 2-minute Breathing Break or log how your day feels in Mood Diary.' });
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-teal-500/40 bg-teal-500/15 hover:bg-teal-500/25 px-3 py-1.5 text-xs font-semibold text-teal-200 transition"
+            >
+              <MessageCircleHeart className="w-3.5 h-3.5" />
+              Talk it through
+            </button>
+          </div>
+        </div>
 
         <div className="mt-5 grid grid-cols-2 sm:grid-cols-5 gap-3">
           {MOODS.map((m) => {
@@ -254,7 +320,7 @@ export const PlayerHome: React.FC = () => {
             </p>
           )}
         </div>
-      </section>
+      </GlassCard>
 
       {/* What the app understands + main action */}
       <section className="rounded-2xl bg-zinc-900/50 border border-zinc-800/80 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -338,7 +404,18 @@ export const PlayerHome: React.FC = () => {
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {homeLoading && suggestions.length === 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <SkeletonCard lines={3} />
+            <SkeletonCard lines={3} />
+          </div>
+        ) : suggestions.length === 0 ? (
+          <EmptyState
+            title={COPY.emptyStates.noSuggestionsTitle}
+            body={COPY.emptyStates.noSuggestionsBody}
+          />
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {visible.map((sug: any) => {
             const isCurrent = currentSong?.song_id === sug.song_id;
             const playingNow = isCurrent && isPlaying;
@@ -461,7 +538,8 @@ export const PlayerHome: React.FC = () => {
               </div>
             );
           })}
-        </div>
+          </div>
+        )}
 
         {filtered.length > shown && (
           <div className="text-center">
@@ -479,9 +557,11 @@ export const PlayerHome: React.FC = () => {
           <h2 className="text-lg font-bold text-white">{t('home.continueListening')}</h2>
         </div>
         {historyItems.length === 0 ? (
-          <p className="text-xs text-zinc-500 rounded-2xl border border-zinc-800/70 bg-zinc-900/30 px-4 py-4">
-            {t('home.noHistory')}
-          </p>
+          <EmptyState
+            icon={History}
+            title={COPY.emptyStates.noHistoryTitle}
+            body={COPY.emptyStates.noHistoryBody}
+          />
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {historyItems.map((h) => {
@@ -602,6 +682,38 @@ export const PlayerHome: React.FC = () => {
               ),
             )}
           </div>
+        )}
+      </section>
+
+      {/* Quiet Pause & Goal Program entry cards (B56) */}
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-4" aria-label="Calm Tide quick breaks">
+        <GlassCard className="flex items-center justify-between gap-4 p-4 sm:p-5">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-teal-500/15 border border-teal-500/30 flex items-center justify-center text-teal-300 shrink-0">
+              <Wind className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-white truncate">2-Minute Breathing Break</h3>
+              <p className="text-xs text-zinc-400 truncate">4-4-4-4 guided inhale &amp; exhale paired with calm sound.</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigateTab?.('breathing')}
+            className="px-3.5 py-2 rounded-xl bg-teal-500 hover:bg-teal-400 text-zinc-950 text-xs font-bold shrink-0 transition"
+          >
+            Start
+          </button>
+        </GlassCard>
+
+        {homeData?.active_program && (
+          <GlassCard className="flex items-center justify-between gap-4 p-4 sm:p-5">
+            <div className="min-w-0">
+              <p className="text-[11px] font-mono uppercase text-amber-300">Active Program</p>
+              <h3 className="text-sm font-bold text-white truncate">{homeData.active_program.title}</h3>
+              <p className="text-xs text-zinc-400">Day {homeData.active_program.current_day} of {homeData.active_program.days_count}</p>
+            </div>
+          </GlassCard>
         )}
       </section>
     </div>
