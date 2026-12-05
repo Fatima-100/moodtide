@@ -6,6 +6,8 @@ import { ytPlayer } from '../lib/youtubePlayer';
 import { engineForSong } from '../lib/player';
 import { openArtistPage } from '../lib/creator';
 import { useI18n } from '../i18n';
+import { UndoToast } from './ui/UndoToast';
+import { tapHaptic } from '../lib/haptics';
 import {
   Play, Pause, SkipForward, RotateCcw, Volume2, VolumeX, ListPlus, Music,
   Check, Plus, Video, VideoOff, ExternalLink, X, Loader2, Flag, Maximize2,
@@ -31,7 +33,7 @@ const REPORT_REASONS = [
 
 export const PlayerBar: React.FC = () => {
   const {
-    currentSong, isPlaying, isBuffering, progressSec, volume, isAuthenticated,
+    currentSong, isPlaying, isBuffering, progressSec, volume, isAuthenticated, planInfo,
     pauseSong, resumeSong, seekSong, skipSong, previousSong, stopSong, setVolume, addToast,
   } = useApp();
 
@@ -46,8 +48,16 @@ export const PlayerBar: React.FC = () => {
   const [reportNote, setReportNote] = useState('');
   const [reporting, setReporting] = useState(false);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
+  const [skipUndoOpen, setSkipUndoOpen] = useState(false);
   const { simple } = useViewMode();
   const { t } = useI18n();
+
+  const handleSkipWithUndo = () => {
+    const skipBlocked = planInfo?.limits?.skips != null && planInfo.usage.skips >= planInfo.limits.skips;
+    tapHaptic();
+    void skipSong();
+    if (!skipBlocked) setSkipUndoOpen(true);
+  };
 
   // load the user's playlists from the backend each time the menu opens
   useEffect(() => {
@@ -272,7 +282,7 @@ export const PlayerBar: React.FC = () => {
             </button>
 
             <button
-              onClick={skipSong}
+              onClick={handleSkipWithUndo}
               title={simple ? 'Skip song' : 'Skip Song (counts as a skip in your listening history)'}
               aria-label="Skip song"
               className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-800/80 transition-colors"
@@ -426,6 +436,16 @@ export const PlayerBar: React.FC = () => {
         onOpenReport={() => setReportOpen(true)}
         sourceLabel={badge.label}
         sourceBadgeClass={badge.cls}
+      />
+
+      <UndoToast
+        open={skipUndoOpen}
+        message="Skipped."
+        onUndo={() => {
+          tapHaptic();
+          void previousSong();
+        }}
+        onDismiss={() => setSkipUndoOpen(false)}
       />
 
       {/* Report this track modal (B12 / B20) */}

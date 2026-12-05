@@ -12,6 +12,7 @@ import { audioEngine } from '../lib/audioEngine';
 import { feedbackApi } from '../lib/api';
 import { COPY } from '../copy';
 import { FOCUS_PRESETS_MIN, SLEEP_PRESETS_MIN, formatCountdown } from '../lib/timers';
+import { claimFirstMilestone, tapHaptic } from '../lib/haptics';
 import { SimilarTracks } from './SimilarTracks';
 import { AddToPlaylistButton } from './AddToPlaylistButton';
 import { openArtistPage } from '../lib/creator';
@@ -436,7 +437,11 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
                   return next;
                 });
                 if (!already) {
+                  tapHaptic();
                   void rateSong(currentSong.song_id, 5, currentSong.suggestion_id || null);
+                  if (claimFirstMilestone('first_like')) {
+                    addToast({ type: 'success', title: 'First like saved', message: COPY.milestones.firstLike });
+                  }
                 }
               }}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${

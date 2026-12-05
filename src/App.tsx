@@ -34,6 +34,7 @@ const BrowsePage = lazy(() => import('./pages/BrowsePage').then((m) => ({ defaul
 const UiShowcasePage = lazy(() => import('./pages/UiShowcasePage').then((m) => ({ default: m.UiShowcasePage })));
 const CreatorPage = lazy(() => import('./pages/CreatorPage').then((m) => ({ default: m.CreatorPage })));
 const ArtistPage = lazy(() => import('./pages/ArtistPage').then((m) => ({ default: m.ArtistPage })));
+const BreathingBreakPage = lazy(() => import('./pages/BreathingBreakPage').then((m) => ({ default: m.BreathingBreakPage })));
 
 const RouteFallback: React.FC = () => (
   <div className="max-w-7xl mx-auto px-6 py-12 space-y-4">
@@ -140,6 +141,7 @@ const MainLayout: React.FC = () => {
           )}
           {currentTab === 'pricing' && <PricingPage />}
           {currentTab === 'account' && <AccountPage onGoPricing={() => setCurrentTab('pricing')} />}
+          {currentTab === 'breathing' && <BreathingBreakPage onBack={() => handleTabChange('player')} />}
           {currentTab === 'admin' && isAdmin && <AdminDashboard />}
         </Suspense>
       </main>
