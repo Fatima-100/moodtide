@@ -1,8 +1,27 @@
 import { expect, Page, test } from '@playwright/test';
 
-// Minimal valid PCM WAV data URI so HTMLAudioElement loads cleanly without network calls
-const SILENT_WAV_DATA_URI =
-  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQQAAAAAAAAA';
+// Minimal valid 5s silent PCM WAV data URI so HTMLAudioElement stays playing cleanly during skip tests
+function makeSilentWavDataUri(seconds = 5): string {
+  const sampleRate = 8000;
+  const numSamples = sampleRate * seconds;
+  const buf = Buffer.alloc(44 + numSamples);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + numSamples, 4);
+  buf.write('WAVEfmt ', 8);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(sampleRate, 28);
+  buf.writeUInt16LE(1, 32);
+  buf.writeUInt16LE(8, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(numSamples, 40);
+  buf.fill(0x80, 44);
+  return `data:audio/wav;base64,${buf.toString('base64')}`;
+}
+
+const SILENT_WAV_DATA_URI = makeSilentWavDataUri(5);
 
 function makeSuggestions(mood: string) {
   return Array.from({ length: 20 }, (_, i) => {
@@ -278,6 +297,54 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
           model_version: 'brain_v1_weighted',
         },
       });
+    }
+
+    if (path === '/profile/weekly-insight') {
+      return route.fulfill({
+        status: 200,
+        json: {
+          plays: 0,
+          minutes: 0,
+          distinct_artists: 0,
+          top_weekday: null,
+          headline: 'Start listening this week to unlock your weekly insight.',
+        },
+      });
+    }
+
+    if (path === '/profile/stats') {
+      return route.fulfill({
+        status: 200,
+        json: {
+          window_days: 30,
+          summary: {
+            plays: 0,
+            minutes: 0,
+            active_days: 0,
+            distinct_artists: 0,
+            distinct_genres: 0,
+            skip_rate: 0,
+            completion_rate: 0,
+            replay_rate: 0,
+            exploration_score: 0,
+            avg_energy: null,
+            avg_tempo: null,
+            focus_sessions: 0,
+          },
+          top_genres: [],
+          top_artists: [],
+          mood_map: [],
+          time_of_day_curve: [],
+        },
+      });
+    }
+
+    if (path === '/profile/styles') {
+      return route.fulfill({ status: 200, json: { styles: [], hidden_count: 0 } });
+    }
+
+    if (path === '/journal') {
+      return route.fulfill({ status: 200, json: { count: 0, notes: [] } });
     }
 
     return route.fulfill({ status: 200, json: {} });
