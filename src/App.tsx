@@ -37,6 +37,7 @@ const ArtistPage = lazy(() => import('./pages/ArtistPage').then((m) => ({ defaul
 const BreathingBreakPage = lazy(() => import('./pages/BreathingBreakPage').then((m) => ({ default: m.BreathingBreakPage })));
 const HistoryPage = lazy(() => import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage })));
 const ProfileStatsPage = lazy(() => import('./pages/ProfileStatsPage').then((m) => ({ default: m.ProfileStatsPage })));
+const MoodConversationPage = lazy(() => import('./pages/MoodConversationPage').then((m) => ({ default: m.MoodConversationPage })));
 
 const RouteFallback: React.FC = () => (
   <div className="max-w-7xl mx-auto px-6 py-12 space-y-4">
@@ -146,6 +147,7 @@ const MainLayout: React.FC = () => {
           {currentTab === 'breathing' && <BreathingBreakPage onBack={() => handleTabChange('player')} />}
           {currentTab === 'history' && <HistoryPage />}
           {currentTab === 'profile' && <ProfileStatsPage />}
+          {currentTab === 'conversation' && <MoodConversationPage onDone={() => handleTabChange('player')} />}
           {currentTab === 'admin' && isAdmin && <AdminDashboard />}
         </Suspense>
       </main>

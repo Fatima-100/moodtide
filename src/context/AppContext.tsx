@@ -63,6 +63,7 @@ interface AppContextType {
   checkinMood: (mood: MoodType, energy?: number) => Promise<any[]>;
   correctMood: (mood: MoodType) => Promise<void>;
   refreshSuggestions: () => Promise<void>;
+  reloadMoodAndSuggestions: (overrideMood?: MoodType) => Promise<any[]>;
   regionPref: string;
   setRegionPref: (region: string) => Promise<void>;
   runMoodDetection: () => Promise<void>;
@@ -318,6 +319,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
   };
+
+  const reloadMoodAndSuggestions = useCallback(async (overrideMood?: MoodType): Promise<any[]> => {
+    try {
+      const [moodRes, sug] = await Promise.all([
+        moodApi.current().catch(() => null),
+        suggestionsApi.list().catch(() => ({ batch: null, suggestions: [] })),
+      ]);
+      if (overrideMood) {
+        setCurrentMood(overrideMood);
+      } else if (moodRes?.detected_mood) {
+        setCurrentMood(moodRes.detected_mood);
+      }
+      if (moodRes) setLatestMoodScore(moodRes);
+      const nextList = sug.suggestions || [];
+      setBatch(sug.batch);
+      setSuggestions(nextList);
+      return nextList;
+    } catch {
+      return [];
+    }
+  }, []);
 
   const runMoodDetection = async () => {
     try {
@@ -813,6 +835,7 @@ useEffect(() => {
         checkinMood,
         correctMood,
         refreshSuggestions,
+        reloadMoodAndSuggestions,
         regionPref,
         setRegionPref,
         runMoodDetection,

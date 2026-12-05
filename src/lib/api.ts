@@ -680,6 +680,89 @@ export const journalApi = {
     }),
 };
 
+export interface ConversationOption {
+  value: string | number;
+  label: string;
+  label_ur?: string;
+  delta?: Record<string, number>;
+}
+
+export interface ConversationQuestion {
+  question_id: string;
+  grp: string;
+  text_en: string;
+  text_ur?: string;
+  answer_type: 'cards' | 'slider' | 'icons' | 'yesno' | 'text';
+  options: ConversationOption[];
+  dimensions?: string[];
+  time_window?: string;
+  sensitive?: boolean;
+}
+
+export interface ConversationStartResponse {
+  session_id: string;
+  step: number;
+  max_steps: number;
+  time_window: string;
+  question: ConversationQuestion;
+}
+
+export interface ConversationResult {
+  session_id?: string;
+  mood: string;
+  confidence: number;
+  reasons: string[];
+  ai_assisted: boolean;
+  vector?: Record<string, number>;
+}
+
+export interface ConversationAnswerResponse {
+  done: boolean;
+  safety_triggered: boolean;
+  step?: number;
+  max_steps?: number;
+  confidence?: number;
+  question?: ConversationQuestion;
+  result?: ConversationResult;
+}
+
+export interface ConversationConfirmResponse {
+  checkin_id: string;
+  mood: string;
+  batch_id: string;
+  detected: any;
+  weights: Record<string, number>;
+}
+
+export const moodConversationApi = {
+  start: () =>
+    request<ConversationStartResponse>('/mood/conversation/start', {
+      method: 'POST',
+    }),
+  answer: (
+    sessionId: string,
+    payload: { question_id: string; answer_value?: string | number | null; skipped?: boolean }
+  ) =>
+    request<ConversationAnswerResponse>(
+      `/mood/conversation/${encodeURIComponent(sessionId)}/answer`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+  confirm: (
+    sessionId: string,
+    payload: { confirmed: boolean; corrected_mood?: string }
+  ) =>
+    request<ConversationConfirmResponse>(
+      `/mood/conversation/${encodeURIComponent(sessionId)}/confirm`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+};
+
 export const feedApi = {
   clips: (params?: { limit?: number; cursor?: string | null; mood?: string | null }) => {
     const qs = new URLSearchParams();
