@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  History, Search, PauseCircle, Trash2, Play, Pause, Music2, FilterX, Loader2, X, CheckCircle2,
+  History, Search, PauseCircle, Trash2, Play, Pause, Music2, FilterX, Loader2, X, CheckCircle2, PenLine,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { HistoryEntry, catalogApi, historyApi, profileApi } from '../lib/api';
 import { Badge, Button, EmptyState, GlassCard, SkeletonCard, UndoToast } from '../components/ui';
+import { SongNoteModal } from '../components/SongNoteModal';
 import { SOURCE_CONTEXT_LABELS, formatListenedDuration, groupHistoryByDay } from '../lib/historyUtils';
 import { openArtistPage } from '../lib/creator';
 import { COPY } from '../copy';
@@ -36,6 +37,7 @@ export const HistoryPage: React.FC = () => {
   const [clearModalOpen, setClearModalOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<{ entry: HistoryEntry; index: number } | null>(null);
+  const [noteTarget, setNoteTarget] = useState<HistoryEntry | null>(null);
   const deleteTimerRef = useRef<number | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
@@ -439,6 +441,15 @@ export const HistoryPage: React.FC = () => {
                         <Badge tone="neutral" className="hidden md:inline-flex">{sourceLabel}</Badge>
                         <button
                           type="button"
+                          onClick={() => setNoteTarget(entry)}
+                          aria-label={`Add a note for ${entry.title}`}
+                          title="Add a note"
+                          className="p-2 rounded-lg text-zinc-400 hover:text-teal-300 hover:bg-zinc-800/80 transition"
+                        >
+                          <PenLine className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleSoftDelete(entry)}
                           aria-label={`Remove ${entry.title} from history`}
                           title="Remove from history"
@@ -504,6 +515,13 @@ export const HistoryPage: React.FC = () => {
         onDismiss={() => {
           setPendingDelete(null);
         }}
+      />
+
+      <SongNoteModal
+        open={Boolean(noteTarget)}
+        song={noteTarget ? { song_id: noteTarget.song_id, title: noteTarget.title, artist: noteTarget.artist } : null}
+        defaultMood={noteTarget?.mood_at_play || undefined}
+        onClose={() => setNoteTarget(null)}
       />
     </div>
   );

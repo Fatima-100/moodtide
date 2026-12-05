@@ -645,6 +645,41 @@ export const profileStatsApi = {
   weeklyInsight: () => request<WeeklyInsightResponse>('/profile/weekly-insight'),
 };
 
+export interface JournalNote {
+  note_id: string;
+  song_id: string;
+  note: string;
+  mood: string | null;
+  created_at: string;
+  song_title?: string;
+  artist_name?: string;
+  cover_url?: string | null;
+}
+
+export interface JournalListResponse {
+  count: number;
+  notes: JournalNote[];
+}
+
+export const journalApi = {
+  list: (params?: { limit?: number; song_id?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.limit) qs.set('limit', String(params.limit));
+    if (params?.song_id) qs.set('song_id', params.song_id);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<JournalListResponse>(`/journal${suffix}`);
+  },
+  create: (payload: { song_id: string; note: string; mood?: string | null }) =>
+    request<JournalNote>('/journal', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  remove: (noteId: string) =>
+    request<{ ok: boolean; deleted_id: string }>(`/journal/${encodeURIComponent(noteId)}`, {
+      method: 'DELETE',
+    }),
+};
+
 export const feedApi = {
   clips: (params?: { limit?: number; cursor?: string | null; mood?: string | null }) => {
     const qs = new URLSearchParams();

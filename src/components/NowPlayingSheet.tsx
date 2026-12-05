@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown, Play, Pause, SkipBack, SkipForward, RotateCcw,
   Volume2, VolumeX, ExternalLink, Music, Loader2, Flag, Sparkles, AlignLeft,
-  Heart, ThumbsUp, ThumbsDown, Moon, Timer,
+  Heart, ThumbsUp, ThumbsDown, Moon, Timer, PenLine,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useViewMode } from '../lib/viewMode';
@@ -19,6 +19,7 @@ import { openArtistPage } from '../lib/creator';
 import { useI18n } from '../i18n';
 import { LyricsPanel } from './LyricsPanel';
 import { UpNextCard } from './UpNextCard';
+import { SongNoteModal } from './SongNoteModal';
 
 interface NowPlayingSheetProps {
   open: boolean;
@@ -83,6 +84,7 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
   const sleepBaseVolRef = useRef<number>(volume);
   const [focusSecLeft, setFocusSecLeft] = useState<number | null>(null);
   const [focusMenuOpen, setFocusMenuOpen] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(false);
 
   // Capture base volume before Sleep Timer begins a 5s fade-out
   useEffect(() => {
@@ -615,6 +617,16 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Song Journal Note */}
+            <button
+              type="button"
+              onClick={() => setNoteOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/70 hover:border-teal-500/40 px-3 py-1.5 text-xs font-medium text-zinc-200 transition"
+            >
+              <PenLine className="w-3.5 h-3.5 text-teal-400" />
+              <span>Add a note</span>
+            </button>
           </div>
 
           {/* Source & Licence attribution */}
@@ -702,6 +714,13 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
         {/* Similar tracks */}
         <SimilarTracks />
       </div>
+
+      <SongNoteModal
+        open={noteOpen}
+        song={currentSong ? { song_id: currentSong.song_id, title: currentSong.title, artist: currentSong.artist } : null}
+        defaultMood={currentMood}
+        onClose={() => setNoteOpen(false)}
+      />
     </div>
   );
 };
