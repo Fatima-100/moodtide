@@ -31,7 +31,7 @@ export const MoodConversationPage: React.FC<MoodConversationPageProps> = ({ onDo
     checkinMood,
     addToast,
   } = useApp();
-  const { language } = useI18n();
+  const { language, t } = useI18n();
 
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [step, setStep] = useState(1);
@@ -207,7 +207,7 @@ export const MoodConversationPage: React.FC<MoodConversationPageProps> = ({ onDo
           onClick={onDone}
           className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white"
         >
-          <ArrowLeft className="w-4 h-4 rtl-flip" /> Back to Home
+          <ArrowLeft className="w-4 h-4 rtl-flip" /> {t('conv.backHome')}
         </button>
 
         {!result && (
@@ -238,7 +238,7 @@ export const MoodConversationPage: React.FC<MoodConversationPageProps> = ({ onDo
               <Badge tone="teal">{MOOD_META[result.mood as MoodType]?.label || result.mood}</Badge>
               {result.ai_assisted && (
                 <Badge tone="amber" className="inline-flex items-center gap-1">
-                  <Sparkles className="w-3 h-3" /> AI-assisted
+                  <Sparkles className="w-3 h-3" /> {t('conv.aiAssisted')}
                 </Badge>
               )}
             </div>
@@ -249,7 +249,7 @@ export const MoodConversationPage: React.FC<MoodConversationPageProps> = ({ onDo
 
           <div className="space-y-1.5">
             <div className="flex justify-between text-xs text-zinc-400">
-              <span>Confidence</span>
+              <span>{t('conv.confidence')}</span>
               <span>{Math.round((result.confidence || 0.7) * 100)}%</span>
             </div>
             <div className="h-2 rounded-full bg-zinc-800 overflow-hidden">
@@ -275,7 +275,7 @@ export const MoodConversationPage: React.FC<MoodConversationPageProps> = ({ onDo
               onClick={() => void handleConfirm(true)}
             >
               <Check className="w-4 h-4" />
-              <span>Yes, play my mix</span>
+              <span>{t('conv.yesPlay')}</span>
             </Button>
             <Button
               type="button"
@@ -284,13 +284,13 @@ export const MoodConversationPage: React.FC<MoodConversationPageProps> = ({ onDo
               onClick={() => setCorrecting((c) => !c)}
             >
               <Edit3 className="w-4 h-4" />
-              <span>Not quite</span>
+              <span>{t('conv.notQuite')}</span>
             </Button>
           </div>
 
           {correcting && (
             <div className="pt-3 border-t border-zinc-800 space-y-2 text-center">
-              <p className="text-xs text-zinc-400">Pick how you actually feel in one tap:</p>
+              <p className="text-xs text-zinc-400 ct-urdu-leading">{t('conv.pickTap')}</p>
               <div className="flex flex-wrap justify-center gap-2">
                 {MOOD_KEYS.map((k) => (
                   <button
@@ -311,7 +311,7 @@ export const MoodConversationPage: React.FC<MoodConversationPageProps> = ({ onDo
         <GlassCard key={question.question_id} glow className="p-6 space-y-5">
           <div className="space-y-1.5">
             <p className="text-[11px] font-mono uppercase tracking-wider text-teal-300">
-              Question {step} of {maxSteps}
+              {t('conv.questionOf', { step: String(step), max: String(maxSteps) })}
             </p>
             <h1 className="ct-urdu-leading text-xl font-bold text-white" dir="auto">
               {pickQuestionText(question, language)}
@@ -382,7 +382,7 @@ export const MoodConversationPage: React.FC<MoodConversationPageProps> = ({ onDo
                       disabled={submitting}
                       onClick={() => void submitAnswer({ answer_value: activeOpt?.value ?? sliderValue })}
                     >
-                      Continue
+                      {t('conv.continue')}
                     </Button>
                   </>
                 );
@@ -406,7 +406,7 @@ export const MoodConversationPage: React.FC<MoodConversationPageProps> = ({ onDo
                 disabled={submitting || !textValue.trim()}
                 onClick={() => void submitAnswer({ answer_value: textValue.trim() })}
               >
-                Continue
+                {t('conv.continue')}
               </Button>
             </div>
           )}
@@ -418,7 +418,7 @@ export const MoodConversationPage: React.FC<MoodConversationPageProps> = ({ onDo
               onClick={() => void submitAnswer({ skipped: true })}
               className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-zinc-200 disabled:opacity-50"
             >
-              <SkipForward className="w-3.5 h-3.5" /> Skip
+              <SkipForward className="w-3.5 h-3.5" /> {t('conv.skip')}
             </button>
             {question.sensitive && (
               <button
@@ -427,7 +427,7 @@ export const MoodConversationPage: React.FC<MoodConversationPageProps> = ({ onDo
                 onClick={() => void submitAnswer({ skipped: true })}
                 className="text-xs text-zinc-400 hover:text-zinc-200 underline disabled:opacity-50"
               >
-                Prefer not to say
+                {t('conv.preferNot')}
               </button>
             )}
           </div>

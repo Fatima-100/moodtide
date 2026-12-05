@@ -126,6 +126,10 @@ html[data-theme="light"] {
     transform: scaleX(-1);
   }
 
+  html[dir="rtl"] .ct-urdu-leading {
+    line-height: 1.9;
+  }
+
   a:focus-visible,
   button:focus-visible,
   input:focus-visible,
