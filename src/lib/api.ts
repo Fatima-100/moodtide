@@ -402,6 +402,62 @@ export const homeApi = {
   get: () => request<HomeResponse>('/home'),
 };
 
+export interface HistoryEntry {
+  history_id: string;
+  played_at: string;
+  listened_sec: number | null;
+  completed: boolean;
+  source: string;
+  source_context: string;
+  mood_at_play: string | null;
+  song_id: string;
+  title: string;
+  duration_sec: number | null;
+  audio_url?: string | null;
+  external_id?: string | null;
+  artist_id?: string | null;
+  artist: string;
+  cover_url?: string | null;
+  genre_id?: string | null;
+  genre_name?: string | null;
+}
+
+export interface HistoryPageResponse {
+  items: HistoryEntry[];
+  next_cursor: string | null;
+  has_more: boolean;
+  history_paused: boolean;
+}
+
+export const historyApi = {
+  list: (params?: {
+    cursor?: string | null;
+    limit?: number;
+    mood?: string;
+    genre?: string;
+    source?: string;
+    from?: string;
+    to?: string;
+    q?: string;
+  }) => {
+    const qs = new URLSearchParams({ paged: 'true' });
+    if (params?.cursor) qs.set('cursor', params.cursor);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    if (params?.mood && params.mood !== 'all') qs.set('mood', params.mood);
+    if (params?.genre && params.genre !== 'all') qs.set('genre', params.genre);
+    if (params?.source && params.source !== 'all') qs.set('source', params.source);
+    if (params?.from) qs.set('from', params.from);
+    if (params?.to) qs.set('to', params.to);
+    if (params?.q?.trim()) qs.set('q', params.q.trim());
+    return request<HistoryPageResponse>(`/history?${qs.toString()}`);
+  },
+  remove: (historyId: string) =>
+    request<{ ok: boolean; deleted_id: string }>(`/history/${encodeURIComponent(historyId)}`, {
+      method: 'DELETE',
+    }),
+  clearAll: () => request<{ ok: boolean; deleted: number }>('/history', { method: 'DELETE' }),
+};
+
 export const feedApi = {
   clips: (params?: { limit?: number; cursor?: string | null; mood?: string | null }) => {
     const qs = new URLSearchParams();
