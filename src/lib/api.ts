@@ -559,6 +559,92 @@ export const exploreApi = {
     }),
 };
 
+export interface ProfileStatsSummary {
+  plays: number;
+  minutes: number;
+  active_days: number;
+  distinct_artists: number;
+  distinct_genres: number;
+  skip_rate: number;
+  completion_rate: number;
+  replay_rate: number;
+  exploration_score: number;
+  avg_energy: number | null;
+  avg_tempo: number | null;
+  focus_sessions: number;
+}
+
+export interface ProfileTopGenre {
+  genre_id: string;
+  genre_name: string;
+  plays: number;
+  minutes: number | string;
+}
+
+export interface ProfileTopArtist {
+  artist_id: string;
+  artist_name: string;
+  plays: number;
+  minutes: number | string;
+}
+
+export interface ProfileMoodMapEntry {
+  day: string;
+  mood: string;
+  mood_score?: number;
+}
+
+export interface ProfileHourPoint {
+  hour: number;
+  plays: number;
+  avg_energy: number | null;
+}
+
+export interface ProfileStatsResponse {
+  window_days: number;
+  summary: ProfileStatsSummary;
+  top_genres: ProfileTopGenre[];
+  top_artists: ProfileTopArtist[];
+  mood_map: ProfileMoodMapEntry[];
+  time_of_day_curve: ProfileHourPoint[];
+}
+
+export interface ListeningStyleCard {
+  style_key: string;
+  title: string;
+  description: string;
+  score: number;
+  evidence?: Record<string, any>;
+  evidence_text: string;
+}
+
+export interface ProfileStylesResponse {
+  styles: ListeningStyleCard[];
+  hidden_count: number;
+}
+
+export interface WeeklyInsightResponse {
+  plays: number;
+  minutes: number;
+  distinct_artists: number;
+  top_weekday: string | null;
+  headline: string;
+}
+
+export const profileStatsApi = {
+  stats: () => request<ProfileStatsResponse>('/profile/stats'),
+  styles: () => request<ProfileStylesResponse>('/profile/styles'),
+  setStyleHidden: (styleKey: string, hidden: boolean) =>
+    request<{ ok: boolean; style_key: string; hidden: boolean }>(
+      `/profile/styles/${encodeURIComponent(styleKey)}/hide`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ hidden }),
+      }
+    ),
+  weeklyInsight: () => request<WeeklyInsightResponse>('/profile/weekly-insight'),
+};
+
 export const feedApi = {
   clips: (params?: { limit?: number; cursor?: string | null; mood?: string | null }) => {
     const qs = new URLSearchParams();
