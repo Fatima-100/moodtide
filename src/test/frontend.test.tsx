@@ -8,7 +8,9 @@ import {
   contextApi,
   exploreApi,
   historyApi,
+  journalApi,
   nextBrainApi,
+  profileStatsApi,
   setToken,
 } from '../lib/api';
 import { Button, Toast, BreathingOrb, UndoToast } from '../components/ui';
@@ -18,6 +20,8 @@ import { formatCountdown, SLEEP_PRESETS_MIN, FOCUS_PRESETS_MIN } from '../lib/ti
 import { claimFirstMilestone, HAPTICS_STORAGE_KEY, isHapticsEnabled, setHapticsEnabled } from '../lib/haptics';
 import { formatListenedDuration, groupHistoryByDay, SOURCE_CONTEXT_LABELS } from '../lib/historyUtils';
 import { contentTypeLockLabel, isIdleTimeoutReached, shouldPreloadNext } from '../lib/autoplay';
+import { build30DayCalendar, computeGentleBadges, fill24HourCurve, topMoodFromMap } from '../lib/profileStatsUtils';
+import { buildRecapSummary } from '../lib/monthlyRecapCard';
 import { formatLimitMeter, isAtLimit, isLimitReachedError, remainingCount } from '../lib/planLimits';
 import { track, trackImpressionOnce, flushEvents, _resetEventsForTest, _getQueueLengthForTest } from '../lib/events';
 import { formatCardNumber, isValidLuhn } from '../lib/cardUtils';
@@ -383,6 +387,107 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
   it('25. SOURCE_CONTEXT_LABELS maps all core listening sources clearly', () => {
     for (const key of ['suggestion', 'search', 'playlist', 'shelf', 'autoplay', 'share']) {
       expect(SOURCE_CONTEXT_LABELS[key]).toBeTruthy();
+    }
+  });
+
+  it('26. profileStatsUtils builds 24h curve, 30-day mood calendar, and top mood', () => {
+    const curve = fill24HourCurve([{ hour: 22, plays: 5, avg_energy: 0.42 }]);
+    expect(curve).toHaveLength(24);
+    expect(curve[22]).toEqual({ hour: 22, label: '10p', plays: 5, energyPct: 42 });
+    expect(curve[0]).toEqual({ hour: 0, label: '12a', plays: 0, energyPct: 0 });
+
+    const now = new Date('2026-12-05T12:00:00');
+    const cal = build30DayCalendar(
+      [{ day: '2026-12-05', mood: 'calm' }, { day: '2026-12-04', mood: 'happy' }],
+      now
+    );
+    expect(cal).toHaveLength(30);
+    expect(cal[29].mood).toBe('calm');
+    expect(cal[28].mood).toBe('happy');
+    expect(topMoodFromMap([{ mood: 'happy' }, { mood: 'happy' }, { mood: 'calm' }])).toBe('happy');
+  });
+
+  it('27. computeGentleBadges unlocks milestones calmly by thresholds', () => {
+    const badges = computeGentleBadges({
+      plays: 12,
+      activeDays: 7,
+      distinctGenres: 5,
+      journalCount: 1,
+      hasJourney: false,
+    });
+    const map = Object.fromEntries(badges.map((b) => [b.key, b.unlocked]));
+    expect(map.first_steps).toBe(true);
+    expect(map.seven_day_listener).toBe(true);
+    expect(map.explorer_5_genres).toBe(true);
+    expect(map.first_journal_note).toBe(true);
+    expect(map.first_mood_journey).toBe(false);
+  });
+
+  it('28. buildRecapSummary normalizes summary fields with clean fallbacks', () => {
+    const empty = buildRecapSummary({});
+    expect(empty.displayName).toBe('Listener');
+    expect(empty.topMoodLabel).toBe('Calm');
+    expect(empty.minutesLabel).toBe('0 min');
+
+    const rich = buildRecapSummary({
+      displayName: 'Fatima',
+      topMood: 'happy',
+      topGenre: 'Ghazal',
+      topArtist: 'Mehdi Hassan',
+      topStyle: 'Night Owl',
+      minutes: 142.4,
+      plays: 31,
+    });
+    expect(rich.displayName).toBe('Fatima');
+    expect(rich.topMoodLabel).toBe('Happy');
+    expect(rich.minutesLabel).toBe('142 min');
+    expect(rich.playsLabel).toBe('31 plays');
+  });
+
+  it('29. profileStatsApi and journalApi call expected Block 13 endpoints and payloads', async () => {
+    const calls: Array<{ url: string; method: string; body?: string }> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({
+        url: String(input),
+        method: init?.method || 'GET',
+        body: init?.body ? String(init.body) : undefined,
+      });
+      return new Response(JSON.stringify({ ok: true, notes: [], styles: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      await profileStatsApi.stats();
+      await profileStatsApi.styles();
+      await profileStatsApi.setStyleHidden('night_owl', true);
+      await profileStatsApi.weeklyInsight();
+      await journalApi.list({ limit: 20 });
+      await journalApi.create({ song_id: 'song_1', note: 'Late-night chai memory', mood: 'calm' });
+      await journalApi.remove('jrn_1');
+
+      expect(calls.map((c) => c.url)).toEqual([
+        '/api/profile/stats',
+        '/api/profile/styles',
+        '/api/profile/styles/night_owl/hide',
+        '/api/profile/weekly-insight',
+        '/api/journal?limit=20',
+        '/api/journal',
+        '/api/journal/jrn_1',
+      ]);
+      expect(calls[2].method).toBe('PUT');
+      expect(JSON.parse(calls[2].body || '{}')).toEqual({ hidden: true });
+      expect(calls[5].method).toBe('POST');
+      expect(JSON.parse(calls[5].body || '{}')).toEqual({
+        song_id: 'song_1',
+        note: 'Late-night chai memory',
+        mood: 'calm',
+      });
+      expect(calls[6].method).toBe('DELETE');
+    } finally {
+      globalThis.fetch = origFetch;
     }
   });
 });
