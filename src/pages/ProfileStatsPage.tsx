@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Lock, Music2, Clock, Sparkles, SkipForward, Repeat, BarChart3,
+  Moon, Compass, Zap, Feather, Target, XCircle,
 } from 'lucide-react';
 import {
   PieChart, Pie, Cell, Tooltip, ResponsiveContainer, ComposedChart, Area, Line, XAxis, YAxis, CartesianGrid,
@@ -8,33 +9,57 @@ import {
 import { useApp } from '../context/AppContext';
 import {
   profileStatsApi,
+  type ListeningStyleCard,
   type ProfileStatsResponse,
 } from '../lib/api';
 import { MOOD_KEYS, metaOf } from '../lib/mood';
 import { openArtistPage } from '../lib/creator';
 import { build30DayCalendar, fill24HourCurve } from '../lib/profileStatsUtils';
-import { Badge, EmptyState, GlassCard, SkeletonCard } from '../components/ui';
+import { Badge, Button, EmptyState, GlassCard, SkeletonCard, UndoToast } from '../components/ui';
 import { COPY } from '../copy';
+
+const STYLE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  night_owl: Moon,
+  explorer: Compass,
+  comfort_replayer: Repeat,
+  energizer: Zap,
+  mellow_soul: Feather,
+  focus_builder: Target,
+};
 
 const GENRE_COLORS = ['#2dd4bf', '#f59e0b', '#818cf8', '#fb7185', '#a78bfa'];
 
 export const ProfileStatsPage: React.FC = () => {
   const { isAuthenticated, addToast } = useApp();
   const [stats, setStats] = useState<ProfileStatsResponse | null>(null);
+  const [styles, setStyles] = useState<ListeningStyleCard[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hiddenUndo, setHiddenUndo] = useState<{ card: ListeningStyleCard; index: number } | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isAuthenticated) {
       setLoading(false);
       setStats(null);
+      setStyles([]);
       return;
     }
     let active = true;
     setLoading(true);
-    profileStatsApi
-      .stats()
-      .then((res) => {
-        if (active) setStats(res);
+    Promise.all([
+      profileStatsApi.stats(),
+      profileStatsApi.styles().catch(() => ({ styles: [], hidden_count: 0 })),
+    ])
+      .then(([statsRes, stylesRes]) => {
+        if (!active) return;
+        setStats(statsRes);
+        setStyles(Array.isArray(stylesRes?.styles) ? stylesRes.styles : []);
       })
       .catch(() => {
         if (active) {
@@ -48,6 +73,44 @@ export const ProfileStatsPage: React.FC = () => {
       active = false;
     };
   }, [isAuthenticated, addToast]);
+
+  const handleHideStyle = (card: ListeningStyleCard) => {
+    const index = styles.findIndex((s) => s.style_key === card.style_key);
+    if (index < 0) return;
+    if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
+    setStyles((prev) => prev.filter((s) => s.style_key !== card.style_key));
+    setHiddenUndo({ card, index });
+    void profileStatsApi.setStyleHidden(card.style_key, true).catch(() => {
+      setStyles((prev) => {
+        const next = [...prev];
+        next.splice(Math.min(index, next.length), 0, card);
+        return next;
+      });
+      setHiddenUndo(null);
+      addToast({ type: 'error', title: 'Could not hide card', message: COPY.errors.friendlySave });
+    });
+    undoTimerRef.current = window.setTimeout(() => {
+      setHiddenUndo(null);
+      undoTimerRef.current = null;
+    }, 5000);
+  };
+
+  const handleUndoHideStyle = () => {
+    if (!hiddenUndo) return;
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    const { card, index } = hiddenUndo;
+    setHiddenUndo(null);
+    setStyles((prev) => {
+      if (prev.some((s) => s.style_key === card.style_key)) return prev;
+      const next = [...prev];
+      next.splice(Math.min(index, next.length), 0, card);
+      return next;
+    });
+    void profileStatsApi.setStyleHidden(card.style_key, false).catch(() => {});
+  };
 
   const hourData = useMemo(
     () => fill24HourCurve(stats?.time_of_day_curve || []),
@@ -307,8 +370,63 @@ export const ProfileStatsPage: React.FC = () => {
               </div>
             </GlassCard>
           </div>
+
+          {/* B68: Playful Listening Style Cards */}
+          <section className="space-y-3" aria-label="Your Listening Styles">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-semibold text-white">Your Listening Styles</h2>
+              <span className="text-[11px] text-zinc-400">Evidence-based traits you can always correct</span>
+            </div>
+            {styles.length === 0 ? (
+              <GlassCard className="p-4 text-xs text-zinc-400">
+                Play 5+ music tracks across different times or genres to reveal your playful listening styles.
+              </GlassCard>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {styles.map((card) => {
+                  const Icon = STYLE_ICONS[card.style_key] || Sparkles;
+                  return (
+                    <GlassCard key={card.style_key} className="p-5 flex flex-col justify-between gap-4">
+                      <div className="space-y-2.5">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-9 h-9 rounded-xl bg-teal-500/15 border border-teal-400/30 flex items-center justify-center shrink-0">
+                            <Icon className="w-4 h-4 text-teal-300" />
+                          </div>
+                          <div>
+                            <h3 className="text-sm font-semibold text-white">{card.title}</h3>
+                            <p className="text-xs text-zinc-400">{card.description}</p>
+                          </div>
+                        </div>
+                        <p className="text-xs text-teal-200/90 bg-zinc-950/60 border border-zinc-800/80 rounded-xl px-3 py-2">
+                          {card.evidence_text}
+                        </p>
+                      </div>
+                      <div className="flex justify-end">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => handleHideStyle(card)}
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>This is not me</span>
+                        </Button>
+                      </div>
+                    </GlassCard>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         </>
       )}
+
+      <UndoToast
+        open={Boolean(hiddenUndo)}
+        message={hiddenUndo ? `Hid "${hiddenUndo.card.title}"` : ''}
+        onUndo={handleUndoHideStyle}
+        onDismiss={() => setHiddenUndo(null)}
+      />
     </div>
   );
 };
