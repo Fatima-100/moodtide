@@ -8,10 +8,12 @@ import {
 } from '../lib/api';
 import { AddToPlaylistButton } from '../components/AddToPlaylistButton';
 import { SimilarTracks } from '../components/SimilarTracks';
+import { PromptPlaylistBar } from '../components/PromptPlaylistBar';
 import { trackImpressionOnce } from '../lib/events';
 import { openArtistPage } from '../lib/creator';
 import { useI18n } from '../i18n';
 import { COPY } from '../copy';
+import { isLowConfidenceBannerNeeded } from '../lib/conversationUtils';
 import { BreathingOrb, EmptyState, GlassCard, SkeletonCard } from '../components/ui';
 import {
   Play, Pause, Star, Sparkles, Activity, Compass, Smile, CloudRain, Flame,
@@ -279,7 +281,7 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
               type="button"
               onClick={() => {
                 if (onNavigateTab) {
-                  addToast({ type: 'info', title: 'Calm Tide check-in', message: 'Try a 2-minute Breathing Break or log how your day feels in Mood Diary.' });
+                  onNavigateTab('conversation');
                 }
               }}
               className="inline-flex items-center gap-1.5 rounded-xl border border-teal-500/40 bg-teal-500/15 hover:bg-teal-500/25 px-3 py-1.5 text-xs font-semibold text-teal-200 transition"
@@ -289,6 +291,19 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
             </button>
           </div>
         </div>
+
+        {isLowConfidenceBannerNeeded(homeData) && onNavigateTab && (
+          <div className="mt-4 rounded-2xl border border-teal-400/35 bg-teal-500/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-teal-100">Unsure which vibe fits right now? Take a 30-second check-in together.</span>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('conversation')}
+              className="font-semibold text-teal-300 hover:underline"
+            >
+              Talk it through →
+            </button>
+          </div>
+        )}
 
         <div className="mt-5 grid grid-cols-2 sm:grid-cols-5 gap-3">
           {MOODS.map((m) => {
@@ -406,6 +421,9 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
           )}
         </GlassCard>
       )}
+
+      {/* B76: Natural-Language Prompt-to-Playlist Bar */}
+      <PromptPlaylistBar />
 
       {/* What the app understands + main action */}
       <section className="rounded-2xl bg-zinc-900/50 border border-zinc-800/80 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">

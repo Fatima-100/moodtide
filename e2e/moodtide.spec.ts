@@ -347,6 +347,51 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
       return route.fulfill({ status: 200, json: { count: 0, notes: [] } });
     }
 
+    if (path === '/mood/conversation/start') {
+      return route.fulfill({
+        status: 201,
+        json: {
+          session_id: 'mcs_e2e_1',
+          step: 1,
+          max_steps: 5,
+          time_window: 'evening',
+          question: {
+            question_id: 'q_body_1',
+            grp: 'body',
+            text_en: 'How is your body feeling right now?',
+            text_ur: 'اس وقت آپ کا جسم کیسا محسوس کر رہا ہے؟',
+            answer_type: 'cards',
+            options: [{ value: 'relaxed', label: 'Relaxed' }],
+          },
+        },
+      });
+    }
+
+    if (path === '/playlists/from-prompt') {
+      return route.fulfill({
+        status: 201,
+        json: {
+          title: 'Rainy Evening Calm',
+          ai_assisted: false,
+          playlist_id: null,
+          songs: makeSuggestions('calm').slice(0, 6),
+        },
+      });
+    }
+
+    if (path === '/mood/voice-checkin') {
+      return route.fulfill({
+        status: 200,
+        json: {
+          safety_triggered: false,
+          proposed_mood: 'calm',
+          confidence: 0.78,
+          ai_assisted: false,
+          reasons: ['Inferred from your voice note'],
+        },
+      });
+    }
+
     return route.fulfill({ status: 200, json: {} });
   });
 }
