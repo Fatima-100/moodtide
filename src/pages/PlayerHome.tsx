@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { MoodType } from '../lib/mood';
+import { MOOD_COORDINATES, MoodType } from '../lib/mood';
 import { useViewMode } from '../lib/viewMode';
+import { activityApi, catalogApi, chartsApi, type ChartTrack } from '../lib/api';
 import { AddToPlaylistButton } from '../components/AddToPlaylistButton';
 import { SimilarTracks } from '../components/SimilarTracks';
 import { trackImpressionOnce } from '../lib/events';
+import { openArtistPage } from '../lib/creator';
+import { useI18n } from '../i18n';
 import {
   Play, Pause, Star, Sparkles, Activity, Compass, Smile, CloudRain, Flame,
-  AlertCircle, HelpCircle, Music2, RefreshCw, Loader2,
+  AlertCircle, HelpCircle, Music2, RefreshCw, Loader2, History, TrendingUp, ExternalLink,
 } from 'lucide-react';
 
 const MOODS: Array<{
@@ -43,6 +46,12 @@ export const PlayerHome: React.FC = () => {
     pauseSong, resumeSong, rateSong,
   } = useApp();
   const { simple } = useViewMode();
+  const { t } = useI18n();
+
+  const greetingText = () => {
+    const h = new Date().getHours();
+    return h < 12 ? t('greeting.morning') : h < 17 ? t('greeting.afternoon') : h < 22 ? t('greeting.evening') : t('greeting.night');
+  };
 
   const [energy, setEnergy] = useState(3);
   const [busyMood, setBusyMood] = useState<string | null>(null);
@@ -54,6 +63,10 @@ export const PlayerHome: React.FC = () => {
   const [rated, setRated] = useState<Record<string, number>>({});
   const [hoverStar, setHoverStar] = useState<{ id: string; n: number } | null>(null);
   const [shown, setShown] = useState(10); // how many suggestions are visible
+  const [historyItems, setHistoryItems] = useState<any[]>([]);
+  const [chartTracks, setChartTracks] = useState<ChartTrack[]>([]);
+  const [chartFetchedAt, setChartFetchedAt] = useState<string | null>(null);
+  const [chartLoading, setChartLoading] = useState(true);
 
   // B15: log impressions once per visible suggestion card
   useEffect(() => {
@@ -62,6 +75,66 @@ export const PlayerHome: React.FC = () => {
       if (s?.song_id) trackImpressionOnce(s.song_id, s.suggestion_id, idx);
     });
   }, [isAuthenticated, suggestions, shown]);
+
+  // B28: load Continue listening (history) & Trending in Pakistan (public Last.fm chart)
+  useEffect(() => {
+    let cancelled = false;
+    setChartLoading(true);
+    chartsApi
+      .pakistan(20)
+      .then((res) => {
+        if (cancelled) return;
+        setChartTracks(Array.isArray(res?.tracks) ? res.tracks : []);
+        setChartFetchedAt(res?.fetched_at ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setChartTracks([]);
+      })
+      .finally(() => {
+        if (!cancelled) setChartLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setHistoryItems([]);
+      return;
+    }
+    let cancelled = false;
+    activityApi
+      .history()
+      .then((rows) => {
+        if (cancelled) return;
+        const seen = new Set<string>();
+        const deduped: any[] = [];
+        for (const row of Array.isArray(rows) ? rows : []) {
+          if (row?.song_id && !seen.has(row.song_id)) {
+            seen.add(row.song_id);
+            deduped.push(row);
+          }
+          if (deduped.length >= 6) break;
+        }
+        setHistoryItems(deduped);
+      })
+      .catch(() => {
+        if (!cancelled) setHistoryItems([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, currentSong?.song_id]);
+
+  const playByIdOrFallback = async (songId: string, fallback: any, source: string) => {
+    try {
+      const full = await catalogApi.song(songId);
+      playSong(full, source, null);
+    } catch {
+      playSong(fallback, source, null);
+    }
+  };
 
   const handleCorrectMood = async (m: MoodType) => {
     setCorrecting(true);
@@ -78,24 +151,33 @@ export const PlayerHome: React.FC = () => {
   if (!isAuthenticated || !currentUser) {
     return (
       <div className="max-w-7xl mx-auto px-6 py-20 text-center">
-        <h2 className="text-2xl font-bold text-white">Sign in to get started</h2>
-        <p className="text-zinc-400 mt-2">Create an account or log in to check your mood and get song recommendations.</p>
+        <h2 className="text-2xl font-bold text-white">{t('home.signInTitle')}</h2>
+        <p className="text-zinc-400 mt-2">{t('home.signInSub')}</p>
       </div>
     );
   }
 
-  const activeMood = latestMoodScore?.detected_mood || currentMood;
+  const activeMood = (latestMoodScore?.detected_mood || currentMood) as MoodType;
   const moodInfo = MOODS.find((m) => m.id === activeMood);
+  const moodGlow = MOOD_COORDINATES[activeMood]?.bgGlow || MOOD_COORDINATES.calm.bgGlow;
   const genres = Array.from(new Set(suggestions.map((s: any) => s.genre).filter(Boolean))) as string[];
   const filtered = genre ? suggestions.filter((s: any) => s.genre === genre) : suggestions;
   const visible = filtered.slice(0, shown);
 
+  // B28: 1 tap on a mood checks in and starts the first suggested song
   const pickMood = async (m: MoodType) => {
     if (busyMood) return;
     setBusyMood(m);
     setGenre(null);
     setShown(10);
-    try { await checkinMood(m, energy); } finally { setBusyMood(null); }
+    try {
+      const next = await checkinMood(m, energy);
+      if (next.length > 0) {
+        playSong(next[0], 'suggestion', next[0].suggestion_id);
+      }
+    } finally {
+      setBusyMood(null);
+    }
   };
 
   const refresh = async (fn: () => Promise<void>) => {
@@ -113,19 +195,19 @@ export const PlayerHome: React.FC = () => {
     }`;
 
   return (
-    <div className="max-w-7xl mx-auto px-6 py-6 space-y-8 pb-28">
-      {/* Mood picker */}
-      <section className="rounded-3xl bg-zinc-900/60 border border-zinc-800/80 p-6 sm:p-8 backdrop-blur-xl">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-8 pb-28">
+      {/* Mood picker (B28: smooth 300ms mood gradient transition) */}
+      <section className={`rounded-3xl bg-gradient-to-br ${moodGlow} bg-zinc-900/70 border border-zinc-800/80 p-6 sm:p-8 backdrop-blur-xl transition-all duration-300`}>
         <p className="text-sm text-zinc-400">
-          {greeting()}, <strong className="text-zinc-200">{currentUser.username}</strong>
+          {greetingText()}, <strong className="text-zinc-200">{currentUser.username}</strong>
           {!simple && currentUser.experiment_group && (
-            <span className="ml-2 px-2 py-0.5 rounded bg-zinc-800 text-teal-400 border border-zinc-700/80 text-xs font-mono">
+            <span className="ms-2 px-2 py-0.5 rounded bg-zinc-800 text-teal-400 border border-zinc-700/80 text-xs font-mono">
               Cohort {currentUser.experiment_group}
             </span>
           )}
         </p>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight mt-1">How are you feeling right now?</h1>
-        <p className="text-sm text-zinc-400 mt-1">Tap a mood and we’ll choose songs to match.</p>
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight mt-1">{t('home.pickMood')}</h1>
+        <p className="text-sm text-zinc-400 mt-1">{t('home.pickMoodSub')}</p>
 
         <div className="mt-5 grid grid-cols-2 sm:grid-cols-5 gap-3">
           {MOODS.map((m) => {
@@ -138,29 +220,29 @@ export const PlayerHome: React.FC = () => {
                 onClick={() => pickMood(m.id)}
                 disabled={!!busyMood}
                 aria-pressed={selected}
-                className={`text-left rounded-2xl border p-4 transition active:scale-[0.98] disabled:opacity-70 ${
+                className={`text-start rounded-2xl border p-4 transition active:scale-[0.98] disabled:opacity-70 ${
                   selected ? `bg-zinc-800 shadow-lg ${m.ring}` : 'bg-zinc-950/70 border-zinc-800 hover:border-zinc-600'
                 }`}
               >
                 {loading ? <Loader2 className={`w-6 h-6 animate-spin ${m.text}`} /> : <Icon className={`w-6 h-6 ${selected ? m.text : 'text-zinc-400'}`} />}
-                <p className={`mt-3 text-sm font-semibold ${selected ? 'text-white' : 'text-zinc-200'}`}>{m.label}</p>
-                <p className="text-[11px] text-zinc-500 mt-0.5">{m.hint}</p>
+                <p className={`mt-3 text-sm font-semibold ${selected ? 'text-white' : 'text-zinc-200'}`}>{t(`mood.${m.id}`)}</p>
+                <p className="text-[11px] text-zinc-500 mt-0.5">{t(`mood.${m.id}Hint`)}</p>
               </button>
             );
           })}
         </div>
 
         <div className="mt-5 flex flex-col sm:flex-row sm:items-center gap-3 text-xs text-zinc-400">
-          <label htmlFor="energy" className="shrink-0">How much energy do you have? <span className="text-zinc-200 font-medium">{energyLabel(energy)}</span></label>
+          <label htmlFor="energy" className="shrink-0">{t('home.energyPrompt')} <span className="text-zinc-200 font-medium">{t(`energy.${energy}`)}</span></label>
           <input id="energy" type="range" min={1} max={5} value={energy} onChange={(e) => setEnergy(Number(e.target.value))} className="w-full sm:w-56 accent-teal-400 cursor-pointer" />
         </div>
 
         <div className="mt-6">
-          <p className="text-xs text-zinc-400 mb-2">What kind of music do you want?</p>
+          <p className="text-xs text-zinc-400 mb-2">{t('home.regionPrompt')}</p>
           <div className="flex flex-wrap gap-2">
             {REGIONS.map((r) => (
-              <button key={r.id} onClick={() => setRegionPref(r.id)} aria-pressed={regionPref === r.id} title={r.hint} className={chip(regionPref === r.id)}>
-                {r.label}
+              <button key={r.id} onClick={() => setRegionPref(r.id)} aria-pressed={regionPref === r.id} title={t(`region.${r.id}Hint`)} className={chip(regionPref === r.id)}>
+                {t(`region.${r.id}`)}
               </button>
             ))}
           </div>
@@ -168,7 +250,7 @@ export const PlayerHome: React.FC = () => {
   !suggestions.some((s: any) =>
     regionPref === 'asian' ? ['indian', 'korean', 'japanese'].includes(s.region) : s.region === regionPref) && (
             <p className="text-xs text-amber-300 mt-2">
-              There are no {REGIONS.find((r) => r.id === regionPref)?.label} songs in the library yet, so you see similar songs instead.
+              {t('home.regionEmpty', { region: t(`region.${regionPref}`) })}
             </p>
           )}
         </div>
@@ -178,11 +260,11 @@ export const PlayerHome: React.FC = () => {
       <section className="rounded-2xl bg-zinc-900/50 border border-zinc-800/80 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-sm font-semibold text-zinc-200">
-            <Activity className="w-4 h-4 text-teal-400" /> {simple ? 'What the app understands right now' : 'Detected mood'}
+            <Activity className="w-4 h-4 text-teal-400" /> {simple ? t('home.understands') : t('home.detectedMood')}
           </div>
           <p className="mt-2 text-base text-white">
-            Your mood looks <strong className={`capitalize ${moodInfo?.text || 'text-teal-300'}`}>{activeMood}</strong>
-            {suggestions.length > 0 ? `, so your mix below is built for it.` : '. Pick a mood above to get songs.'}
+            {t('home.moodLooksPrefix')} <strong className={moodInfo?.text || 'text-teal-300'}>{t(`mood.${activeMood}`)}</strong>
+            {suggestions.length > 0 ? t('home.moodReady') : t('home.moodPickAbove')}
           </p>
           {!simple && (
             <p className="text-xs text-zinc-500 mt-1 font-mono">
@@ -192,7 +274,7 @@ export const PlayerHome: React.FC = () => {
         </div>
         <div className="flex flex-wrap gap-2 shrink-0">
           <button onClick={playMix} disabled={!suggestions.length} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-teal-500 text-zinc-950 text-sm font-semibold hover:bg-teal-400 disabled:opacity-50">
-            <Play className="w-4 h-4 fill-current" /> Play my mood mix
+            <Play className="w-4 h-4 fill-current" /> {t('home.playMoodMix')}
           </button>
           <button
             type="button"
@@ -200,18 +282,18 @@ export const PlayerHome: React.FC = () => {
             aria-expanded={correctOpen}
             className="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-teal-500/50 text-xs font-medium text-zinc-300"
           >
-            Not my mood?
+            {t('home.notMyMood')}
           </button>
           <button onClick={() => refresh(runMoodDetection)} disabled={refreshing} className="px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-xs font-medium text-zinc-300 disabled:opacity-60">
-            {simple ? 'Re-check my mood' : 'Re-evaluate'}
+            {simple ? t('home.recheckMood') : t('home.reevaluate')}
           </button>
         </div>
       </section>
 
       {/* B16: One-tap "Not my mood" correction row */}
       {correctOpen && (
-        <section aria-label="Correct your mood" className="rounded-2xl bg-zinc-900/70 border border-teal-500/30 p-4 flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium text-zinc-300 mr-1">Pick how you actually feel:</span>
+        <section aria-label={t('home.notMyMood')} className="rounded-2xl bg-zinc-900/70 border border-teal-500/30 p-4 flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-zinc-300 me-1">{t('home.pickActualMood')}</span>
           {MOODS.map((m) => (
             <button
               key={m.id}
@@ -220,7 +302,7 @@ export const PlayerHome: React.FC = () => {
               onClick={() => handleCorrectMood(m.id)}
               className="px-3 py-1.5 rounded-full text-xs font-medium border border-zinc-700 bg-zinc-950 text-zinc-200 hover:border-teal-400 hover:text-teal-300 disabled:opacity-50 transition"
             >
-              {m.label}
+              {t(`mood.${m.id}`)}
             </button>
           ))}
         </section>
@@ -235,21 +317,21 @@ export const PlayerHome: React.FC = () => {
           <div>
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-teal-400" />
-              <h2 className="text-xl font-bold text-white">{simple ? 'Songs picked for you' : 'Suggestion Feed'}</h2>
+              <h2 className="text-xl font-bold text-white">{simple ? t('home.todayForYou') : t('home.suggestionFeed')}</h2>
               {!simple && batch && <span className="text-xs font-mono text-zinc-400">(Batch {String(batch.batch_id).slice(-6)})</span>}
             </div>
             <p className="text-xs text-zinc-400 mt-0.5">
-              {suggestions.length === 0 ? 'No songs yet. Pick a mood above.' : 'Ranked for your current mood and taste.'}
+              {suggestions.length === 0 ? t('home.noSongsYet') : t('home.rankedForYou')}
             </p>
           </div>
           <button onClick={() => refresh(refreshSuggestions)} disabled={refreshing} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-xs font-medium text-zinc-300 disabled:opacity-60">
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} /> {simple ? 'Refresh my list' : 'Refresh Suggestions'}
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} /> {simple ? t('home.refreshSimple') : t('home.refreshFull')}
           </button>
         </div>
 
         {genres.length > 1 && (
           <div className="flex gap-2 overflow-x-auto pb-1">
-            <button onClick={() => setGenre(null)} className={chip(genre === null)}>All</button>
+            <button onClick={() => setGenre(null)} className={chip(genre === null)}>{t('home.allGenres')}</button>
             {genres.map((g) => (
               <button key={g} onClick={() => setGenre(genre === g ? null : g)} className={chip(genre === g)}>{g}</button>
             ))}
@@ -279,23 +361,33 @@ export const PlayerHome: React.FC = () => {
 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
-                      <h4 className="text-sm font-bold text-white truncate" title={sug.title}>{sug.title}</h4>
+                      <h4 className="text-sm font-bold text-white truncate" dir="auto" title={sug.title}>{sug.title}</h4>
                       <AddToPlaylistButton song={sug} />
                     </div>
-                    <p className="text-xs text-zinc-400 truncate mt-0.5">{sug.artist}{sug.genre ? ` · ${sug.genre}` : ''}</p>
+                    <p className="text-xs text-zinc-400 truncate mt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => openArtistPage({ artistId: sug.artist_id, artistName: sug.artist })}
+                        className="hover:text-teal-300 hover:underline text-start"
+                        dir="auto"
+                      >
+                        {sug.artist}
+                      </button>
+                      {sug.genre ? ` · ${sug.genre}` : ''}
+                    </p>
                     <p className="text-[11px] text-zinc-500 mt-1">
                       {[tempoWord(sug.tempo) && `${tempoWord(sug.tempo)} tempo`, !simple && sug.total_score != null && `Score ${Number(sug.total_score).toFixed(2)}`].filter(Boolean).join(' · ')}
                     </p>
                     {sug.is_exploration ? (
                       <span className="inline-flex items-center gap-1 mt-2 px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/30">
-                        <Compass className="w-3 h-3" /> Something new
+                        <Compass className="w-3 h-3" /> {t('home.somethingNew')}
                       </span>
                     ) : match != null && (
                       <div className="mt-2 flex items-center gap-2">
-                        <div className="h-1.5 flex-1 rounded-full bg-zinc-800 overflow-hidden" role="img" aria-label={`Mood match ${match}%`}>
+                        <div className="h-1.5 flex-1 rounded-full bg-zinc-800 overflow-hidden" role="img" aria-label={t('home.matchPct', { pct: match })}>
                           <div className="h-full bg-teal-400" style={{ width: `${match}%` }} />
                         </div>
-                        <span className="text-[10px] text-zinc-400 font-mono">{match}% match</span>
+                        <span className="text-[10px] text-zinc-400 font-mono">{t('home.matchPct', { pct: match })}</span>
                       </div>
                     )}
 
@@ -338,7 +430,7 @@ export const PlayerHome: React.FC = () => {
 
                 <div className="flex items-center justify-between mt-3 pt-3 border-t border-zinc-800/60">
                   <div className="flex items-center gap-0.5" onMouseLeave={() => setHoverStar(null)}>
-                    <span className="text-[11px] text-zinc-400 mr-1.5">{myRating ? 'Your rating:' : 'Rate:'}</span>
+                    <span className="text-[11px] text-zinc-400 me-1.5">{myRating ? t('home.yourRating') : t('home.rate')}</span>
                     {[1, 2, 3, 4, 5].map((n) => (
                       <button
                         key={n}
@@ -352,17 +444,17 @@ export const PlayerHome: React.FC = () => {
                     ))}
                   </div>
                   <button onClick={() => setReasonOpen(reasonOpen === sug.suggestion_id ? null : sug.suggestion_id)} className="text-[11px] text-teal-400 hover:text-teal-300 flex items-center gap-1">
-                    <HelpCircle className="w-3 h-3" /> Why this song?
+                    <HelpCircle className="w-3 h-3" /> {t('home.whyThisSong')}
                   </button>
                 </div>
 
                 {reasonOpen === sug.suggestion_id && (
                   <div className="mt-3 p-3 rounded-xl bg-zinc-950 border border-zinc-800 text-xs space-y-1.5">
-                    <span className="font-semibold text-zinc-200">Why we picked this</span>
+                    <span className="font-semibold text-zinc-200">{t('home.whyPicked')}</span>
                     {(sug.reasons || []).length > 0 ? (
                       sug.reasons.map((r: any, i: number) => <div key={i} className="text-zinc-300">· {r.reason_text}</div>)
                     ) : (
-                      <p className="text-zinc-500">Matched to your current mood and listening taste.</p>
+                      <p className="text-zinc-500">{t('home.whyFallback')}</p>
                     )}
                   </div>
                 )}
@@ -374,8 +466,141 @@ export const PlayerHome: React.FC = () => {
         {filtered.length > shown && (
           <div className="text-center">
             <button onClick={() => setShown((n) => n + 10)} className="px-5 py-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-sm font-medium text-zinc-200">
-              Show more songs ({filtered.length - shown} left)
+              {t('home.showMore', { count: filtered.length - shown })}
             </button>
+          </div>
+        )}
+      </section>
+
+      {/* B28: Continue listening */}
+      <section className="space-y-3" aria-label={t('home.continueListening')}>
+        <div className="flex items-center gap-2">
+          <History className="w-4 h-4 text-teal-400" />
+          <h2 className="text-lg font-bold text-white">{t('home.continueListening')}</h2>
+        </div>
+        {historyItems.length === 0 ? (
+          <p className="text-xs text-zinc-500 rounded-2xl border border-zinc-800/70 bg-zinc-900/30 px-4 py-4">
+            {t('home.noHistory')}
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {historyItems.map((h) => {
+              const active = currentSong?.song_id === h.song_id && isPlaying;
+              return (
+                <div
+                  key={h.history_id || h.song_id}
+                  className="flex items-center gap-3 rounded-2xl border border-zinc-800/80 bg-zinc-900/50 hover:border-teal-500/40 p-3 text-start transition"
+                >
+                  <button
+                    type="button"
+                    onClick={() => (active ? pauseSong() : playByIdOrFallback(h.song_id, h, 'history'))}
+                    aria-label={active ? `Pause ${h.title}` : `Play ${h.title}`}
+                    className="w-10 h-10 rounded-xl bg-zinc-800 flex items-center justify-center text-teal-300 shrink-0 hover:bg-teal-500/20"
+                  >
+                    {active ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ms-0.5" />}
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => (active ? pauseSong() : playByIdOrFallback(h.song_id, h, 'history'))}
+                      className="text-sm font-semibold text-zinc-100 hover:text-teal-300 truncate block max-w-full text-start"
+                      dir="auto"
+                    >
+                      {h.title}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openArtistPage({ artistId: h.artist_id, artistName: h.artist || t('player.unknownArtist') })}
+                      className="text-xs text-zinc-400 hover:text-teal-300 hover:underline truncate block max-w-full text-start"
+                      dir="auto"
+                    >
+                      {h.artist || t('player.unknownArtist')}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* B28: Trending in Pakistan (GET /api/charts/pakistan, Last.fm credit) */}
+      <section className="space-y-3" aria-label={t('home.trendingPakistan')}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <TrendingUp className="w-4 h-4 text-amber-400" />
+            <h2 className="text-lg font-bold text-white">{t('home.trendingPakistan')}</h2>
+          </div>
+          <a
+            href="https://www.last.fm/charts"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-teal-300"
+          >
+            {t('home.chartCredit')} {chartFetchedAt ? `· ${new Date(chartFetchedAt).toLocaleDateString()}` : ''}
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        </div>
+
+        {chartLoading ? (
+          <p className="text-xs text-zinc-400">{t('home.loadingCharts')}</p>
+        ) : chartTracks.length === 0 ? (
+          <p className="text-xs text-zinc-500 rounded-2xl border border-zinc-800/70 bg-zinc-900/30 px-4 py-4">
+            {t('home.noCharts')}
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {chartTracks.slice(0, 12).map((track) =>
+              track.song_id ? (
+                <div
+                  key={`${track.position}-${track.title}`}
+                  className="flex items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900/40 hover:border-teal-500/40 p-3 text-start transition"
+                >
+                  <span className="w-6 text-xs font-mono font-bold text-amber-300 shrink-0">#{track.position}</span>
+                  <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => playByIdOrFallback(track.song_id!, track, 'chart')}
+                      className="text-xs font-semibold text-zinc-100 hover:text-teal-300 truncate block max-w-full text-start"
+                      dir="auto"
+                    >
+                      {track.title}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openArtistPage({ artistName: track.artist })}
+                      className="text-[11px] text-zinc-400 hover:text-teal-300 hover:underline truncate block max-w-full text-start"
+                      dir="auto"
+                    >
+                      {track.artist}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Play ${track.title}`}
+                    onClick={() => playByIdOrFallback(track.song_id!, track, 'chart')}
+                    className="p-1 text-teal-400 hover:text-teal-300 shrink-0"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <a
+                  key={`${track.position}-${track.title}`}
+                  href={track.lastfm_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900/40 hover:border-zinc-600 p-3 text-start transition"
+                >
+                  <span className="w-6 text-xs font-mono font-bold text-zinc-400 shrink-0">#{track.position}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-zinc-100 truncate" dir="auto">{track.title}</p>
+                    <p className="text-[11px] text-zinc-400 truncate" dir="auto">{track.artist}</p>
+                  </div>
+                  <ExternalLink className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                </a>
+              ),
+            )}
           </div>
         )}
       </section>

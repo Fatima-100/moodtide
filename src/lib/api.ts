@@ -87,13 +87,30 @@ export const authApi = {
 };
 
 export const catalogApi = {
-  genres: () => request<any[]>('/genres'),
+  genres: (type?: 'music' | 'islamic') =>
+    request<any[]>(type === 'islamic' ? '/genres?type=islamic' : '/genres'),
   artists: () => request<any[]>('/artists'),
-  songs: (params?: { q?: string; genre?: string | null; artist?: string | null; sort?: string; limit?: number; offset?: number ;region?: string | null}) => {
+  song: (songId: string) =>
+    request<any>(`/songs/${encodeURIComponent(songId)}`),
+  songs: (params?: {
+    q?: string;
+    genre?: string | null;
+    artist?: string | null;
+    type?: 'music' | 'islamic';
+    source?: string | null;
+    length?: string | null;
+    sort?: string;
+    limit?: number;
+    offset?: number;
+    region?: string | null;
+  }) => {
     const qs = new URLSearchParams();
     if (params?.q) qs.set('q', params.q);
     if (params?.genre) qs.set('genre', params.genre);
     if (params?.artist) qs.set('artist', params.artist);
+    if (params?.type && params.type !== 'music') qs.set('type', params.type);
+    if (params?.source && params.source !== 'all') qs.set('source', params.source);
+    if (params?.length && params.length !== 'all') qs.set('length', params.length);
     if (params?.sort) qs.set('sort', params.sort);
     if (params?.limit) qs.set('limit', String(params.limit));
     if (params?.offset) qs.set('offset', String(params.offset));
@@ -104,6 +121,21 @@ export const catalogApi = {
     request<{ stream_url: string; expires_in: number | null }>(`/songs/${encodeURIComponent(songId)}/stream`),
   similar: (songId: string, limit = 5) =>
     request<{ songs?: any[]; similar?: any[] } | any[]>(`/songs/${encodeURIComponent(songId)}/similar?limit=${limit}`),
+};
+
+export interface ChartTrack {
+  position: number;
+  title: string;
+  artist: string;
+  lastfm_url: string;
+  song_id: string | null;
+}
+
+export const chartsApi = {
+  pakistan: (limit = 20) =>
+    request<{ country: string; source: string; fetched_at: string | null; tracks: ChartTrack[] }>(
+      `/charts/pakistan?limit=${limit}`,
+    ),
 };
 
 export const reportsApi = {
@@ -234,4 +266,62 @@ export const feedApi = {
     if (params?.mood) qs.set('mood', params.mood);
     return request<{ clips: any[]; target_mood: string; limit: number; next_cursor: string | null }>(`/feed/clips?${qs}`);
   },
+};
+
+export interface CreatorProfile {
+  creator_id: string;
+  display_name: string;
+  bio: string | null;
+  created_at: string;
+}
+
+export interface CreatorUpload {
+  upload_id: string;
+  creator_id: string;
+  title: string;
+  genre_id: string;
+  genre?: string;
+  license: string;
+  consent_text?: string;
+  consent_at?: string;
+  status: 'uploading' | 'pending' | 'approved' | 'rejected';
+  rejection_reason: string | null;
+  file_key?: string;
+  content_type: string;
+  size_bytes: number | null;
+  created_at: string;
+}
+
+export interface SignedUploadSpec {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  expires_in: number;
+  max_bytes?: number;
+}
+
+export const creatorApi = {
+  register: (payload: { display_name: string; bio?: string }) =>
+    request<{ creator: CreatorProfile }>('/creator/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  consent: () => request<{ consent_text: string; licenses: string[] }>('/creator/consent'),
+  myUploads: () => request<CreatorUpload[]>('/creator/uploads'),
+  requestUpload: (payload: {
+    title: string;
+    genre_id: string;
+    license: string;
+    consent: true;
+    content_type: string;
+    size_bytes?: number;
+  }) =>
+    request<{ upload: CreatorUpload; signed_upload: SignedUploadSpec }>('/creator/uploads', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  completeUpload: (uploadId: string) =>
+    request<{ upload: CreatorUpload }>(`/creator/uploads/${encodeURIComponent(uploadId)}/complete`, {
+      method: 'POST',
+    }),
 };

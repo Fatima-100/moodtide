@@ -1,9 +1,15 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { authApi, setToken, moodApi, suggestionsApi, activityApi, prefsApi, billingApi, PlanStateResponse } from '../lib/api';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { authApi, setToken, moodApi, suggestionsApi, activityApi, prefsApi, billingApi, catalogApi, PlanStateResponse } from '../lib/api';
 import { MOOD_COORDINATES, MoodType } from '../lib/mood';
 import { player } from '../lib/player';
 import { track } from '../lib/events';
 import { isLimitReachedError } from '../lib/planLimits';
+import {
+  setMediaSessionHandlers,
+  updateMediaSessionMetadata,
+  updateMediaSessionPlaybackState,
+  updateMediaSessionPosition,
+} from '../lib/mediaSession';
 
 export interface ToastMessage {
   id: string;
@@ -31,6 +37,7 @@ interface AppContextType {
   resumeSong: () => void;
   seekSong: (sec: number) => void;
   skipSong: () => void;
+  previousSong: () => void;
   stopSong: () => void;
   setVolume: (v: number) => void;
   // Mood & Suggestions
@@ -39,7 +46,7 @@ interface AppContextType {
   latestMoodScore: any | null;
   suggestions: any[];
   batch: any | null;
-  checkinMood: (mood: MoodType, energy?: number) => Promise<void>;
+  checkinMood: (mood: MoodType, energy?: number) => Promise<any[]>;
   correctMood: (mood: MoodType) => Promise<void>;
   refreshSuggestions: () => Promise<void>;
   regionPref: string;
@@ -76,6 +83,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [regionPref, setRegionPrefState] = useState('all');
   const [planInfo, setPlanInfo] = useState<PlanStateResponse | null>(null);
   const [limitReached, setLimitReached] = useState<{ metric?: string; limit?: number; used?: number; message: string } | null>(null);
+  const skipBusy = useRef(false);
+  const tabChannel = useRef<BroadcastChannel | null>(null);
+  const isPlayingRef = useRef(false);
 
   // Playback
   const [currentSong, setCurrentSong] = useState<any | null>(null);
@@ -211,7 +221,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
-  const checkinMood = async (mood: MoodType, energy = 3) => {
+  const checkinMood = async (mood: MoodType, energy = 3): Promise<any[]> => {
     try {
       const out = await moodApi.createCheckin(mood, energy);
       setCurrentMood(mood);
@@ -221,8 +231,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       // Refresh suggestions after check-in
       const sug = await suggestionsApi.list();
+      const nextList = sug.suggestions || [];
       setBatch(sug.batch);
-      setSuggestions(sug.suggestions || []);
+      setSuggestions(nextList);
       track('checkin', { value: energy, context: { mood } });
       addToast({
         type: 'success',
@@ -230,8 +241,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         message: `Logged "${mood}" (energy ${energy}/5). Suggestions refreshed.`,
       });
       if (tourStep === 1) setTourStep(2);
+      return nextList;
     } catch (e: any) {
       addToast({ type: 'error', title: 'Check-in failed', message: e.message });
+      return [];
     }
   };
 
@@ -318,6 +331,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setProgressSec(0);
     setIsPlaying(true);
     void player.play(song);
+    tabChannel.current?.postMessage('playing');
     if (song?.song_id) {
       track('play_start', { song_id: song.song_id, suggestion_id: suggestionId, context: { from: source } });
     }
@@ -363,7 +377,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const skipSong = async () => {
-    if (!currentSong) return;
+  if (!currentSong || skipBusy.current) return;
+  skipBusy.current = true;
+  try {
     // B22: record skip FIRST so if 402 LIMIT_REACHED is returned, the current song keeps playing
     try {
       await activityApi.recordPlay({
@@ -376,19 +392,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (e: any) {
       if (isLimitReachedError(e)) {
         void refreshPlan();
-        return; // UpgradeModal is opened by the 402 listener; playback continues uninterrupted
+        return;
       }
     }
     player.stop();
     setIsPlaying(false);
     track('skip', { song_id: currentSong.song_id, suggestion_id: currentSuggestionId, value: progressSec });
     void refreshPlan();
-    // play next suggestion if available
     const idx = suggestions.findIndex((s) => s.song_id === currentSong.song_id);
     if (idx >= 0 && idx < suggestions.length - 1) {
       playSong(suggestions[idx + 1], 'suggestion', suggestions[idx + 1].suggestion_id);
     }
     if (tourStep === 3) setTourStep(4);
+  } finally {
+    skipBusy.current = false;
+  }
+};
+
+  const previousSong = () => {
+    if (!currentSong) return;
+    if (progressSec > 5) {
+      seekSong(0);
+      return;
+    }
+    const idx = suggestions.findIndex((s) => s.song_id === currentSong.song_id);
+    if (idx > 0) {
+      playSong(suggestions[idx - 1], 'suggestion', suggestions[idx - 1].suggestion_id);
+    } else {
+      seekSong(0);
+    }
   };
 
   // Wire unified player callbacks (YouTube + HTML5 + synth)
@@ -408,6 +440,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }).catch(() => {});
         setIsPlaying(false);
         setProgressSec(0);
+        const idx = suggestions.findIndex((s) => s.song_id === currentSong.song_id);
+        if (idx >= 0 && idx < suggestions.length - 1) {
+         playSong(suggestions[idx + 1], 'suggestion', suggestions[idx + 1].suggestion_id);
+        }
       },
       onError: (title, message, shouldAdvance) => {
         addToast({ type: 'error', title, message });
@@ -422,6 +458,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
     });
   }, [currentSong, currentSource, currentSuggestionId, suggestions, playSong, addToast]);
+
+
+  // B14: tell the user when the network drops or returns
+useEffect(() => {
+  const onOffline = () =>
+    addToast({ type: 'info', title: 'You are offline', message: 'Playback will resume when you are back online.' });
+  const onOnline = () =>
+    addToast({ type: 'success', title: 'Back online', message: 'You can keep listening.' });
+  window.addEventListener('offline', onOffline);
+  window.addEventListener('online', onOnline);
+  return () => {
+    window.removeEventListener('offline', onOffline);
+    window.removeEventListener('online', onOnline);
+  };
+}, [addToast]);
+
+// B14: keep the rule "one tab plays at a time"
+useEffect(() => { isPlayingRef.current = isPlaying; }, [isPlaying]);
+useEffect(() => {
+  if (typeof BroadcastChannel === 'undefined') return;
+  const ch = new BroadcastChannel('moodtide-player');
+  tabChannel.current = ch;
+  ch.onmessage = (e) => {
+    if (e.data === 'playing' && isPlayingRef.current) {
+      player.pause();
+      setIsPlaying(false);
+      addToast({ type: 'info', title: 'Playing in another tab', message: 'Paused here so only one tab plays at a time.' });
+    }
+  };
+  return () => { ch.close(); tabChannel.current = null; };
+}, [addToast]);
+
+
+// B14: tell the user if loading takes too long instead of a silent spinner
+useEffect(() => {
+  if (!isBuffering) return;
+  const id = window.setTimeout(() => {
+    addToast({ type: 'info', title: 'Still loading', message: 'The connection is slow. You can wait or skip to another song.' });
+  }, 15000);
+  return () => clearTimeout(id);
+}, [isBuffering, addToast]);
 
   // Progress ticker
   useEffect(() => {
@@ -451,6 +528,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => clearInterval(id);
   }, [isPlaying, currentSong, currentSource, currentSuggestionId]);
 
+  const prefetchedIdsRef = useRef<Set<string>>(new Set());
+
+  // B46: Prefetch metadata & cover art for the next track in suggestions
+  useEffect(() => {
+    if (!currentSong?.song_id || suggestions.length === 0) return;
+    const idx = suggestions.findIndex((s) => s.song_id === currentSong.song_id);
+    const next = idx >= 0 && idx + 1 < suggestions.length ? suggestions[idx + 1] : null;
+    if (!next?.song_id || prefetchedIdsRef.current.has(next.song_id)) return;
+    prefetchedIdsRef.current.add(next.song_id);
+    catalogApi.song(next.song_id).catch(() => {});
+    if (next.cover_url && typeof Image !== 'undefined') {
+      const img = new Image();
+      img.src = next.cover_url;
+    }
+  }, [currentSong?.song_id, suggestions]);
+
+  // B41: Lock-screen Media Session metadata, playback state, handlers & position
+  useEffect(() => {
+    if (!currentSong) {
+      updateMediaSessionMetadata(null);
+      updateMediaSessionPlaybackState('none');
+      return;
+    }
+    updateMediaSessionMetadata(currentSong);
+    updateMediaSessionPlaybackState(isPlaying ? 'playing' : 'paused');
+  }, [currentSong, isPlaying]);
+
+  useEffect(() => {
+    if (!currentSong?.duration_sec) return;
+    updateMediaSessionPosition({ duration: Number(currentSong.duration_sec), position: progressSec });
+  }, [currentSong?.duration_sec, progressSec]);
+
+  useEffect(() => {
+    return setMediaSessionHandlers({
+      onPlay: resumeSong,
+      onPause: pauseSong,
+      onNext: skipSong,
+      onPrevious: previousSong,
+      onSeekTo: (sec) => seekSong(Math.floor(sec)),
+      onSeekBackward: () => seekSong(Math.max(0, progressSec - 10)),
+      onSeekForward: () => seekSong(Math.min(currentSong?.duration_sec || progressSec + 10, progressSec + 10)),
+    });
+  }, [resumeSong, pauseSong, skipSong, previousSong, seekSong, progressSec, currentSong?.duration_sec]);
+
   return (
     <AppContext.Provider
       value={{
@@ -470,6 +591,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         resumeSong,
         seekSong,
         skipSong,
+        previousSong,
         stopSong,
         setVolume,
         currentMood,

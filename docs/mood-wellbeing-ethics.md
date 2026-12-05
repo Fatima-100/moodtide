@@ -1,0 +1,8 @@
+# MoodTide Phase 2: Privacy, Ethics & Wellbeing Architecture (A98)
+
+## Core Guardrails
+1. **Non-Diagnostic by Design:** No API response or UI screen ever diagnoses a medical or psychological condition. Every Level 1 and Level 2 wellbeing result returns a plain-language band and the mandatory notice: *"This is not a diagnosis. Only a professional can assess you."*
+2. **Zero-Leak Wellbeing Isolation:** `wellbeing_consent` and `wellbeing_checks` have zero foreign keys to social, playlist, or public profile tables. Raw answers are `NULL` unless explicitly opted in (`keep_raw_answers = true`), and the admin view `v_admin_wellbeing_summary` enforces `HAVING count(DISTINCT user_id) >= 10`.
+3. **Offline-Ready Safety Path:** PHQ-9 Question 9 `> 0`, English/Roman-Urdu crisis phrases in Mood Conversation or Voice Check-In, or manual tap immediately return verified local helplines (`docs/verified-helplines.json`) with **zero writes to `events` or `audit_log`**.
+4. **Under-18 Protections:** Enforced at both the API layer (`enforceUnder18Rules`) and database constraint (`chk_user_profile_under18`): under-18 accounts cannot store relationship status, cannot opt into status personalisation, cannot take Level 2 questionnaires, cannot publish public playlists, and are hidden from stranger handle searches.
+5. **See It, Correct It, Export It, Delete It:** Every inferred mood, activity context, and listening style displays its evidence and can be corrected/hidden in one tap. `GET /api/privacy/export` exports a complete JSON archive and `DELETE /api/privacy/account` performs password-confirmed full cascade deletion.

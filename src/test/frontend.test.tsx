@@ -7,6 +7,24 @@ import { Button, Toast } from '../components/ui';
 import { formatLimitMeter, isAtLimit, isLimitReachedError, remainingCount } from '../lib/planLimits';
 import { track, trackImpressionOnce, flushEvents, _resetEventsForTest, _getQueueLengthForTest } from '../lib/events';
 import { formatCardNumber, isValidLuhn } from '../lib/cardUtils';
+import { buildJourneyStops, interpolateHex } from '../lib/journeyCard';
+import {
+  MAX_UPLOAD_BYTES,
+  artistInitials,
+  buildArtistShareUrl,
+  parseArtistTargetFromSearch,
+  validateAudioFile,
+} from '../lib/creator';
+import { DICTS, translate } from '../i18n';
+import { abStatsToCsv, cohortCompletionStats, twoProportionDiffCi } from '../lib/abStats';
+import { EVAL_DIFFS, EVAL_RESULTS } from '../lib/evalData';
+import { findActiveLyricIndex, parseLrc } from '../lib/lyrics';
+import { dismissInstallPrompt, recordVisitAndCheckEligible } from '../lib/pwa';
+import {
+  setMediaSessionHandlers,
+  updateMediaSessionMetadata,
+  updateMediaSessionPlaybackState,
+} from '../lib/mediaSession';
 
 afterEach(() => {
   cleanup();
@@ -106,5 +124,136 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
     expect(isValidLuhn('4242 4242 4242 4242')).toBe(true);
     expect(isValidLuhn('4242 4242 4242 4243')).toBe(false);
     expect(isValidLuhn('1234')).toBe(false);
+  });
+
+  it('8. journeyCard builds 8 colour-interpolated stops from start to target mood', () => {
+    expect(interpolateHex('#000000', '#ffffff', 0)).toBe('#000000');
+    expect(interpolateHex('#000000', '#ffffff', 1)).toBe('#ffffff');
+    const stops = buildJourneyStops('stressed', 'calm', [{ song_id: 's1', title: 'Track 1', artist: 'Artist 1' }]);
+    expect(stops).toHaveLength(8);
+    expect(stops[0].color).toBe(MOOD_META.stressed.color);
+    expect(stops[7].color).toBe(MOOD_META.calm.color);
+    expect(stops[0].song?.title).toBe('Track 1');
+    expect(stops[1].song).toBeNull();
+  });
+
+  it('9. creator upload validation enforces MP3/AAC format and 15 MB ceiling', () => {
+    expect(validateAudioFile({ name: 'demo.mp3', size: 1024, type: 'audio/mpeg' })).toEqual({
+      ok: true,
+      contentType: 'audio/mpeg',
+    });
+    expect(validateAudioFile({ name: 'voice.aac', size: 2048, type: '' })).toEqual({
+      ok: true,
+      contentType: 'audio/aac',
+    });
+    expect(validateAudioFile({ name: 'big.mp3', size: MAX_UPLOAD_BYTES + 1, type: 'audio/mpeg' }).ok).toBe(false);
+    expect(validateAudioFile({ name: 'song.wav', size: 1024, type: 'audio/wav' }).ok).toBe(false);
+  });
+
+  it('10. artist page share URL round-trips artist id and name', () => {
+    expect(artistInitials('Atif Aslam')).toBe('AA');
+    const url = buildArtistShareUrl('https://moodtide.app', { artist_id: 'art_42', name: 'Noor Studio' });
+    const parsed = parseArtistTargetFromSearch(new URL(url).search);
+    expect(parsed).toEqual({ artistId: 'art_42', artistName: 'Noor Studio' });
+    expect(parseArtistTargetFromSearch('?artist=art_42&sort=popular')).toBeNull();
+  });
+
+  it('11. i18n dictionaries match keys between English and Urdu', () => {
+    const enKeys = Object.keys(DICTS.en).sort();
+    const urKeys = Object.keys(DICTS.ur).sort();
+    expect(urKeys).toEqual(enKeys);
+    expect(translate('ur', 'nav.home')).toBe('ہوم');
+    expect(translate('ur', 'onboarding.stepOf', { current: 2 })).toBe('مرحلہ 2 از 3');
+  });
+
+  it('12. abStats computes two-proportion 95% CI and exports CSV accurately', () => {
+    const res = twoProportionDiffCi(
+      { plays: 100, completions: 40 },
+      { plays: 100, completions: 55 }
+    );
+    expect(res.available).toBe(true);
+    expect(res.diff).toBeCloseTo(0.15, 5);
+    expect(res.ciLo).toBeCloseTo(0.0131, 3);
+    expect(res.ciHi).toBeCloseTo(0.2869, 3);
+    expect(res.includesZero).toBe(false);
+
+    const rows = [
+      cohortCompletionStats({ cohort: 'A', users: 10, plays: 100, completions: 40, completion_pct: 40, avg_stars: 4.1 }),
+      cohortCompletionStats({ cohort: 'B', users: 10, plays: 100, completions: 55, completion_pct: 55, avg_stars: 4.4 }),
+    ];
+    const csv = abStatsToCsv(rows, res);
+    expect(csv).toContain('cohort,users,plays,completions,completion_pct');
+    expect(csv).toContain('A,10,100,40,40');
+    expect(csv).toContain('B,10,100,55,55');
+  });
+
+  it('13. evalData parses Person A eval/out CSV tables accurately', () => {
+    expect(EVAL_RESULTS).toHaveLength(3);
+    expect(EVAL_DIFFS).toHaveLength(3);
+    const pop = EVAL_RESULTS.find((r) => r.system === 'popularity');
+    const taste = EVAL_RESULTS.find((r) => r.system === 'taste');
+    const mood = EVAL_RESULTS.find((r) => r.system === 'mood');
+    expect(pop?.hit_rate).toBeCloseTo(0.46205, 5);
+    expect(taste?.hit_rate).toBeCloseTo(0.463995, 5);
+    expect(mood?.hit_rate).toBeCloseTo(0.469332, 5);
+  });
+
+  it('14. lyrics LRC parser parses sorted timestamps and finds active line by time', () => {
+    const lines = parseLrc('[ti:Demo]\n[01:02.00]Second line\n[00:10.50]First line\n[00:25.00]');
+    expect(lines).toEqual([
+      { timeSec: 10.5, text: 'First line' },
+      { timeSec: 62, text: 'Second line' },
+    ]);
+    expect(findActiveLyricIndex(lines, 5)).toBe(-1);
+    expect(findActiveLyricIndex(lines, 11)).toBe(0);
+    expect(findActiveLyricIndex(lines, 63)).toBe(1);
+  });
+
+  it('15. pwa visit counter enables install prompt from 2nd visit until dismissed', () => {
+    const store = new Map<string, string>();
+    const mockStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+    };
+    expect(recordVisitAndCheckEligible(mockStorage)).toBe(false);
+    expect(recordVisitAndCheckEligible(mockStorage)).toBe(true);
+    dismissInstallPrompt(mockStorage);
+    expect(recordVisitAndCheckEligible(mockStorage)).toBe(false);
+  });
+
+  it('16. mediaSession updates metadata, playback state, and action handlers safely', () => {
+    const handlers = new Map<string, MediaSessionActionHandler | null>();
+    const mockMs: any = {
+      metadata: null,
+      playbackState: 'none',
+      setActionHandler: (action: string, fn: MediaSessionActionHandler | null) => {
+        handlers.set(action, fn);
+      },
+    };
+    Object.defineProperty(navigator, 'mediaSession', {
+      value: mockMs,
+      configurable: true,
+    });
+
+    updateMediaSessionMetadata({ title: 'Tajdar-e-Haram', artist: 'Atif Aslam', genre: 'Qawwali' });
+    updateMediaSessionPlaybackState('playing');
+    expect(mockMs.metadata?.title).toBe('Tajdar-e-Haram');
+    expect(mockMs.playbackState).toBe('playing');
+
+    const onNext = vi.fn();
+    const cleanupHandlers = setMediaSessionHandlers({ onNext });
+    handlers.get('nexttrack')?.({ action: 'nexttrack' });
+    expect(onNext).toHaveBeenCalledTimes(1);
+    cleanupHandlers();
+    expect(handlers.get('nexttrack')).toBeNull();
+  });
+
+  it('17. accessibility Toast renders live region status and dismiss button', () => {
+    const onClose = vi.fn();
+    render(<Toast open message="Offline ready" onClose={onClose} durationMs={0} />);
+    const status = screen.getByRole('status');
+    expect(status.getAttribute('aria-live')).toBe('polite');
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

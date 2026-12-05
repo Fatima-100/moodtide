@@ -32,6 +32,25 @@
     font-family: 'JetBrains Mono', monospace;
     font-feature-settings: 'tnum' on, 'zero' on;
   }
+
+  html[lang="ur"] body {
+    font-family: 'Noto Nastaliq Urdu', 'Noto Naskh Arabic', 'Plus Jakarta Sans', system-ui, sans-serif;
+    line-height: 1.9;
+  }
+
+  html[dir="rtl"] .rtl-flip {
+    transform: scaleX(-1);
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid #2dd4bf;
+    outline-offset: 2px;
+  }
 }
 
 /* Custom subtle dark scrollbars */
@@ -51,6 +70,14 @@
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(113, 113, 122, 0.8);
+}
+
+/* B45: Safe-area insets for notched devices */
+.safe-top {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+.safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 
 /* B32: honour user reduced-motion preference */

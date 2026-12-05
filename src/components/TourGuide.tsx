@@ -1,6 +1,6 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { Sparkles, ArrowRight, X, Database, HeartHandshake, Play, SkipForward, Star, Table } from 'lucide-react';
+import { Sparkles, ArrowRight, X, ShieldCheck, HeartHandshake, Play, SkipForward, Star, Compass } from 'lucide-react';
 
 interface TourGuideProps {
   onNavigateTab: (tab: string) => void;
@@ -17,47 +17,47 @@ export const TourGuide: React.FC<TourGuideProps> = ({ onNavigateTab }) => {
       title: 'Step 1: Mood Check-in',
       icon: HeartHandshake,
       description:
-        'Tap one of the 5 mood buttons (e.g. Calm, Energetic, Stressed). This inserts a row into the Mood_Checkins table and executes the detectMood() PostgreSQL rule procedure.',
-      actionText: 'Tap a mood above or Next',
+        'Tap one of the 5 mood cards (Happy, Calm, Sad, Energetic, Stressed) and set your energy slider. Your first matching track starts playing right away.',
+      actionText: 'Tap a mood or Next',
     },
     {
       step: 2,
-      title: 'Step 2: Start Audio Playback',
+      title: 'Step 2: Play & Now Playing',
       icon: Play,
       description:
-        'Click the Play button on any recommended song. The ambient Web Audio synthesizer generates harmonic chords keyed to the song’s valence and tempo.',
-      actionText: 'Click Play or Next',
+        'MoodTide plays Jamendo, YouTube, and Creator tracks with full licence attribution. Tap the bottom player bar to open the waveform view and synced LRCLIB lyrics.',
+      actionText: 'Open player or Next',
     },
     {
       step: 3,
-      title: 'Step 3: Trigger the Skip Rule',
+      title: 'Step 3: Skip & "Not my mood?"',
       icon: SkipForward,
       description:
-        'Click the Skip button in the bottom player bar. The database trigger logs a -1 implicit signal into Implicit_Signals. (Tip: 3 skips in a row automatically flags a Stressed state!)',
-      actionText: 'Click Skip or Next',
+        'Skip tracks anytime or click "Not my mood?" to instantly retune your batch. On Free plans, a gentle meter tracks daily skips with an optional Premium mock upgrade.',
+      actionText: 'Try skip or Next',
     },
     {
       step: 4,
-      title: 'Step 4: Rate a Song (Trigger Stored Procedure)',
+      title: 'Step 4: Rate, Explanations & Playlists',
       icon: Star,
       description:
-        'Click 5 stars on any recommendation. The onSongRate trigger validates the CHECK constraint (stars 1-5), records the rating, and immediately updates User_Taste_Profile affinity.',
-      actionText: 'Rate a song or Next',
+        'Give 1–5 stars, tap "Why this song?" to inspect the recommendation reasons, explore similar tracks, and save favourites into playlists.',
+      actionText: 'Rate or Next',
     },
     {
       step: 5,
-      title: 'Step 5: Inspect Explainable AI & Show SQL',
-      icon: Database,
+      title: 'Step 5: Clips, Journey & Urdu RTL',
+      icon: Compass,
       description:
-        'Notice the "Why this song?" explanation tags on each track and click "Show SQL" to view the exact PostgreSQL transaction and ranking queries that generated this batch.',
-      actionText: 'Next: Explore Tables',
+        'Browse short audio clips, generate an 8-stop Mood Journey share card, or click اردو in the header for full right-to-left Urdu typography.',
+      actionText: 'Explore or Next',
     },
     {
       step: 6,
-      title: 'Step 6: Technical view (admins)',
-      icon: Table,
+      title: 'Step 6: Creators & Admin Dashboard',
+      icon: ShieldCheck,
       description:
-      'Admins can open the Admin Dashboard and its Technical view tab to inspect the PostgreSQL tables, their keys, and the latest audit log changes.',
+        'Submit original MP3/AAC tracks in Creator Studio. Admins can inspect A/B confidence intervals, offline Evaluation charts, Audit logs, and the Review queue.',
       actionText: 'Finish tour',
     },
   ];

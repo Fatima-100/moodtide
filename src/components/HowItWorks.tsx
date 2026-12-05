@@ -45,11 +45,12 @@ export const HowItWorks: React.FC = () => {
   ];
 
   const pages = [
-    ['Home', 'Pick your mood and get your songs.'],
-    ['Playlists', 'Your saved collections of songs.'],
-    ['Mood Journey', 'Builds an 8-song playlist that moves you from one mood to another, for example from stressed to calm.'],
-    ['Mood Diary', 'A history of how you’ve been feeling, and which songs lifted your mood.'],
-    ['Behind the Scenes', 'For the curious: the database where everything is stored.'],
+    ['Home', 'Check in with your mood, tune energy, get 20 ranked picks, "Not my mood?", and Trending in Pakistan.'],
+    ['Clips', 'Vertical short-clip feed with snap scroll and one-tap "Play full track".'],
+    ['Browse & Islamic Library', 'Filter by region, source (Jamendo, YouTube, Creator), genre, length, and curated Islamic audio.'],
+    ['Playlists & Mood Journey', 'Build playlists or an 8-song bridge between two moods with a shareable 1080×1920 journey card.'],
+    ['Creator Studio & Artists', 'Upload original/CC-licensed MP3/AAC tracks (up to 15 MB) and share public artist profile pages.'],
+    ['Pricing, Account & Admin', 'Track daily plan usage, switch EN/اردو RTL, manage mock subscriptions, or moderate uploads and A/B experiments.'],
   ];
 
   return (
@@ -112,9 +113,10 @@ export const HowItWorks: React.FC = () => {
         </div>
 
         <div className="mt-6 p-3.5 rounded-xl bg-amber-500/5 border border-amber-500/20 text-xs leading-relaxed text-zinc-300">
-          <strong className="text-amber-300">About this demo: </strong>
-          the songs are made-up examples, and the sound you hear is a generated ambient tone that matches each song’s
-          mood, not a real recording. Everything you do is saved in your browser only.
+          <strong className="text-amber-300">Sources, Language &amp; Mobile Note: </strong>
+          MoodTide streams licensed Jamendo and creator audio plus embedded YouTube tracks backed by PostgreSQL.
+          Use <strong>EN / اردو</strong> in the header for right-to-left Urdu mode. Note that background/lock-screen playback
+          works reliably with Jamendo and Creator audio, while embedded YouTube playback pauses when mobile screens lock.
         </div>
 
         <div className="mt-6 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3">

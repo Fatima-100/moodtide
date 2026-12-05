@@ -4,22 +4,17 @@ import { useApp } from '../context/AppContext';
 import { billingApi } from '../lib/api';
 import { formatLimitMeter, LimitMetric } from '../lib/planLimits';
 import { Badge, Button, Card, Skeleton } from '../components/ui';
+import { useI18n } from '../i18n';
 
-const REGIONS = [
-  { id: 'all', label: 'Everything' },
-  { id: 'pakistani', label: 'Pakistani' },
-  { id: 'punjabi', label: 'Punjabi' },
-  { id: 'asian', label: 'Asian' },
-  { id: 'international', label: 'International' },
-];
+const REGIONS = ['all', 'pakistani', 'punjabi', 'asian', 'international'] as const;
 
-/** Account, Plan Usage, Invoices & Settings page (task B25). */
+/** Account, Plan Usage, Invoices & Settings page (tasks B25 & B36). */
 export const AccountPage: React.FC<{ onGoPricing: () => void }> = ({ onGoPricing }) => {
   const { currentUser, isAuthenticated, planInfo, refreshPlan, regionPref, setRegionPref, logout, addToast } = useApp();
+  const { language, setLanguage, t } = useI18n();
   const [invoices, setInvoices] = useState<Array<{ invoice_id: string; amount_mock: number; status: string; created_at: string }>>([]);
   const [loadingInv, setLoadingInv] = useState(true);
   const [cancelling, setCancelling] = useState(false);
-  const [language, setLanguage] = useState<'en' | 'ur'>('en');
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -34,7 +29,7 @@ export const AccountPage: React.FC<{ onGoPricing: () => void }> = ({ onGoPricing
   if (!isAuthenticated || !currentUser) {
     return (
       <div className="max-w-4xl mx-auto px-6 py-20 text-center">
-        <h2 className="text-2xl font-bold text-white">Sign in to view your account</h2>
+        <h2 className="text-2xl font-bold text-white">{t('account.signInPrompt')}</h2>
       </div>
     );
   }
@@ -58,7 +53,7 @@ export const AccountPage: React.FC<{ onGoPricing: () => void }> = ({ onGoPricing
 
   return (
     <div className="max-w-4xl mx-auto px-6 py-8 space-y-6 pb-28">
-      <h1 className="text-2xl font-extrabold text-white">Account & Settings</h1>
+      <h1 className="text-2xl font-extrabold text-white">{t('account.title')}</h1>
 
       {/* Profile */}
       <Card className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -70,13 +65,13 @@ export const AccountPage: React.FC<{ onGoPricing: () => void }> = ({ onGoPricing
             <p className="text-base font-bold text-white">{currentUser.username}</p>
             <p className="text-xs text-zinc-400">{currentUser.email}</p>
             <div className="flex items-center gap-2 mt-1">
-              <Badge tone={isPremium ? 'teal' : 'neutral'}>{planInfo?.plan?.name || 'Free'}</Badge>
+              <Badge tone={isPremium ? 'teal' : 'neutral'}>{planInfo?.plan?.name || t('pricing.freeName')}</Badge>
               {currentUser.tz && <span className="text-[11px] font-mono text-zinc-500">{currentUser.tz}</span>}
             </div>
           </div>
         </div>
         <Button variant="danger" size="sm" onClick={() => void logout()}>
-          <LogOut className="w-4 h-4" /> Sign out
+          <LogOut className="w-4 h-4" /> {t('nav.signOut')}
         </Button>
       </Card>
 
@@ -85,16 +80,16 @@ export const AccountPage: React.FC<{ onGoPricing: () => void }> = ({ onGoPricing
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Crown className={`w-5 h-5 ${isPremium ? 'text-amber-400' : 'text-zinc-500'}`} />
-            <h2 className="text-lg font-bold text-white">Plan & Today&apos;s Usage</h2>
+            <h2 className="text-lg font-bold text-white">{t('account.planTitle')}</h2>
           </div>
           <div className="flex gap-2">
             {!isPremium ? (
-              <Button size="sm" onClick={onGoPricing}>Upgrade to Premium</Button>
+              <Button size="sm" onClick={onGoPricing}>{t('pricing.upgradeBtn')}</Button>
             ) : sub?.cancel_at_period_end ? (
-              <Badge tone="amber">Cancels at period end</Badge>
+              <Badge tone="amber">{t('account.cancelsEnd')}</Badge>
             ) : (
               <Button variant="secondary" size="sm" disabled={cancelling} onClick={handleCancel}>
-                {cancelling ? 'Cancelling...' : 'Cancel Premium'}
+                {cancelling ? t('account.cancelling') : t('account.cancelPremium')}
               </Button>
             )}
           </div>
@@ -109,7 +104,7 @@ export const AccountPage: React.FC<{ onGoPricing: () => void }> = ({ onGoPricing
               return (
                 <div key={metric} className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="capitalize font-medium text-zinc-200">{metric}</span>
+                    <span className="font-medium text-zinc-200">{t(`account.metric.${metric}`)}</span>
                     <span className="text-zinc-400 font-mono">{formatLimitMeter({ metric, used, limit })}</span>
                   </div>
                   {limit !== null && (
@@ -126,44 +121,46 @@ export const AccountPage: React.FC<{ onGoPricing: () => void }> = ({ onGoPricing
         )}
       </Card>
 
-      {/* Preferences: Region & Language stub */}
+      {/* Preferences: Region & Language */}
       <Card className="space-y-4">
         <div className="flex items-center gap-2">
           <Globe className="w-5 h-5 text-teal-400" />
-          <h2 className="text-lg font-bold text-white">Music Region & Language</h2>
+          <h2 className="text-lg font-bold text-white">{t('account.prefsTitle')}</h2>
         </div>
 
         <div className="space-y-2">
-          <p className="text-xs text-zinc-400">Preferred music region</p>
+          <p className="text-xs text-zinc-400">{t('account.preferredRegion')}</p>
           <div className="flex flex-wrap gap-2">
-            {REGIONS.map((r) => (
+            {REGIONS.map((id) => (
               <button
-                key={r.id}
+                key={id}
                 type="button"
-                aria-pressed={regionPref === r.id}
-                onClick={() => void setRegionPref(r.id)}
+                aria-pressed={regionPref === id}
+                onClick={() => void setRegionPref(id)}
                 className={`px-3 py-1.5 rounded-full text-xs font-medium border transition ${
-                  regionPref === r.id
+                  regionPref === id
                     ? 'bg-teal-400 text-zinc-950 border-teal-400'
                     : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:border-zinc-600'
                 }`}
               >
-                {r.label}
+                {t(`region.${id}`)}
               </button>
             ))}
           </div>
+          <p className="text-[11px] text-zinc-500">{t('account.regionHelp')}</p>
         </div>
 
         <div className="space-y-2 pt-2 border-t border-zinc-800">
-          <p className="text-xs text-zinc-400">Interface language (full Urdu RTL arriving in B36)</p>
+          <p className="text-xs text-zinc-400">{t('account.interfaceLanguage')}</p>
           <div className="flex gap-2">
             <Button variant={language === 'en' ? 'primary' : 'secondary'} size="sm" onClick={() => setLanguage('en')}>
-              English
+              {t('lang.english')}
             </Button>
             <Button variant={language === 'ur' ? 'primary' : 'secondary'} size="sm" onClick={() => setLanguage('ur')}>
-              اردو (Preview)
+              {t('lang.urdu')}
             </Button>
           </div>
+          <p className="text-[11px] text-zinc-500">{t('account.languageHelp')}</p>
         </div>
       </Card>
 
@@ -171,29 +168,29 @@ export const AccountPage: React.FC<{ onGoPricing: () => void }> = ({ onGoPricing
       <Card className="space-y-4">
         <div className="flex items-center gap-2">
           <Receipt className="w-5 h-5 text-teal-400" />
-          <h2 className="text-lg font-bold text-white">Billing Invoices</h2>
+          <h2 className="text-lg font-bold text-white">{t('account.invoicesTitle')}</h2>
         </div>
         {loadingInv ? (
           <Skeleton className="h-20 w-full" />
         ) : invoices.length === 0 ? (
-          <p className="text-xs text-zinc-500">No invoices yet.</p>
+          <p className="text-xs text-zinc-500">{t('account.noInvoices')}</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-start text-xs">
               <thead className="border-b border-zinc-800 text-zinc-400">
                 <tr>
-                  <th className="py-2 pr-4">Invoice ID</th>
-                  <th className="py-2 pr-4">Date</th>
-                  <th className="py-2 pr-4">Amount (Mock PKR)</th>
-                  <th className="py-2">Status</th>
+                  <th className="py-2 pe-4">{t('account.invoiceId')}</th>
+                  <th className="py-2 pe-4">{t('account.date')}</th>
+                  <th className="py-2 pe-4">{t('account.amount')}</th>
+                  <th className="py-2">{t('account.status')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/60 text-zinc-200">
                 {invoices.map((inv) => (
                   <tr key={inv.invoice_id}>
-                    <td className="py-2.5 pr-4 font-mono">{inv.invoice_id}</td>
-                    <td className="py-2.5 pr-4">{new Date(inv.created_at).toLocaleDateString()}</td>
-                    <td className="py-2.5 pr-4 font-mono">PKR {inv.amount_mock}</td>
+                    <td className="py-2.5 pe-4 font-mono">{inv.invoice_id}</td>
+                    <td className="py-2.5 pe-4">{new Date(inv.created_at).toLocaleDateString()}</td>
+                    <td className="py-2.5 pe-4 font-mono">PKR {inv.amount_mock}</td>
                     <td className="py-2.5">
                       <Badge tone={inv.status === 'paid' ? 'teal' : inv.status === 'failed' ? 'rose' : 'neutral'}>
                         {inv.status}

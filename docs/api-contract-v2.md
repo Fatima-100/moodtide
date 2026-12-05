@@ -236,3 +236,20 @@ Curated local directory (with sample demo flags), user's own summaries, JSON exp
 
 ### `GET /api/privacy/overview`, `PUT /api/privacy/settings`, `GET /api/privacy/export`, `DELETE /api/privacy/account` (Auth required)
 Full transparency & data control dashboard, JSON archive export, and password-confirmed full cascade account deletion.
+
+---
+
+## Block 16: Social Layer, Public Playlists, Collaborative Playlists & Listening Rooms (A82–A88)
+
+- **Friends & Blocks:** `GET /api/users/by-handle/:handle`, `POST/PUT /api/friends/requests`, `GET/DELETE /api/friends`, `POST /api/friends/invite-link`, `POST /api/friends/invite/:token/accept`, `GET/POST/DELETE /api/blocks`.
+- **Sharing Inbox & Requests:** `GET/PUT /api/inbox`, `POST /api/shares` (30/day, 140-char word-filtered note), `POST /api/requests`, `POST /api/requests/:id/reply`, `POST /api/social/reports` (3 reports auto-hide playlist), `GET/POST/DELETE /api/admin/word-filter`.
+- **Public Playlists & Discover:** `PUT /api/playlists/:id/visibility` (Free max 3 public, under-18 blocked from public), `POST /api/playlists/:id/like`, `POST /api/playlists/:id/copy`, `GET /api/public/playlists` (14-day decay), `GET /api/public/playlists/:slug`.
+- **Collaborators, Mood Buddies & Rooms:** `POST/DELETE /api/playlists/:id/collaborators`, `POST /api/playlists/:id/collab-songs`, `GET/POST /api/buddies`, `POST /api/buddies/nudge`, `POST/GET/DELETE /api/rooms`, `POST /api/rooms/:id/join`, `POST /api/rooms/:id/sync`.
+
+---
+
+## Block 17 & 18: Learned ML Ranker, Item2Vec & Online A/B Analytics (A89–A100)
+
+- **A89 Pure-JS ML Ranker:** `POST /api/next` automatically A/B splits users between `brain_v1_weighted` and `ranker_v1` (loaded from `models/ranker_v1.json`, trained via `eval/train_ranker.py`).
+- **A90–A91 Offline Scripts:** `eval/train_item2vec.py` (16-dim session embeddings -> `song_embeddings_seq`) and `eval/run_phase2.py` (Next-State Hit@1/3/5, NDCG@10, Quick-Skip Rate & Sign-Up Ablation Study).
+- **A92 Online A/B Endpoint:** `GET /api/admin/experiments/phase2` (Admin only) returning 95% confidence intervals for Ranker A/B, Exploration A/B (`fixed | adaptive | bandit`), and Mood Conversation confirm rate.

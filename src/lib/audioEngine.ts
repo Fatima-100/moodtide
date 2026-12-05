@@ -65,4 +65,5 @@ export const audioEngine = {
   setVolume(v: number) { vol = v; if (el) el.volume = v; },
   getTime(): number { return el ? el.currentTime : 0; },
   getDuration(): number { return el && isFinite(el.duration) ? el.duration : 0; },
+  getElement(): HTMLAudioElement | null { return el; },
 };
