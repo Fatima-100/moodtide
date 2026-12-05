@@ -20,12 +20,96 @@
   --shadow-card: 0 10px 30px -12px rgba(0, 0, 0, 0.45);
 }
 
+:root,
+[data-mood="calm"] {
+  --mood-bg-from: rgba(45, 212, 191, 0.22);
+  --mood-bg-to: rgba(15, 118, 110, 0.35);
+  --mood-accent: #2dd4bf;
+  --mood-glow: rgba(45, 212, 191, 0.35);
+}
+
+[data-mood="happy"] {
+  --mood-bg-from: rgba(251, 191, 36, 0.24);
+  --mood-bg-to: rgba(180, 83, 9, 0.35);
+  --mood-accent: #fbbf24;
+  --mood-glow: rgba(251, 191, 36, 0.35);
+}
+
+[data-mood="sad"] {
+  --mood-bg-from: rgba(129, 140, 248, 0.24);
+  --mood-bg-to: rgba(55, 48, 163, 0.35);
+  --mood-accent: #818cf8;
+  --mood-glow: rgba(129, 140, 248, 0.35);
+}
+
+[data-mood="energetic"] {
+  --mood-bg-from: rgba(251, 113, 133, 0.24);
+  --mood-bg-to: rgba(190, 18, 60, 0.35);
+  --mood-accent: #fb7185;
+  --mood-glow: rgba(251, 113, 133, 0.35);
+}
+
+[data-mood="stressed"] {
+  --mood-bg-from: rgba(167, 139, 250, 0.24);
+  --mood-bg-to: rgba(91, 33, 182, 0.35);
+  --mood-accent: #a78bfa;
+  --mood-glow: rgba(167, 139, 250, 0.35);
+}
+
+:root {
+  --ct-glass-bg: rgba(24, 24, 27, 0.72);
+  --ct-glass-border: rgba(63, 63, 70, 0.55);
+}
+
+html[data-theme="light"] {
+  --ct-glass-bg: rgba(255, 255, 255, 0.86);
+  --ct-glass-border: rgba(148, 163, 184, 0.45);
+}
+
 @layer base {
   body {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     background-color: #09090b;
     color: #f4f4f5;
     overflow-x: hidden;
+    transition: background-color 300ms ease, color 300ms ease;
+  }
+
+  html[data-theme="light"] body {
+    background-color: #f8fafc;
+    color: #0f172a;
+  }
+
+  html[data-theme="light"] .bg-zinc-950,
+  html[data-theme="light"] .bg-zinc-950\/95,
+  html[data-theme="light"] .bg-zinc-950\/80 {
+    background-color: #f1f5f9;
+  }
+
+  html[data-theme="light"] .bg-zinc-900,
+  html[data-theme="light"] .bg-zinc-900\/80,
+  html[data-theme="light"] .bg-zinc-900\/70,
+  html[data-theme="light"] .bg-zinc-900\/60,
+  html[data-theme="light"] .bg-zinc-900\/50,
+  html[data-theme="light"] .bg-zinc-900\/40 {
+    background-color: rgba(255, 255, 255, 0.9);
+  }
+
+  html[data-theme="light"] .text-white,
+  html[data-theme="light"] .text-zinc-100,
+  html[data-theme="light"] .text-zinc-200 {
+    color: #0f172a;
+  }
+
+  html[data-theme="light"] .text-zinc-300,
+  html[data-theme="light"] .text-zinc-400 {
+    color: #475569;
+  }
+
+  html[data-theme="light"] .border-zinc-800,
+  html[data-theme="light"] .border-zinc-800\/80,
+  html[data-theme="light"] .border-zinc-700 {
+    border-color: rgba(148, 163, 184, 0.45);
   }
 
   code, pre, .font-mono {
@@ -78,6 +162,29 @@
 }
 .safe-bottom {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+/* B54: Calm Tide glass & breathing orb animation */
+.ct-glass {
+  background: var(--ct-glass-bg);
+  border-color: var(--ct-glass-border);
+  backdrop-filter: blur(18px);
+}
+
+@keyframes ct-breathe {
+  0%, 100% {
+    transform: scale(0.95);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+.ct-orb-core,
+.ct-orb-halo {
+  animation: ct-breathe 4s ease-in-out infinite;
 }
 
 /* B32: honour user reduced-motion preference */

@@ -18,6 +18,7 @@ import { PlayerHome } from './pages/PlayerHome';
 import { MOOD_COORDINATES } from './lib/mood';
 import { ArtistTarget, parseArtistTargetFromSearch } from './lib/creator';
 import { I18nProvider } from './i18n';
+import { ThemeProvider } from './lib/theme';
 import { InstallPromptBanner } from './components/InstallPromptBanner';
 
 const PlaylistsPage = lazy(() => import('./pages/PlaylistsPage').then((m) => ({ default: m.PlaylistsPage })));
@@ -43,6 +44,11 @@ const RouteFallback: React.FC = () => (
 
 const MainLayout: React.FC = () => {
   const { currentMood, currentUser } = useApp();
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.mood = currentMood;
+    }
+  }, [currentMood]);
   const initialArtist = typeof window !== 'undefined' ? parseArtistTargetFromSearch(window.location.search) : null;
   const [currentTab, setCurrentTab] = useState<string>(initialArtist ? 'artist' : 'player');
   const [previousTab, setPreviousTab] = useState<string>('browse');
@@ -166,10 +172,12 @@ export default function App() {
     );
   }
   return (
-    <I18nProvider>
-      <AppProvider>
-        <MainLayout />
-      </AppProvider>
-    </I18nProvider>
+    <ThemeProvider>
+      <I18nProvider>
+        <AppProvider>
+          <MainLayout />
+        </AppProvider>
+      </I18nProvider>
+    </ThemeProvider>
   );
 }

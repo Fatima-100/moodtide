@@ -1,13 +1,29 @@
 import React, { useState } from 'react';
-import { Badge, Button, Card, Chip, Input, Modal, Skeleton, Toast } from '../components/ui';
+import {
+  Badge,
+  BreathingOrb,
+  Button,
+  Card,
+  Chip,
+  EmptyState,
+  GlassCard,
+  Input,
+  Modal,
+  ReasonChip,
+  Skeleton,
+  SkeletonCard,
+  Toast,
+  UndoToast,
+} from '../components/ui';
 import { MOOD_KEYS, MOOD_META } from '../lib/mood';
 
-/** Hidden /ui showcase page (task B7) showing all design system components in dark and light preview. */
+/** Hidden /ui showcase page (tasks B7 & B54) showing all design system components in dark and light preview. */
 export const UiShowcasePage: React.FC = () => {
   const [dark, setDark] = useState(true);
   const [selectedChip, setSelectedChip] = useState<string>('calm');
   const [modalOpen, setModalOpen] = useState(false);
   const [toastOpen, setToastOpen] = useState(true);
+  const [undoOpen, setUndoOpen] = useState(false);
 
   return (
     <div className={dark ? 'min-h-screen bg-zinc-950 text-zinc-100 p-6 sm:p-10' : 'min-h-screen bg-zinc-100 text-zinc-900 p-6 sm:p-10'}>
@@ -76,6 +92,35 @@ export const UiShowcasePage: React.FC = () => {
             <Button onClick={() => setModalOpen(false)}>Got it</Button>
           </Modal>
         </Card>
+
+        <GlassCard glow className="space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-semibold">Calm Tide v2 (B54)</h2>
+              <p className="text-xs opacity-75">Mood-reactive orb, glass surface, reason chips, skeleton cards, and 5s undo toast.</p>
+            </div>
+            <BreathingOrb mood={selectedChip} size="md" label={`Breathing orb for ${selectedChip}`} />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <ReasonChip text="Because you like Ghazal" />
+            <ReasonChip text="Try something new" exploration />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <SkeletonCard lines={3} />
+            <EmptyState
+              title="Nothing played yet"
+              body="Tap a mood pill above to shape your next queue."
+              actionLabel="Trigger Undo Toast"
+              onAction={() => setUndoOpen(true)}
+            />
+          </div>
+          <UndoToast
+            open={undoOpen}
+            message="Skipped track."
+            onUndo={() => setUndoOpen(false)}
+            onDismiss={() => setUndoOpen(false)}
+          />
+        </GlassCard>
       </div>
     </div>
   );
