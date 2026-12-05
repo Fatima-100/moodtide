@@ -1,20 +1,24 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Lock, Music2, Clock, Sparkles, SkipForward, Repeat, BarChart3,
-  Moon, Compass, Zap, Feather, Target, XCircle,
+  Moon, Compass, Zap, Feather, Target, XCircle, Share2, Award,
 } from 'lucide-react';
 import {
   PieChart, Pie, Cell, Tooltip, ResponsiveContainer, ComposedChart, Area, Line, XAxis, YAxis, CartesianGrid,
 } from 'recharts';
 import { useApp } from '../context/AppContext';
 import {
+  journalApi,
+  playlistsApi,
   profileStatsApi,
   type ListeningStyleCard,
   type ProfileStatsResponse,
+  type WeeklyInsightResponse,
 } from '../lib/api';
 import { MOOD_KEYS, metaOf } from '../lib/mood';
 import { openArtistPage } from '../lib/creator';
-import { build30DayCalendar, fill24HourCurve } from '../lib/profileStatsUtils';
+import { build30DayCalendar, computeGentleBadges, fill24HourCurve, topMoodFromMap } from '../lib/profileStatsUtils';
+import { shareMonthlyRecapImage } from '../lib/monthlyRecapCard';
 import { Badge, Button, EmptyState, GlassCard, SkeletonCard, UndoToast } from '../components/ui';
 import { COPY } from '../copy';
 
@@ -30,9 +34,13 @@ const STYLE_ICONS: Record<string, React.ComponentType<{ className?: string }>> =
 const GENRE_COLORS = ['#2dd4bf', '#f59e0b', '#818cf8', '#fb7185', '#a78bfa'];
 
 export const ProfileStatsPage: React.FC = () => {
-  const { isAuthenticated, addToast } = useApp();
+  const { currentUser, isAuthenticated, addToast } = useApp();
   const [stats, setStats] = useState<ProfileStatsResponse | null>(null);
   const [styles, setStyles] = useState<ListeningStyleCard[]>([]);
+  const [weeklyInsight, setWeeklyInsight] = useState<WeeklyInsightResponse | null>(null);
+  const [journalCount, setJournalCount] = useState(0);
+  const [hasJourney, setHasJourney] = useState(false);
+  const [sharingRecap, setSharingRecap] = useState(false);
   const [loading, setLoading] = useState(true);
   const [hiddenUndo, setHiddenUndo] = useState<{ card: ListeningStyleCard; index: number } | null>(null);
   const undoTimerRef = useRef<number | null>(null);
@@ -55,11 +63,17 @@ export const ProfileStatsPage: React.FC = () => {
     Promise.all([
       profileStatsApi.stats(),
       profileStatsApi.styles().catch(() => ({ styles: [], hidden_count: 0 })),
+      profileStatsApi.weeklyInsight().catch(() => null),
+      journalApi.list({ limit: 5 }).catch(() => ({ count: 0, notes: [] })),
+      playlistsApi.list().catch(() => []),
     ])
-      .then(([statsRes, stylesRes]) => {
+      .then(([statsRes, stylesRes, wkRes, jRes, plList]) => {
         if (!active) return;
         setStats(statsRes);
         setStyles(Array.isArray(stylesRes?.styles) ? stylesRes.styles : []);
+        setWeeklyInsight(wkRes);
+        setJournalCount(Number(jRes?.count || jRes?.notes?.length || 0));
+        setHasJourney(Array.isArray(plList) && plList.some((p: any) => p.is_journey || p.target_mood));
       })
       .catch(() => {
         if (active) {
@@ -122,6 +136,43 @@ export const ProfileStatsPage: React.FC = () => {
     [stats?.mood_map]
   );
 
+  const gentleBadges = useMemo(
+    () =>
+      computeGentleBadges({
+        plays: Number(stats?.summary?.plays || 0),
+        activeDays: Number(stats?.summary?.active_days || 0),
+        distinctGenres: Number(stats?.summary?.distinct_genres || 0),
+        journalCount,
+        hasJourney,
+      }),
+    [stats?.summary?.plays, stats?.summary?.active_days, stats?.summary?.distinct_genres, journalCount, hasJourney]
+  );
+
+  const handleShareMonth = async () => {
+    if (!stats || sharingRecap) return;
+    setSharingRecap(true);
+    try {
+      const mode = await shareMonthlyRecapImage({
+        displayName: currentUser?.username || 'Listener',
+        topMood: topMoodFromMap(stats.mood_map || []),
+        topGenre: stats.top_genres?.[0]?.genre_name || null,
+        topArtist: stats.top_artists?.[0]?.artist_name || null,
+        topStyle: styles[0]?.title || null,
+        minutes: stats.summary?.minutes,
+        plays: stats.summary?.plays,
+      });
+      addToast({
+        type: 'success',
+        title: mode === 'shared' ? 'Recap shared' : 'Monthly recap downloaded',
+        message: 'Crisp 1080×1920 MoodTide recap card is ready.',
+      });
+    } catch {
+      addToast({ type: 'error', title: 'Could not export recap', message: COPY.errors.friendlySave });
+    } finally {
+      setSharingRecap(false);
+    }
+  };
+
   if (!isAuthenticated) {
     return (
       <div className="max-w-5xl mx-auto px-4 py-12">
@@ -159,11 +210,36 @@ export const ProfileStatsPage: React.FC = () => {
             Last {stats?.window_days ?? 30} days of music listening — calm insights with zero pressure.
           </p>
         </div>
-        <Badge tone="teal" className="inline-flex items-center gap-1.5">
-          <Lock className="w-3 h-3" />
-          <span>Private to you</span>
-        </Badge>
+        <div className="flex items-center gap-2">
+          <Badge tone="teal" className="inline-flex items-center gap-1.5">
+            <Lock className="w-3 h-3" />
+            <span>Private to you</span>
+          </Badge>
+          {s && s.plays > 0 && (
+            <Button type="button" size="sm" variant="primary" disabled={sharingRecap} onClick={() => void handleShareMonth()}>
+              <Share2 className="w-3.5 h-3.5" />
+              <span>{sharingRecap ? 'Creating…' : 'Share my month'}</span>
+            </Button>
+          )}
+        </div>
       </div>
+
+      {/* B70: Weekly Insight Banner */}
+      {weeklyInsight?.headline && (
+        <GlassCard glow className="p-5 flex flex-wrap items-center justify-between gap-4 border-teal-400/30">
+          <div className="space-y-1 min-w-0">
+            <p className="text-[11px] font-mono uppercase tracking-wider text-teal-300">Weekly Insight</p>
+            <p className="text-sm sm:text-base font-medium text-white">{weeklyInsight.headline}</p>
+          </div>
+          {weeklyInsight.plays > 0 && (
+            <div className="flex items-center gap-3 text-xs text-zinc-300 font-mono shrink-0">
+              <span>{weeklyInsight.plays} plays</span>
+              <span>·</span>
+              <span>{Math.round(weeklyInsight.minutes)} min</span>
+            </div>
+          )}
+        </GlassCard>
+      )}
 
       {!s || s.plays === 0 ? (
         <EmptyState
@@ -417,6 +493,31 @@ export const ProfileStatsPage: React.FC = () => {
                 })}
               </div>
             )}
+          </section>
+
+          {/* B71: Gentle Streaks & Milestones (zero guilt-tripping warnings) */}
+          <section className="space-y-3" aria-label="Gentle Milestones">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-white">Gentle Milestones</h2>
+              <span className="text-[11px] text-zinc-400">Quiet markers at your own pace</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              {gentleBadges.map((b) => (
+                <GlassCard
+                  key={b.key}
+                  className={`p-4 space-y-1.5 transition ${
+                    b.unlocked ? 'border-teal-400/40 bg-teal-500/10' : 'opacity-65'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <Award className={`w-4 h-4 ${b.unlocked ? 'text-teal-300' : 'text-zinc-500'}`} />
+                    <Badge tone={b.unlocked ? 'teal' : 'neutral'}>{b.unlocked ? 'Unlocked' : 'In progress'}</Badge>
+                  </div>
+                  <p className="text-xs font-semibold text-white">{b.title}</p>
+                  <p className="text-[11px] text-zinc-400 leading-snug">{b.description}</p>
+                </GlassCard>
+              ))}
+            </div>
           </section>
         </>
       )}

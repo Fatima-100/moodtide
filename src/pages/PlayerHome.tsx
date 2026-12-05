@@ -3,8 +3,8 @@ import { useApp } from '../context/AppContext';
 import { MOOD_COORDINATES, MoodType } from '../lib/mood';
 import { useViewMode } from '../lib/viewMode';
 import {
-  activityApi, catalogApi, chartsApi, contextApi, homeApi,
-  type ChartTrack, type ContextCurrentResponse, type HomeResponse, type PrayerCardResponse,
+  activityApi, catalogApi, chartsApi, contextApi, homeApi, profileStatsApi,
+  type ChartTrack, type ContextCurrentResponse, type HomeResponse, type PrayerCardResponse, type WeeklyInsightResponse,
 } from '../lib/api';
 import { AddToPlaylistButton } from '../components/AddToPlaylistButton';
 import { SimilarTracks } from '../components/SimilarTracks';
@@ -58,6 +58,7 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
   const [contextInfo, setContextInfo] = useState<ContextCurrentResponse | null>(null);
   const [contextDismissed, setContextDismissed] = useState(false);
   const [prayerInfo, setPrayerInfo] = useState<PrayerCardResponse | null>(null);
+  const [weeklyInsight, setWeeklyInsight] = useState<WeeklyInsightResponse | null>(null);
 
   const greetingText = () => {
     const h = new Date().getHours();
@@ -94,12 +95,14 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
       homeApi.get().catch(() => null),
       contextApi.current().catch(() => null),
       contextApi.prayerCard().catch(() => null),
+      profileStatsApi.weeklyInsight().catch(() => null),
     ])
-      .then(([homeRes, ctxRes, prayerRes]) => {
+      .then(([homeRes, ctxRes, prayerRes, wkRes]) => {
         if (cancelled) return;
         setHomeData(homeRes);
         setContextInfo(ctxRes);
         setPrayerInfo(prayerRes);
+        setWeeklyInsight(wkRes);
       })
       .finally(() => {
         if (!cancelled) setHomeLoading(false);
@@ -795,6 +798,24 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
               <h3 className="text-sm font-bold text-white truncate">{homeData.active_program.title}</h3>
               <p className="text-xs text-zinc-400">Day {homeData.active_program.current_day} of {homeData.active_program.days_count}</p>
             </div>
+          </GlassCard>
+        )}
+
+        {weeklyInsight?.headline && (
+          <GlassCard className="flex items-center justify-between gap-4 p-4 sm:p-5 border-teal-400/25">
+            <div className="min-w-0">
+              <p className="text-[11px] font-mono uppercase text-teal-300">Weekly Insight</p>
+              <p className="text-xs sm:text-sm font-medium text-white line-clamp-2">{weeklyInsight.headline}</p>
+            </div>
+            {onNavigateTab && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('profile')}
+                className="px-3.5 py-2 rounded-xl border border-teal-400/40 bg-teal-500/15 hover:bg-teal-500/25 text-teal-200 text-xs font-semibold shrink-0 transition"
+              >
+                View Profile
+              </button>
+            )}
           </GlassCard>
         )}
       </section>
