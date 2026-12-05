@@ -2,12 +2,22 @@ import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MOOD_COORDINATES, MOOD_KEYS, MOOD_META, metaOf } from '../lib/mood';
-import { api, setToken } from '../lib/api';
+import {
+  api,
+  browseApi,
+  contextApi,
+  exploreApi,
+  historyApi,
+  nextBrainApi,
+  setToken,
+} from '../lib/api';
 import { Button, Toast, BreathingOrb, UndoToast } from '../components/ui';
 import { COPY } from '../copy';
 import { evaluatePasswordStrength, isUnder18AgeBand } from '../lib/passwordStrength';
 import { formatCountdown, SLEEP_PRESETS_MIN, FOCUS_PRESETS_MIN } from '../lib/timers';
 import { claimFirstMilestone, HAPTICS_STORAGE_KEY, isHapticsEnabled, setHapticsEnabled } from '../lib/haptics';
+import { formatListenedDuration, groupHistoryByDay, SOURCE_CONTEXT_LABELS } from '../lib/historyUtils';
+import { contentTypeLockLabel, isIdleTimeoutReached, shouldPreloadNext } from '../lib/autoplay';
 import { formatLimitMeter, isAtLimit, isLimitReachedError, remainingCount } from '../lib/planLimits';
 import { track, trackImpressionOnce, flushEvents, _resetEventsForTest, _getQueueLengthForTest } from '../lib/events';
 import { formatCardNumber, isValidLuhn } from '../lib/cardUtils';
@@ -306,5 +316,73 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
     expect(claimFirstMilestone('first_like', mockStorage)).toBe(true);
     expect(claimFirstMilestone('first_like', mockStorage)).toBe(false);
     expect(claimFirstMilestone('first_playlist', mockStorage)).toBe(true);
+  });
+
+  it('22. historyUtils groups items by Today, Yesterday, and formats durations cleanly', () => {
+    const now = new Date('2026-12-05T15:00:00');
+    const items = [
+      { id: '1', played_at: '2026-12-05T14:10:00' },
+      { id: '2', played_at: '2026-12-04T20:00:00' },
+      { id: '3', played_at: '2026-12-01T11:30:00' },
+    ];
+    const groups = groupHistoryByDay(items, now);
+    expect(groups.map((g) => g.label)).toEqual(['Today', 'Yesterday', groups[2].label]);
+    expect(groups[0].items).toHaveLength(1);
+    expect(formatListenedDuration(45)).toBe('45s');
+    expect(formatListenedDuration(135)).toBe('2m 15s');
+  });
+
+  it('23. autoplay helpers check 70% preload threshold, 2h idle pause, and lock labels', () => {
+    expect(shouldPreloadNext(69, 100)).toBe(false);
+    expect(shouldPreloadNext(70, 100)).toBe(true);
+    expect(shouldPreloadNext(10, 0)).toBe(false);
+    expect(isIdleTimeoutReached(1000, 1000 + 2 * 60 * 60 * 1000 - 1)).toBe(false);
+    expect(isIdleTimeoutReached(1000, 1000 + 2 * 60 * 60 * 1000)).toBe(true);
+    expect(contentTypeLockLabel('islamic')).toBe('Staying in Devotional');
+    expect(contentTypeLockLabel('music')).toBe('Staying in Music');
+  });
+
+  it('24. Phase 2 Block 12 API helpers target expected endpoints and payloads', async () => {
+    const calls: Array<{ url: string; method: string; body?: string }> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({
+        url: String(input),
+        method: init?.method || 'GET',
+        body: init?.body ? String(init.body) : undefined,
+      });
+      return new Response(JSON.stringify({ ok: true, items: [], shelves: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      await browseApi.shelves();
+      await historyApi.list({ mood: 'calm', limit: 10 });
+      await nextBrainApi.predict({ current_song_id: 'song_1', session_id: 'sess_1' });
+      await contextApi.feedback('focus', true);
+      await exploreApi.updateSettings(0.25);
+
+      expect(calls.map((c) => c.url)).toEqual([
+        '/api/browse/shelves',
+        '/api/history?paged=true&limit=10&mood=calm',
+        '/api/next',
+        '/api/context/feedback',
+        '/api/explore/settings',
+      ]);
+      expect(calls[2].method).toBe('POST');
+      expect(JSON.parse(calls[3].body || '{}')).toEqual({ context: 'focus', confirmed: true });
+      expect(calls[4].method).toBe('PUT');
+      expect(JSON.parse(calls[4].body || '{}')).toEqual({ manual_override: 0.25 });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('25. SOURCE_CONTEXT_LABELS maps all core listening sources clearly', () => {
+    for (const key of ['suggestion', 'search', 'playlist', 'shelf', 'autoplay', 'share']) {
+      expect(SOURCE_CONTEXT_LABELS[key]).toBeTruthy();
+    }
   });
 });
