@@ -13,6 +13,7 @@ import {
   Check, Plus, Video, VideoOff, ExternalLink, X, Loader2, Flag, Maximize2,
 } from 'lucide-react';
 import { NowPlayingSheet } from './NowPlayingSheet';
+import { UpNextCard } from './UpNextCard';
 
 const SOURCE_BADGE: Record<string, { label: string; cls: string }> = {
   youtube: { label: 'YouTube', cls: 'bg-red-500/15 text-red-300 border-red-500/30' },
@@ -35,6 +36,7 @@ export const PlayerBar: React.FC = () => {
   const {
     currentSong, isPlaying, isBuffering, progressSec, volume, isAuthenticated, planInfo,
     pauseSong, resumeSong, seekSong, skipSong, previousSong, stopSong, setVolume, addToast,
+    upNext, playUpNextNow, dismissUpNext, stillListeningOpen, confirmStillListening, dismissStillListening,
   } = useApp();
 
   const [playlistMenuOpen, setPlaylistMenuOpen] = useState(false);
@@ -180,6 +182,15 @@ export const PlayerBar: React.FC = () => {
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-40 bg-zinc-950/95 border-t border-zinc-800/80 backdrop-blur-xl shadow-2xl px-4 pt-3 safe-bottom">
+      {upNext?.next_song && (
+        <UpNextCard
+          compact
+          upNext={upNext}
+          onPlayNow={playUpNextNow}
+          onSkip={() => void dismissUpNext(false)}
+          onNotForMe={() => void dismissUpNext(true)}
+        />
+      )}
       <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-4">
         {/* Track Info (tap artwork or title to open Now Playing screen, B29) */}
         <div className="flex items-center gap-3 w-full sm:w-1/3 min-w-0">
@@ -447,6 +458,43 @@ export const PlayerBar: React.FC = () => {
         }}
         onDismiss={() => setSkipUndoOpen(false)}
       />
+
+      {/* Still listening after 2h pause modal (B63) */}
+      {stillListeningOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Still listening?"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          onClick={dismissStillListening}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-900 p-5 text-zinc-100 shadow-2xl space-y-3"
+          >
+            <h3 className="text-base font-semibold">Still listening?</h3>
+            <p className="text-xs text-zinc-400">
+              Autoplay paused softly after two hours without interaction so your room stays quiet if you stepped away.
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={dismissStillListening}
+                className="rounded-xl border border-zinc-700 px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-800"
+              >
+                Pause for now
+              </button>
+              <button
+                type="button"
+                onClick={confirmStillListening}
+                className="rounded-xl bg-teal-400 px-3.5 py-2 text-xs font-semibold text-zinc-950 hover:bg-teal-300"
+              >
+                Yes, keep playing
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Report this track modal (B12 / B20) */}
       {reportOpen && (

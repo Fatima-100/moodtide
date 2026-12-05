@@ -240,6 +240,7 @@ export const activityApi = {
     completed?: boolean;
     source?: string;
     suggestionId?: string | null;
+    decisionId?: string | null;
   }) =>
     request('/plays', { method: 'POST', body: JSON.stringify(payload) }),
   rate: (songId: string, stars: number, suggestionId?: string | null) =>
@@ -456,6 +457,57 @@ export const historyApi = {
       method: 'DELETE',
     }),
   clearAll: () => request<{ ok: boolean; deleted: number }>('/history', { method: 'DELETE' }),
+};
+
+export interface NextBrainSong {
+  song_id: string;
+  title: string;
+  artist_id?: string;
+  artist_name?: string;
+  cover_url?: string | null;
+  duration_sec?: number | null;
+  audio_url?: string | null;
+  source?: string;
+  external_id?: string | null;
+  content_type?: string;
+  region?: string;
+  genre_id?: string;
+  genre_name?: string;
+  score?: number;
+}
+
+export interface NextBrainResponse {
+  decision_id: string;
+  next_song: NextBrainSong;
+  alternates: NextBrainSong[];
+  reason: string;
+  confidence: number;
+  is_exploration: boolean;
+  explore_rate: number;
+  explore_mode: string;
+  intent: string;
+  content_type_locked: string;
+  model_version: string;
+}
+
+export const nextBrainApi = {
+  predict: (payload: {
+    current_song_id?: string | null;
+    session_id?: string | null;
+    exclude_song_ids?: string[];
+  }) =>
+    request<NextBrainResponse>('/next', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  outcome: (decisionId: string, payload: { completed?: boolean; listened_sec?: number; liked?: boolean }) =>
+    request<{ ok: boolean; decision_id?: string; outcome?: string }>(
+      `/next/${encodeURIComponent(decisionId)}/outcome`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
 };
 
 export const feedApi = {

@@ -18,6 +18,7 @@ import { AddToPlaylistButton } from './AddToPlaylistButton';
 import { openArtistPage } from '../lib/creator';
 import { useI18n } from '../i18n';
 import { LyricsPanel } from './LyricsPanel';
+import { UpNextCard } from './UpNextCard';
 
 interface NowPlayingSheetProps {
   open: boolean;
@@ -64,6 +65,7 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
   const {
     currentSong, isPlaying, isBuffering, progressSec, volume, currentMood, suggestions,
     pauseSong, resumeSong, seekSong, skipSong, previousSong, setVolume, rateSong, addToast,
+    upNext, playUpNextNow, dismissUpNext,
   } = useApp();
   const { simple } = useViewMode();
   const { t } = useI18n();
@@ -685,6 +687,16 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
               ))}
             </div>
           </section>
+        )}
+
+        {/* Up Next Brain pick (B63) */}
+        {upNext?.next_song && (
+          <UpNextCard
+            upNext={upNext}
+            onPlayNow={playUpNextNow}
+            onSkip={() => void dismissUpNext(false)}
+            onNotForMe={() => void dismissUpNext(true)}
+          />
         )}
 
         {/* Similar tracks */}
