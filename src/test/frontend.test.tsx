@@ -3,7 +3,11 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MOOD_COORDINATES, MOOD_KEYS, MOOD_META, metaOf } from '../lib/mood';
 import { api, setToken } from '../lib/api';
-import { Button, Toast } from '../components/ui';
+import { Button, Toast, BreathingOrb, UndoToast } from '../components/ui';
+import { COPY } from '../copy';
+import { evaluatePasswordStrength, isUnder18AgeBand } from '../lib/passwordStrength';
+import { formatCountdown, SLEEP_PRESETS_MIN, FOCUS_PRESETS_MIN } from '../lib/timers';
+import { claimFirstMilestone, HAPTICS_STORAGE_KEY, isHapticsEnabled, setHapticsEnabled } from '../lib/haptics';
 import { formatLimitMeter, isAtLimit, isLimitReachedError, remainingCount } from '../lib/planLimits';
 import { track, trackImpressionOnce, flushEvents, _resetEventsForTest, _getQueueLengthForTest } from '../lib/events';
 import { formatCardNumber, isValidLuhn } from '../lib/cardUtils';
@@ -255,5 +259,52 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
     expect(status.getAttribute('aria-live')).toBe('polite');
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('18. COPY warm microcopy, BreathingOrb, and UndoToast behave cleanly', () => {
+    expect(COPY.moodWeather.calm).toBe('Calm Tide');
+    expect(COPY.errors.friendlyLoad).not.toContain('500');
+    expect(COPY.milestones.firstLike.length).toBeGreaterThan(0);
+
+    render(<BreathingOrb mood="calm" label="Calm breathing orb" />);
+    expect(screen.getByRole('img', { name: 'Calm breathing orb' }).getAttribute('data-mood')).toBe('calm');
+
+    const onUndo = vi.fn();
+    render(<UndoToast open message="Skipped." durationMs={0} onUndo={onUndo} onDismiss={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(onUndo).toHaveBeenCalledTimes(1);
+  });
+
+  it('19. evaluatePasswordStrength and isUnder18AgeBand enforce calm safety rules', () => {
+    expect(evaluatePasswordStrength('abc').score).toBe(0);
+    expect(evaluatePasswordStrength('StrongPass12!').label).toBe('Strong');
+    expect(isUnder18AgeBand('under_18')).toBe(true);
+    expect(isUnder18AgeBand('18_24')).toBe(false);
+    expect(isUnder18AgeBand(null)).toBe(false);
+  });
+
+  it('20. timers helper formats countdowns and exposes expected sleep/focus presets', () => {
+    expect(SLEEP_PRESETS_MIN).toEqual([15, 30, 45, 60]);
+    expect(FOCUS_PRESETS_MIN).toEqual([25, 50]);
+    expect(formatCountdown(0)).toBe('00:00');
+    expect(formatCountdown(125)).toBe('02:05');
+  });
+
+  it('21. haptics preference and one-time milestone claims persist cleanly', () => {
+    localStorage.removeItem(HAPTICS_STORAGE_KEY);
+    expect(isHapticsEnabled()).toBe(false);
+    setHapticsEnabled(true);
+    expect(isHapticsEnabled()).toBe(true);
+    setHapticsEnabled(false);
+    expect(isHapticsEnabled()).toBe(false);
+
+    const store = new Map<string, string>();
+    const mockStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+    };
+    expect(claimFirstMilestone('first_like', mockStorage)).toBe(true);
+    expect(claimFirstMilestone('first_like', mockStorage)).toBe(false);
+    expect(claimFirstMilestone('first_playlist', mockStorage)).toBe(true);
   });
 });

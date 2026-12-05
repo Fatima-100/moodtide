@@ -64,4 +64,9 @@ export const COPY = {
     ] as const,
     completed: 'Two calm minutes complete. Stay as long as you like.',
   },
+  milestones: {
+    firstLike: 'Saved! Your taste profile gets smarter with every track you love.',
+    firstPlaylist: 'First playlist created — it will always be waiting here for you.',
+    firstJourney: 'First mood journey logged — see how your sound shifts over time.',
+  },
 } as const;
