@@ -9,9 +9,12 @@ import {
   exploreApi,
   historyApi,
   journalApi,
+  moodConversationApi,
   nextBrainApi,
   profileStatsApi,
+  promptPlaylistApi,
   setToken,
+  voiceCheckinApi,
 } from '../lib/api';
 import { Button, Toast, BreathingOrb, UndoToast } from '../components/ui';
 import { COPY } from '../copy';
@@ -22,6 +25,13 @@ import { formatListenedDuration, groupHistoryByDay, SOURCE_CONTEXT_LABELS } from
 import { contentTypeLockLabel, isIdleTimeoutReached, shouldPreloadNext } from '../lib/autoplay';
 import { build30DayCalendar, computeGentleBadges, fill24HourCurve, topMoodFromMap } from '../lib/profileStatsUtils';
 import { buildRecapSummary } from '../lib/monthlyRecapCard';
+import {
+  buildMoodProposalLine,
+  isLowConfidenceBannerNeeded,
+  pickQuestionText,
+  PROMPT_EXAMPLES,
+} from '../lib/conversationUtils';
+import { isSpeechRecognitionSupported } from '../lib/voiceCheckin';
 import { formatLimitMeter, isAtLimit, isLimitReachedError, remainingCount } from '../lib/planLimits';
 import { track, trackImpressionOnce, flushEvents, _resetEventsForTest, _getQueueLengthForTest } from '../lib/events';
 import { formatCardNumber, isValidLuhn } from '../lib/cardUtils';
@@ -488,6 +498,65 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
       expect(calls[6].method).toBe('DELETE');
     } finally {
       globalThis.fetch = origFetch;
+    }
+  });
+
+  it('30. conversationUtils picks bilingual text, mood proposals, and low-confidence banner flag', () => {
+    expect(pickQuestionText({ text_en: 'How are you?', text_ur: 'آپ کیسے ہیں؟' }, 'ur')).toBe('آپ کیسے ہیں؟');
+    expect(pickQuestionText({ text_en: 'How are you?', text_ur: '' }, 'ur')).toBe('How are you?');
+    expect(buildMoodProposalLine('calm', 'en').toLowerCase()).toContain('calm');
+    expect(buildMoodProposalLine('calm', 'ur')).toContain('پرسکون');
+    expect(isLowConfidenceBannerNeeded({ current_mood: { confidence: 0.42 } })).toBe(true);
+    expect(isLowConfidenceBannerNeeded({ current_mood: { should_talk_it_through: true, confidence: 0.8 } })).toBe(true);
+    expect(isLowConfidenceBannerNeeded({ current_mood: { confidence: 0.78 } })).toBe(false);
+  });
+
+  it('31. voiceCheckin detects SpeechRecognition or webkitSpeechRecognition safely', () => {
+    expect(isSpeechRecognitionSupported({})).toBe(false);
+    expect(isSpeechRecognitionSupported({ SpeechRecognition: () => {} })).toBe(true);
+    expect(isSpeechRecognitionSupported({ webkitSpeechRecognition: () => {} })).toBe(true);
+  });
+
+  it('32. Block 14 APIs call mood conversation, prompt-to-playlist, and voice-checkin endpoints cleanly', async () => {
+    const calls: Array<{ url: string; method: string; body?: string }> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({
+        url: String(input),
+        method: init?.method || 'GET',
+        body: init?.body ? String(init.body) : undefined,
+      });
+      return new Response(JSON.stringify({ ok: true, songs: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      await moodConversationApi.start();
+      await moodConversationApi.answer('mcs_1', { question_id: 'q_body_1', answer_value: 'tired' });
+      await moodConversationApi.confirm('mcs_1', { confirmed: false, corrected_mood: 'calm' });
+      await promptPlaylistApi.generate({ prompt: 'Rainy evening in Lahore', limit: 12, save_as_playlist: false });
+      await voiceCheckinApi.submit('Feeling calm after a quiet walk');
+
+      expect(calls.map((c) => c.url)).toEqual([
+        '/api/mood/conversation/start',
+        '/api/mood/conversation/mcs_1/answer',
+        '/api/mood/conversation/mcs_1/confirm',
+        '/api/playlists/from-prompt',
+        '/api/mood/voice-checkin',
+      ]);
+      expect(JSON.parse(calls[2].body || '{}')).toEqual({ confirmed: false, corrected_mood: 'calm' });
+      expect(JSON.parse(calls[4].body || '{}')).toEqual({ transcript: 'Feeling calm after a quiet walk' });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('33. PROMPT_EXAMPLES provides non-empty curated starter phrases', () => {
+    expect(PROMPT_EXAMPLES.length).toBeGreaterThanOrEqual(3);
+    for (const ex of PROMPT_EXAMPLES) {
+      expect(ex.trim().length).toBeGreaterThan(5);
     }
   });
 });
