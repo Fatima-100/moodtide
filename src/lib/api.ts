@@ -540,6 +540,25 @@ export const contextApi = {
   prayerCard: () => request<PrayerCardResponse>('/context/prayer-card'),
 };
 
+export interface ExploreSettingsResponse {
+  mode: string;
+  cohort?: string;
+  rate: number;
+  manual_override: number | null;
+  adapts_automatically: boolean;
+  min?: number;
+  max?: number;
+}
+
+export const exploreApi = {
+  getSettings: () => request<ExploreSettingsResponse>('/explore/settings'),
+  updateSettings: (manualOverride: number | null) =>
+    request<ExploreSettingsResponse>('/explore/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ manual_override: manualOverride }),
+    }),
+};
+
 export const feedApi = {
   clips: (params?: { limit?: number; cursor?: string | null; mood?: string | null }) => {
     const qs = new URLSearchParams();
