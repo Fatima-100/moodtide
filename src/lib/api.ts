@@ -167,11 +167,45 @@ export const feedbackApi = {
       ok: boolean;
       song_id: string;
       direction: 'more' | 'less';
-      replacement_songs?: any[];
+      genre_affinity: number | null;
+      artist_affinity: number | null;
+      replacement_songs: any[];
     }>('/feedback/taste', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+};
+
+export interface BrowseShelfItem {
+  song_id: string;
+  title: string;
+  duration_sec?: number | null;
+  audio_url?: string | null;
+  source?: string | null;
+  external_id?: string | null;
+  region?: string | null;
+  content_type?: string | null;
+  artist_id?: string | null;
+  artist_name?: string;
+  cover_url?: string | null;
+  suggestion_id?: string | null;
+  is_exploration?: boolean;
+  reason?: string;
+}
+
+export interface BrowseShelf {
+  id: string;
+  title: string;
+  items: BrowseShelfItem[];
+}
+
+export interface BrowseShelvesResponse {
+  generated_at: string;
+  shelves: BrowseShelf[];
+}
+
+export const browseApi = {
+  shelves: () => request<BrowseShelvesResponse>('/browse/shelves'),
 };
 export const prefsApi = {
   get: () => request<{ region: string }>('/preferences'),
@@ -206,6 +240,7 @@ export const activityApi = {
     completed?: boolean;
     source?: string;
     suggestionId?: string | null;
+    decisionId?: string | null;
   }) =>
     request('/plays', { method: 'POST', body: JSON.stringify(payload) }),
   rate: (songId: string, stars: number, suggestionId?: string | null) =>
@@ -366,6 +401,162 @@ export interface HomeResponse {
 
 export const homeApi = {
   get: () => request<HomeResponse>('/home'),
+};
+
+export interface HistoryEntry {
+  history_id: string;
+  played_at: string;
+  listened_sec: number | null;
+  completed: boolean;
+  source: string;
+  source_context: string;
+  mood_at_play: string | null;
+  song_id: string;
+  title: string;
+  duration_sec: number | null;
+  audio_url?: string | null;
+  external_id?: string | null;
+  artist_id?: string | null;
+  artist: string;
+  cover_url?: string | null;
+  genre_id?: string | null;
+  genre_name?: string | null;
+}
+
+export interface HistoryPageResponse {
+  items: HistoryEntry[];
+  next_cursor: string | null;
+  has_more: boolean;
+  history_paused: boolean;
+}
+
+export const historyApi = {
+  list: (params?: {
+    cursor?: string | null;
+    limit?: number;
+    mood?: string;
+    genre?: string;
+    source?: string;
+    from?: string;
+    to?: string;
+    q?: string;
+  }) => {
+    const qs = new URLSearchParams({ paged: 'true' });
+    if (params?.cursor) qs.set('cursor', params.cursor);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    if (params?.mood && params.mood !== 'all') qs.set('mood', params.mood);
+    if (params?.genre && params.genre !== 'all') qs.set('genre', params.genre);
+    if (params?.source && params.source !== 'all') qs.set('source', params.source);
+    if (params?.from) qs.set('from', params.from);
+    if (params?.to) qs.set('to', params.to);
+    if (params?.q?.trim()) qs.set('q', params.q.trim());
+    return request<HistoryPageResponse>(`/history?${qs.toString()}`);
+  },
+  remove: (historyId: string) =>
+    request<{ ok: boolean; deleted_id: string }>(`/history/${encodeURIComponent(historyId)}`, {
+      method: 'DELETE',
+    }),
+  clearAll: () => request<{ ok: boolean; deleted: number }>('/history', { method: 'DELETE' }),
+};
+
+export interface NextBrainSong {
+  song_id: string;
+  title: string;
+  artist_id?: string;
+  artist_name?: string;
+  cover_url?: string | null;
+  duration_sec?: number | null;
+  audio_url?: string | null;
+  source?: string;
+  external_id?: string | null;
+  content_type?: string;
+  region?: string;
+  genre_id?: string;
+  genre_name?: string;
+  score?: number;
+}
+
+export interface NextBrainResponse {
+  decision_id: string;
+  next_song: NextBrainSong;
+  alternates: NextBrainSong[];
+  reason: string;
+  confidence: number;
+  is_exploration: boolean;
+  explore_rate: number;
+  explore_mode: string;
+  intent: string;
+  content_type_locked: string;
+  model_version: string;
+}
+
+export const nextBrainApi = {
+  predict: (payload: {
+    current_song_id?: string | null;
+    session_id?: string | null;
+    exclude_song_ids?: string[];
+  }) =>
+    request<NextBrainResponse>('/next', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  outcome: (decisionId: string, payload: { completed?: boolean; listened_sec?: number; liked?: boolean }) =>
+    request<{ ok: boolean; decision_id?: string; outcome?: string }>(
+      `/next/${encodeURIComponent(decisionId)}/outcome`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+};
+
+export interface ContextCurrentResponse {
+  context: 'focus' | 'workout' | 'commute' | 'wind_down' | 'social' | null;
+  confidence: number;
+  should_ask_confirm: boolean;
+  reason: string | null;
+  prompt: string | null;
+}
+
+export interface PrayerCardResponse {
+  enabled: boolean;
+  city: string | null;
+  card: {
+    kind: 'jummah' | 'fajr' | 'maghrib';
+    title: string;
+    subtitle: string;
+    recommended_content_type: 'islamic';
+    recommended_mood: string;
+  } | null;
+}
+
+export const contextApi = {
+  current: () => request<ContextCurrentResponse>('/context/current'),
+  feedback: (context: string, confirmed: boolean) =>
+    request<{ ok: boolean }>('/context/feedback', {
+      method: 'POST',
+      body: JSON.stringify({ context, confirmed }),
+    }),
+  prayerCard: () => request<PrayerCardResponse>('/context/prayer-card'),
+};
+
+export interface ExploreSettingsResponse {
+  mode: string;
+  cohort?: string;
+  rate: number;
+  manual_override: number | null;
+  adapts_automatically: boolean;
+  min?: number;
+  max?: number;
+}
+
+export const exploreApi = {
+  getSettings: () => request<ExploreSettingsResponse>('/explore/settings'),
+  updateSettings: (manualOverride: number | null) =>
+    request<ExploreSettingsResponse>('/explore/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ manual_override: manualOverride }),
+    }),
 };
 
 export const feedApi = {

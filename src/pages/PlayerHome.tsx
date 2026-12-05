@@ -2,7 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { MOOD_COORDINATES, MoodType } from '../lib/mood';
 import { useViewMode } from '../lib/viewMode';
-import { activityApi, catalogApi, chartsApi, homeApi, type ChartTrack, type HomeResponse } from '../lib/api';
+import {
+  activityApi, catalogApi, chartsApi, contextApi, homeApi,
+  type ChartTrack, type ContextCurrentResponse, type HomeResponse, type PrayerCardResponse,
+} from '../lib/api';
 import { AddToPlaylistButton } from '../components/AddToPlaylistButton';
 import { SimilarTracks } from '../components/SimilarTracks';
 import { trackImpressionOnce } from '../lib/events';
@@ -13,7 +16,7 @@ import { BreathingOrb, EmptyState, GlassCard, SkeletonCard } from '../components
 import {
   Play, Pause, Star, Sparkles, Activity, Compass, Smile, CloudRain, Flame,
   AlertCircle, HelpCircle, Music2, RefreshCw, Loader2, History, TrendingUp, ExternalLink,
-  MessageCircleHeart, Wind,
+  MessageCircleHeart, Wind, Moon, Check, X,
 } from 'lucide-react';
 
 const MOODS: Array<{
@@ -52,6 +55,9 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
   const { t, language } = useI18n();
   const [homeData, setHomeData] = useState<HomeResponse | null>(null);
   const [homeLoading, setHomeLoading] = useState(false);
+  const [contextInfo, setContextInfo] = useState<ContextCurrentResponse | null>(null);
+  const [contextDismissed, setContextDismissed] = useState(false);
+  const [prayerInfo, setPrayerInfo] = useState<PrayerCardResponse | null>(null);
 
   const greetingText = () => {
     const h = new Date().getHours();
@@ -73,21 +79,27 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
   const [chartFetchedAt, setChartFetchedAt] = useState<string | null>(null);
   const [chartLoading, setChartLoading] = useState(true);
 
-  // B56: Fast Calm Tide home payload (GET /api/home)
+  // B56 + B64: Fast Calm Tide home payload + context confirm chip + opt-in Prayer card
   useEffect(() => {
     if (!isAuthenticated) {
       setHomeData(null);
+      setContextInfo(null);
+      setPrayerInfo(null);
       return;
     }
     let cancelled = false;
     setHomeLoading(true);
-    homeApi
-      .get()
-      .then((res) => {
-        if (!cancelled) setHomeData(res);
-      })
-      .catch(() => {
-        if (!cancelled) setHomeData(null);
+    setContextDismissed(false);
+    Promise.all([
+      homeApi.get().catch(() => null),
+      contextApi.current().catch(() => null),
+      contextApi.prayerCard().catch(() => null),
+    ])
+      .then(([homeRes, ctxRes, prayerRes]) => {
+        if (cancelled) return;
+        setHomeData(homeRes);
+        setContextInfo(ctxRes);
+        setPrayerInfo(prayerRes);
       })
       .finally(() => {
         if (!cancelled) setHomeLoading(false);
@@ -321,6 +333,76 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
           )}
         </div>
       </GlassCard>
+
+      {/* B64: Soft Activity Confirm Chip */}
+      {contextInfo?.should_ask_confirm && contextInfo.context && !contextDismissed && (
+        <GlassCard className="p-4 flex flex-wrap items-center justify-between gap-3 border-teal-400/30">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-white">
+              {contextInfo.prompt || `Sounds like ${contextInfo.context.replace('_', ' ')} time. Right?`}
+            </p>
+            {contextInfo.reason && (
+              <p className="text-xs text-zinc-400 mt-0.5">{contextInfo.reason}</p>
+            )}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const ctx = contextInfo.context!;
+                setContextDismissed(true);
+                void contextApi.feedback(ctx, true).catch(() => {});
+                addToast({ type: 'success', title: 'Got it', message: 'We will remember that for future sessions.' });
+              }}
+              className="inline-flex items-center gap-1 rounded-xl bg-teal-500 text-zinc-950 hover:bg-teal-400 px-3 py-1.5 text-xs font-semibold transition"
+            >
+              <Check className="w-3.5 h-3.5" /> Yes
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const ctx = contextInfo.context!;
+                setContextDismissed(true);
+                void contextApi.feedback(ctx, false).catch(() => {});
+              }}
+              className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-800 px-3 py-1.5 text-xs font-medium transition"
+            >
+              <X className="w-3.5 h-3.5" /> No
+            </button>
+          </div>
+        </GlassCard>
+      )}
+
+      {/* B64: Opt-in Prayer / Friday Gentle Card */}
+      {prayerInfo?.enabled && prayerInfo.card && (
+        <GlassCard className="p-4 border-emerald-400/30 bg-emerald-500/10 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center shrink-0">
+              <Moon className="w-4 h-4 text-emerald-300" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-semibold text-emerald-100">{prayerInfo.card.title}</h2>
+                {prayerInfo.city && (
+                  <span className="text-[10px] rounded-full border border-emerald-400/30 px-2 py-0.5 text-emerald-200">
+                    {prayerInfo.city}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-emerald-200/80 mt-0.5">{prayerInfo.card.subtitle}</p>
+            </div>
+          </div>
+          {onNavigateTab && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('islamic')}
+              className="rounded-xl border border-emerald-400/40 bg-emerald-500/20 hover:bg-emerald-500/30 px-3.5 py-2 text-xs font-semibold text-emerald-100 transition shrink-0"
+            >
+              Open Islamic Listening
+            </button>
+          )}
+        </GlassCard>
+      )}
 
       {/* What the app understands + main action */}
       <section className="rounded-2xl bg-zinc-900/50 border border-zinc-800/80 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">

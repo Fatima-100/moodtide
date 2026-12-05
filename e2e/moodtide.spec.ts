@@ -219,7 +219,65 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
     }
 
     if (path === '/feedback/taste') {
-      return route.fulfill({ status: 200, json: { ok: true } });
+      return route.fulfill({ status: 200, json: { ok: true, replacement_songs: [] } });
+    }
+
+    if (path === '/browse/shelves') {
+      return route.fulfill({ status: 200, json: { generated_at: new Date().toISOString(), shelves: [] } });
+    }
+
+    if (path === '/context/current') {
+      return route.fulfill({
+        status: 200,
+        json: { context: null, confidence: 0, should_ask_confirm: false, reason: null, prompt: null },
+      });
+    }
+
+    if (path === '/context/prayer-card') {
+      return route.fulfill({ status: 200, json: { enabled: false, city: null, card: null } });
+    }
+
+    if (path === '/explore/settings') {
+      return route.fulfill({
+        status: 200,
+        json: { mode: 'adaptive', rate: 0.2, manual_override: null, adapts_automatically: true },
+      });
+    }
+
+    if (path === '/profile' && method === 'GET') {
+      return route.fulfill({
+        status: 200,
+        json: {
+          user_id: 'usr_e2e_1',
+          username: 'zara_test',
+          autoplay_enabled: true,
+          autoplay_library_only: false,
+          history_paused: false,
+          prayer_aware: false,
+          personalise_with_status: false,
+          is_under_18: false,
+        },
+      });
+    }
+
+    if (path === '/next') {
+      const next = makeSuggestions('calm')[1];
+      return route.fulfill({
+        status: 200,
+        json: {
+          decision_id: 'dec_e2e_1',
+          next_song: next,
+          alternates: [],
+          reason: 'Usually flows well next at this hour',
+          confidence: 0.75,
+          is_exploration: false,
+          explore_rate: 0.2,
+          explore_mode: 'adaptive',
+          intent: 'wind_down',
+          content_type_locked: 'music',
+          model_version: 'brain_v1_weighted',
+        },
+      });
     }
 
     return route.fulfill({ status: 200, json: {} });

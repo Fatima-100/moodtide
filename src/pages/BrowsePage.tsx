@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { catalogApi } from '../lib/api';
-import { Search, Play, Pause, X, Music2, FilterX, Loader2 } from 'lucide-react';
+import { BrowseShelf, BrowseShelfItem, browseApi, catalogApi, feedbackApi } from '../lib/api';
+import { Search, Play, Pause, X, Music2, FilterX, Loader2, ThumbsUp, ThumbsDown, Sparkles } from 'lucide-react';
 import { MOOD_COORDINATES } from '../lib/mood';
-import { Badge, Button, Chip } from '../components/ui';
+import { Badge, Button, Chip, GlassCard, ReasonChip, SkeletonCard } from '../components/ui';
+import { COPY } from '../copy';
 import { openArtistPage } from '../lib/creator';
 
 const REGIONS = [
@@ -83,8 +84,14 @@ function readInitialFilters() {
 }
 
 export const BrowsePage: React.FC = () => {
-  const { playSong, currentSong, isPlaying, pauseSong, resumeSong, currentMood } = useApp();
+  const { playSong, currentSong, isPlaying, pauseSong, resumeSong, currentMood, isAuthenticated, addToast } = useApp();
   const initial = useMemo(() => readInitialFilters(), []);
+
+  const [browseView, setBrowseView] = useState<'shelves' | 'catalog'>('shelves');
+  const [shelves, setShelves] = useState<BrowseShelf[]>([]);
+  const [shelvesLoading, setShelvesLoading] = useState(false);
+  const [boostedIds, setBoostedIds] = useState<Set<string>>(() => new Set());
+  const [feedbackBusy, setFeedbackBusy] = useState<string | null>(null);
 
   const [q, setQ] = useState(initial.q);
   const [contentType, setContentType] = useState<'music' | 'islamic'>(initial.type);
@@ -130,6 +137,28 @@ export const BrowsePage: React.FC = () => {
   useEffect(() => {
     catalogApi.genres(contentType).then(setGenres).catch(() => setGenres([]));
   }, [contentType]);
+
+  // Load personalized shelves when authenticated (B61)
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setShelves([]);
+      return;
+    }
+    let active = true;
+    setShelvesLoading(true);
+    browseApi
+      .shelves()
+      .then((res) => {
+        if (active && Array.isArray(res?.shelves)) setShelves(res.shelves);
+      })
+      .catch(() => {
+        if (active) setShelves([]);
+      })
+      .finally(() => {
+        if (active) setShelvesLoading(false);
+      });
+    return () => { active = false; };
+  }, [isAuthenticated]);
 
   // Singers load once
   useEffect(() => {
@@ -234,11 +263,58 @@ export const BrowsePage: React.FC = () => {
       void loadMore();
     }
   }, [visibleSongs.length, hasMore, loading, loadingMore, sourceFilter, lengthFilter]);
-  const togglePlay = (song: any) => {
+  const togglePlay = (song: any, source = 'search') => {
     if (currentSong?.song_id === song.song_id) {
       isPlaying ? pauseSong() : resumeSong();
     } else {
-      playSong(song, 'search', null);
+      playSong({ ...song, artist: song.artist || song.artist_name }, source, song.suggestion_id || null);
+    }
+  };
+
+  const handleShelfFeedback = async (shelfId: string, item: BrowseShelfItem, direction: 'more' | 'less') => {
+    const busyKey = `${shelfId}:${item.song_id}`;
+    if (feedbackBusy === busyKey) return;
+    setFeedbackBusy(busyKey);
+    try {
+      const res = await feedbackApi.taste({ songId: item.song_id, direction, shelfId });
+      const replacements: BrowseShelfItem[] = Array.isArray(res?.replacement_songs) ? res.replacement_songs : [];
+
+      setShelves((prev) =>
+        prev.map((shelf) => {
+          if (shelf.id !== shelfId) return shelf;
+          const existingIds = new Set(shelf.items.map((x) => x.song_id));
+          const fresh = replacements.find((r) => !existingIds.has(r.song_id));
+          if (direction === 'less') {
+            const idx = shelf.items.findIndex((x) => x.song_id === item.song_id);
+            if (idx < 0) return shelf;
+            const nextItems = [...shelf.items];
+            if (fresh) {
+              nextItems.splice(idx, 1, { ...fresh, reason: fresh.reason || 'Swapped for a fresher fit' });
+            } else {
+              nextItems.splice(idx, 1);
+            }
+            return { ...shelf, items: nextItems };
+          }
+          if (fresh) {
+            const idx = shelf.items.findIndex((x) => x.song_id === item.song_id);
+            const nextItems = [...shelf.items];
+            nextItems.splice(idx + 1, 0, { ...fresh, reason: fresh.reason || `More like ${item.title}` });
+            return { ...shelf, items: nextItems };
+          }
+          return shelf;
+        })
+      );
+
+      if (direction === 'more') {
+        setBoostedIds((prev) => new Set(prev).add(item.song_id));
+        addToast({ type: 'success', title: 'Taste tuned', message: COPY.player.moreLikeThis });
+      } else {
+        addToast({ type: 'info', title: 'Shelf updated', message: COPY.player.lessLikeThis });
+      }
+    } catch {
+      addToast({ type: 'error', title: 'Could not update', message: COPY.errors.friendlySave });
+    } finally {
+      setFeedbackBusy(null);
     }
   };
 
@@ -263,8 +339,40 @@ export const BrowsePage: React.FC = () => {
     lengthFilter !== 'all' ||
     sort !== 'popular';
 
+  const showShelves = isAuthenticated && !hasFilter && browseView === 'shelves';
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5 pb-28">
+      {/* Top view switch when authenticated & search bar */}
+      {isAuthenticated && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-bold text-white tracking-tight">Discover</h1>
+            <p className="text-xs text-zinc-400">Personalized shelves tuned by your mood & taste, plus full catalog filters.</p>
+          </div>
+          <div className="inline-flex rounded-xl border border-zinc-800 bg-zinc-900 p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => { clearFilters(); setBrowseView('shelves'); }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition ${
+                showShelves ? 'bg-teal-500 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" /> For You Shelves
+            </button>
+            <button
+              type="button"
+              onClick={() => setBrowseView('catalog')}
+              className={`px-3 py-1.5 rounded-lg font-medium transition ${
+                !showShelves ? 'bg-teal-500 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Full Catalog
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Search + Sort + Music/Islamic toggle */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
@@ -323,6 +431,121 @@ export const BrowsePage: React.FC = () => {
         </div>
       </div>
 
+      {/* B61: 7 Personalized Browse Shelves */}
+      {showShelves ? (
+        <div className="space-y-7">
+          {shelvesLoading ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+              {Array.from({ length: 5 }).map((_, i) => <SkeletonCard key={i} />)}
+            </div>
+          ) : shelves.filter((sh) => sh.items.length > 0).length === 0 ? (
+            <GlassCard className="p-6 text-center space-y-2">
+              <p className="text-sm font-medium text-zinc-200">Play a few songs to unlock your personal shelves.</p>
+              <p className="text-xs text-zinc-400">You can explore everything below in Full Catalog anytime.</p>
+              <Button variant="secondary" size="sm" onClick={() => setBrowseView('catalog')}>
+                Browse Full Catalog
+              </Button>
+            </GlassCard>
+          ) : (
+            shelves
+              .filter((sh) => sh.items.length > 0)
+              .map((shelf) => (
+                <section key={shelf.id} aria-label={shelf.title} className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-base font-semibold text-white">{shelf.title}</h2>
+                    <span className="text-[11px] text-zinc-500">{shelf.items.length} tracks</span>
+                  </div>
+                  <div className="flex gap-3.5 overflow-x-auto pb-2 snap-x">
+                    {shelf.items.map((item) => {
+                      const playingThis = currentSong?.song_id === item.song_id && isPlaying;
+                      const busy = feedbackBusy === `${shelf.id}:${item.song_id}`;
+                      const boosted = boostedIds.has(item.song_id);
+                      const artistName = item.artist_name || 'Unknown Artist';
+                      return (
+                        <GlassCard
+                          key={`${shelf.id}-${item.song_id}`}
+                          className={`w-48 sm:w-52 shrink-0 snap-start p-3 flex flex-col justify-between transition ${
+                            boosted ? 'border-teal-400/50' : ''
+                          }`}
+                        >
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => togglePlay(item, 'shelf')}
+                              aria-label={playingThis ? `Pause ${item.title}` : `Play ${item.title}`}
+                              className="group relative block w-full aspect-square rounded-xl overflow-hidden bg-zinc-800"
+                            >
+                              {item.cover_url ? (
+                                <img src={item.cover_url} alt="" className="w-full h-full object-cover" loading="lazy" />
+                              ) : (
+                                <Music2 className="w-8 h-8 text-zinc-600 absolute inset-0 m-auto" />
+                              )}
+                              <span
+                                className={`absolute inset-0 flex items-center justify-center bg-black/50 transition-opacity ${
+                                  playingThis ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+                                }`}
+                              >
+                                {playingThis ? <Pause className="w-8 h-8 text-white" /> : <Play className="w-8 h-8 text-white" />}
+                              </span>
+                            </button>
+
+                            <h3 className="mt-2.5 text-sm font-semibold text-white truncate" dir="auto" title={item.title}>
+                              {item.title}
+                            </h3>
+                            <button
+                              type="button"
+                              onClick={() => openArtistPage({ artistId: item.artist_id || undefined, artistName })}
+                              className="text-xs text-zinc-400 hover:text-teal-300 hover:underline truncate block max-w-full text-left"
+                              dir="auto"
+                            >
+                              {artistName}
+                            </button>
+
+                            {item.reason && (
+                              <div className="mt-2">
+                                <ReasonChip text={item.reason} />
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="mt-3 pt-2 border-t border-zinc-800/70 flex items-center justify-between gap-1.5">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleShelfFeedback(shelf.id, item, 'more')}
+                              title="More like this"
+                              aria-label={`More like ${item.title}`}
+                              className={`flex-1 inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
+                                boosted
+                                  ? 'border-teal-400/50 bg-teal-500/15 text-teal-300'
+                                  : 'border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:border-teal-500/40 hover:text-teal-300'
+                              }`}
+                            >
+                              <ThumbsUp className="w-3 h-3" />
+                              <span>More</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleShelfFeedback(shelf.id, item, 'less')}
+                              title="Less like this"
+                              aria-label={`Less like ${item.title}`}
+                              className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900/60 px-2 py-1 text-[11px] font-medium text-zinc-400 hover:border-rose-500/40 hover:text-rose-300 transition disabled:opacity-50"
+                            >
+                              <ThumbsDown className="w-3 h-3" />
+                              <span>Less</span>
+                            </button>
+                          </div>
+                        </GlassCard>
+                      );
+                    })}
+                  </div>
+                </section>
+              ))
+          )}
+        </div>
+      ) : (
+      <>
       {/* Category chips (loaded from API) */}
       <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Categories">
         <Chip selected={genre === null} onClick={() => setGenre(null)} className="whitespace-nowrap">
@@ -513,6 +736,8 @@ export const BrowsePage: React.FC = () => {
             )}
           </Button>
         </div>
+      )}
+      </>
       )}
     </div>
   );

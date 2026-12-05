@@ -1,9 +1,13 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { authApi, setToken, moodApi, suggestionsApi, activityApi, prefsApi, billingApi, catalogApi, PlanStateResponse } from '../lib/api';
+import {
+  authApi, setToken, moodApi, suggestionsApi, activityApi, prefsApi, billingApi, catalogApi,
+  profileApi, feedbackApi, nextBrainApi, NextBrainResponse, PlanStateResponse,
+} from '../lib/api';
 import { MOOD_COORDINATES, MoodType } from '../lib/mood';
 import { player } from '../lib/player';
 import { track } from '../lib/events';
 import { isLimitReachedError } from '../lib/planLimits';
+import { isIdleTimeoutReached, shouldPreloadNext } from '../lib/autoplay';
 import {
   setMediaSessionHandlers,
   updateMediaSessionMetadata,
@@ -32,7 +36,7 @@ interface AppContextType {
   isBuffering: boolean;
   progressSec: number;
   volume: number;
-  playSong: (song: any, source?: string, suggestionId?: string | null) => void;
+  playSong: (song: any, source?: string, suggestionId?: string | null, decisionId?: string | null) => void;
   pauseSong: () => void;
   resumeSong: () => void;
   seekSong: (sec: number) => void;
@@ -40,6 +44,16 @@ interface AppContextType {
   previousSong: () => void;
   stopSong: () => void;
   setVolume: (v: number) => void;
+  // Autoplay & Next Song Brain (B63)
+  autoplayEnabled: boolean;
+  setAutoplayEnabled: (enabled: boolean) => void;
+  upNext: NextBrainResponse | null;
+  stillListeningOpen: boolean;
+  confirmStillListening: () => void;
+  dismissStillListening: () => void;
+  playUpNextNow: () => void;
+  dismissUpNext: (notForMe?: boolean) => Promise<void>;
+  setSafetyBlocked: (blocked: boolean) => void;
   // Mood & Suggestions
   currentMood: MoodType;
   accentColor: string;
@@ -86,9 +100,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const skipBusy = useRef(false);
   const tabChannel = useRef<BroadcastChannel | null>(null);
   const isPlayingRef = useRef(false);
+  const currentSongRef = useRef<any | null>(null);
+  const sessionIdRef = useRef<string>(`sess_${Date.now()}`);
+  const currentDecisionIdRef = useRef<string | null>(null);
+  const preloadedForSongRef = useRef<string | null>(null);
+  const excludedUpNextRef = useRef<Set<string>>(new Set());
+  const lastInteractionRef = useRef<number>(Date.now());
+  const safetyBlockedRef = useRef(false);
 
   // Playback
   const [currentSong, setCurrentSong] = useState<any | null>(null);
+  const [autoplayEnabled, setAutoplayEnabled] = useState(true);
+  const [upNext, setUpNext] = useState<NextBrainResponse | null>(null);
+  const [stillListeningOpen, setStillListeningOpen] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [progressSec, setProgressSec] = useState(0);
@@ -142,11 +166,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   async function loadUserData() {
     try {
-      const [mood, sug, prefs, plan] = await Promise.all([
+      const [mood, sug, prefs, plan, prof] = await Promise.all([
         moodApi.current().catch(() => null),
         suggestionsApi.list().catch(() => ({ batch: null, suggestions: [] })),
         prefsApi.get().catch(() => ({ region: 'all' })),
         billingApi.myPlan().catch(() => null),
+        profileApi.get().catch(() => null),
       ]);
       if (mood?.detected_mood) {
         setCurrentMood(mood.detected_mood);
@@ -156,6 +181,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSuggestions(sug.suggestions || []);
       setRegionPrefState(prefs?.region ?? 'all');
       if (plan) setPlanInfo(plan);
+      if (prof && typeof prof.autoplay_enabled === 'boolean') {
+        setAutoplayEnabled(prof.autoplay_enabled);
+      }
     } catch (e) {
       console.error('Failed to load user data', e);
     }
@@ -204,6 +232,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setRegionPrefState('all');
     setPlanInfo(null);
     setLimitReached(null);
+    setUpNext(null);
+    setStillListeningOpen(false);
+    setAutoplayEnabled(true);
+    currentDecisionIdRef.current = null;
+    preloadedForSongRef.current = null;
+    excludedUpNextRef.current.clear();
     addToast({ type: 'info', title: 'Signed out', message: 'Session closed' });
   };
 
@@ -313,9 +347,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const rateSong = async (songId: string, stars: number, suggestionId: string | null = null) => {
+    lastInteractionRef.current = Date.now();
     try {
       await activityApi.rate(songId, stars, suggestionId);
-      if (stars >= 4) track('like', { song_id: songId, suggestion_id: suggestionId, value: stars });
+      if (stars >= 4) {
+        track('like', { song_id: songId, suggestion_id: suggestionId, value: stars });
+        if (currentSongRef.current?.song_id === songId && currentDecisionIdRef.current) {
+          void nextBrainApi.outcome(currentDecisionIdRef.current, { liked: true }).catch(() => {});
+        }
+      }
       addToast({ type: 'success', title: `Rated ${stars}★`, message: 'Rating saved' });
       if (tourStep === 4) setTourStep(5);
     } catch (e: any) {
@@ -323,8 +363,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // ---------- Playback (unified player, task B11) ----------
-  const playSong = useCallback((song: any, source = 'suggestion', suggestionId: string | null = null) => {
+  // ---------- Playback (unified player, task B11 + B63) ----------
+  const playSong = useCallback((song: any, source = 'suggestion', suggestionId: string | null = null, decisionId: string | null = null) => {
+    lastInteractionRef.current = Date.now();
+    currentSongRef.current = song;
+    currentDecisionIdRef.current = decisionId ?? (song?.decision_id || null);
+    preloadedForSongRef.current = null;
+    setUpNext(null);
     setCurrentSong(song);
     setCurrentSource(source);
     setCurrentSuggestionId(suggestionId);
@@ -345,12 +390,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [suggestions, tourStep]);
 
   const pauseSong = () => {
+    lastInteractionRef.current = Date.now();
     setIsPlaying(false);
     player.pause();
   };
 
   const resumeSong = () => {
     if (!currentSong) return;
+    lastInteractionRef.current = Date.now();
     setIsPlaying(true);
     player.resume(currentSong);
   };
@@ -359,6 +406,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // so it does not affect mood detection.
   const stopSong = () => {
     player.stop();
+    currentSongRef.current = null;
+    currentDecisionIdRef.current = null;
+    preloadedForSongRef.current = null;
+    setUpNext(null);
+    setStillListeningOpen(false);
     setIsPlaying(false);
     setIsBuffering(false);
     setProgressSec(0);
@@ -367,47 +419,68 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const seekSong = (sec: number) => {
+    lastInteractionRef.current = Date.now();
     setProgressSec(sec);
     player.seek(sec);
   };
 
   const setVolume = (v: number) => {
+    lastInteractionRef.current = Date.now();
     setVolumeState(v);
     player.setVolume(v);
   };
 
   const skipSong = async () => {
-  if (!currentSong || skipBusy.current) return;
-  skipBusy.current = true;
-  try {
-    // B22: record skip FIRST so if 402 LIMIT_REACHED is returned, the current song keeps playing
+    if (!currentSong || skipBusy.current) return;
+    lastInteractionRef.current = Date.now();
+    skipBusy.current = true;
+    const decId = currentDecisionIdRef.current;
     try {
-      await activityApi.recordPlay({
-        songId: currentSong.song_id,
-        listenedSec: progressSec,
-        completed: false,
-        source: currentSource,
-        suggestionId: currentSuggestionId,
-      });
-    } catch (e: any) {
-      if (isLimitReachedError(e)) {
-        void refreshPlan();
-        return;
+      // B22: record skip FIRST so if 402 LIMIT_REACHED is returned, the current song keeps playing
+      try {
+        await activityApi.recordPlay({
+          songId: currentSong.song_id,
+          listenedSec: progressSec,
+          completed: false,
+          source: currentSource,
+          suggestionId: currentSuggestionId,
+          decisionId: decId,
+        });
+      } catch (e: any) {
+        if (isLimitReachedError(e)) {
+          void refreshPlan();
+          return;
+        }
       }
+      if (decId) {
+        void nextBrainApi.outcome(decId, {
+          completed: false,
+          listened_sec: progressSec,
+          liked: false,
+        }).catch(() => {});
+      }
+      player.stop();
+      setIsPlaying(false);
+      track('skip', { song_id: currentSong.song_id, suggestion_id: currentSuggestionId, value: progressSec });
+      void refreshPlan();
+      if (safetyBlockedRef.current) return;
+
+      const idx = suggestions.findIndex((s) => s.song_id === currentSong.song_id);
+      if (idx >= 0 && idx < suggestions.length - 1) {
+        playSong(suggestions[idx + 1], 'suggestion', suggestions[idx + 1].suggestion_id);
+      } else if (autoplayEnabled && upNext?.next_song) {
+        playSong(
+          { ...upNext.next_song, artist: upNext.next_song.artist_name },
+          'autoplay',
+          null,
+          upNext.decision_id
+        );
+      }
+      if (tourStep === 3) setTourStep(4);
+    } finally {
+      skipBusy.current = false;
     }
-    player.stop();
-    setIsPlaying(false);
-    track('skip', { song_id: currentSong.song_id, suggestion_id: currentSuggestionId, value: progressSec });
-    void refreshPlan();
-    const idx = suggestions.findIndex((s) => s.song_id === currentSong.song_id);
-    if (idx >= 0 && idx < suggestions.length - 1) {
-      playSong(suggestions[idx + 1], 'suggestion', suggestions[idx + 1].suggestion_id);
-    }
-    if (tourStep === 3) setTourStep(4);
-  } finally {
-    skipBusy.current = false;
-  }
-};
+  };
 
   const previousSong = () => {
     if (!currentSong) return;
@@ -430,6 +503,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       onBuffering: (buffering) => setIsBuffering(buffering),
       onEnded: () => {
         if (!currentSong) return;
+        const decId = currentDecisionIdRef.current;
         track('play_end', { song_id: currentSong.song_id, suggestion_id: currentSuggestionId, value: currentSong.duration_sec });
         activityApi.recordPlay({
           songId: currentSong.song_id,
@@ -437,12 +511,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           completed: true,
           source: currentSource,
           suggestionId: currentSuggestionId,
+          decisionId: decId,
         }).catch(() => {});
+        if (decId) {
+          void nextBrainApi.outcome(decId, {
+            completed: true,
+            listened_sec: currentSong.duration_sec || progressSec,
+            liked: false,
+          }).catch(() => {});
+        }
         setIsPlaying(false);
         setProgressSec(0);
+        if (safetyBlockedRef.current) return;
+        if (isIdleTimeoutReached(lastInteractionRef.current)) {
+          setStillListeningOpen(true);
+          return;
+        }
+        if (autoplayEnabled && upNext?.next_song) {
+          playSong(
+            { ...upNext.next_song, artist: upNext.next_song.artist_name },
+            'autoplay',
+            null,
+            upNext.decision_id
+          );
+          return;
+        }
         const idx = suggestions.findIndex((s) => s.song_id === currentSong.song_id);
         if (idx >= 0 && idx < suggestions.length - 1) {
-         playSong(suggestions[idx + 1], 'suggestion', suggestions[idx + 1].suggestion_id);
+          playSong(suggestions[idx + 1], 'suggestion', suggestions[idx + 1].suggestion_id);
         }
       },
       onError: (title, message, shouldAdvance) => {
@@ -457,7 +553,113 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsPlaying(false);
       },
     });
-  }, [currentSong, currentSource, currentSuggestionId, suggestions, playSong, addToast]);
+  }, [currentSong, currentSource, currentSuggestionId, suggestions, autoplayEnabled, upNext, progressSec, playSong, addToast]);
+
+  // B63: Predict and preload Next Song Brain pick at 70% playback progress
+  useEffect(() => {
+    if (!isPlaying || !currentUser || !autoplayEnabled || !currentSong?.song_id || safetyBlockedRef.current) {
+      return;
+    }
+    const dur = Number(currentSong.duration_sec || player.getDuration() || 180);
+    if (preloadedForSongRef.current === currentSong.song_id || !shouldPreloadNext(progressSec, dur)) {
+      return;
+    }
+    preloadedForSongRef.current = currentSong.song_id;
+    const targetId = currentSong.song_id;
+    nextBrainApi
+      .predict({
+        current_song_id: targetId,
+        session_id: sessionIdRef.current,
+        exclude_song_ids: Array.from(excludedUpNextRef.current).slice(0, 30),
+      })
+      .then((res) => {
+        if (currentSongRef.current?.song_id !== targetId || !res?.next_song) return;
+        setUpNext(res);
+        player.preloadNext(res.next_song);
+      })
+      .catch(() => {});
+  }, [isPlaying, currentUser, autoplayEnabled, currentSong?.song_id, currentSong?.duration_sec, progressSec]);
+
+  const playUpNextNow = useCallback(() => {
+    if (!upNext?.next_song) return;
+    lastInteractionRef.current = Date.now();
+    playSong(
+      { ...upNext.next_song, artist: upNext.next_song.artist_name },
+      'autoplay',
+      null,
+      upNext.decision_id
+    );
+  }, [upNext, playSong]);
+
+  const dismissUpNext = useCallback(async (notForMe = false) => {
+    if (!upNext?.next_song) return;
+    lastInteractionRef.current = Date.now();
+    const skippedId = upNext.next_song.song_id;
+    excludedUpNextRef.current.add(skippedId);
+    if (upNext.decision_id) {
+      void nextBrainApi.outcome(upNext.decision_id, { completed: false, listened_sec: 0, liked: false }).catch(() => {});
+    }
+    if (notForMe) {
+      void feedbackApi.taste({ songId: skippedId, direction: 'less' }).catch(() => {});
+      addToast({ type: 'info', title: 'Up Next updated', message: 'We will pick something else instead.' });
+    }
+    const nextAlt = upNext.alternates?.find((a) => !excludedUpNextRef.current.has(a.song_id));
+    if (nextAlt) {
+      const rest = upNext.alternates.filter((a) => a.song_id !== nextAlt.song_id);
+      setUpNext({
+        ...upNext,
+        next_song: nextAlt,
+        alternates: rest,
+        reason: `Swapped in (${upNext.content_type_locked === 'islamic' ? 'Devotional' : 'Music'})`,
+      });
+      player.preloadNext(nextAlt);
+      return;
+    }
+    setUpNext(null);
+    if (!currentSongRef.current?.song_id) return;
+    try {
+      const fresh = await nextBrainApi.predict({
+        current_song_id: currentSongRef.current.song_id,
+        session_id: sessionIdRef.current,
+        exclude_song_ids: Array.from(excludedUpNextRef.current).slice(0, 30),
+      });
+      if (fresh?.next_song) {
+        setUpNext(fresh);
+        player.preloadNext(fresh.next_song);
+      }
+    } catch {
+      // keep cleared
+    }
+  }, [upNext, addToast]);
+
+  const confirmStillListening = useCallback(() => {
+    lastInteractionRef.current = Date.now();
+    setStillListeningOpen(false);
+    if (autoplayEnabled && upNext?.next_song) {
+      playSong(
+        { ...upNext.next_song, artist: upNext.next_song.artist_name },
+        'autoplay',
+        null,
+        upNext.decision_id
+      );
+    } else if (currentSongRef.current) {
+      setIsPlaying(true);
+      player.resume(currentSongRef.current);
+    }
+  }, [autoplayEnabled, upNext, playSong]);
+
+  const dismissStillListening = useCallback(() => {
+    lastInteractionRef.current = Date.now();
+    setStillListeningOpen(false);
+  }, []);
+
+  const setSafetyBlocked = useCallback((blocked: boolean) => {
+    safetyBlockedRef.current = blocked;
+    if (blocked) {
+      player.pause();
+      setIsPlaying(false);
+    }
+  }, []);
 
 
   // B14: tell the user when the network drops or returns
@@ -594,6 +796,15 @@ useEffect(() => {
         previousSong,
         stopSong,
         setVolume,
+        autoplayEnabled,
+        setAutoplayEnabled,
+        upNext,
+        stillListeningOpen,
+        confirmStillListening,
+        dismissStillListening,
+        playUpNextNow,
+        dismissUpNext,
+        setSafetyBlocked,
         currentMood,
         accentColor,
         latestMoodScore,
