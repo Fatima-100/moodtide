@@ -13,6 +13,7 @@ import { MOOD_KEYS, MOOD_META, type MoodType } from '../lib/mood';
 import { useI18n } from '../i18n';
 import { buildMoodProposalLine, pickQuestionText } from '../lib/conversationUtils';
 import { Badge, BreathingOrb, Button, GlassCard, ReasonChip, SkeletonCard } from '../components/ui';
+import { VoiceCheckinPanel } from '../components/VoiceCheckinPanel';
 import { COPY } from '../copy';
 
 interface MoodConversationPageProps {
@@ -433,6 +434,17 @@ export const MoodConversationPage: React.FC<MoodConversationPageProps> = ({ onDo
           </div>
         </GlassCard>
       ) : null}
+
+      {!loading && !result && !safetyOpen && (
+        <VoiceCheckinPanel
+          onSafetyTriggered={handleSafetyStop}
+          onResult={(voiceRes) => {
+            setVoiceMode(true);
+            setResult(voiceRes);
+            setQuestion(null);
+          }}
+        />
+      )}
     </div>
   );
 };

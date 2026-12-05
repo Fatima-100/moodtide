@@ -780,6 +780,23 @@ export const promptPlaylistApi = {
     }),
 };
 
+export interface VoiceCheckinResponse {
+  safety_triggered: boolean;
+  proposed_mood: string | null;
+  confidence?: number;
+  ai_assisted?: boolean;
+  reasons?: string[];
+  vector?: Record<string, number>;
+}
+
+export const voiceCheckinApi = {
+  submit: (transcript: string) =>
+    request<VoiceCheckinResponse>('/mood/voice-checkin', {
+      method: 'POST',
+      body: JSON.stringify({ transcript }),
+    }),
+};
+
 export const feedApi = {
   clips: (params?: { limit?: number; cursor?: string | null; mood?: string | null }) => {
     const qs = new URLSearchParams();
