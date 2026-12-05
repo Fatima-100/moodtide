@@ -23,7 +23,7 @@ interface AppContextType {
   currentUser: any | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<boolean>;
+  login: (email: string, password: string, staySignedIn?: boolean) => Promise<boolean>;
   register: (username: string, email: string, password: string) => Promise<boolean>;
   logout: () => Promise<void>;
   // Playback
@@ -161,9 +161,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }
 
-  const login = async (email: string, password: string) => {
+  const login = async (email: string, password: string, staySignedIn = true) => {
     try {
-      const { token, user } = await authApi.login(email, password);
+      const { token, user } = await authApi.login(email, password, staySignedIn);
       setToken(token);
       setCurrentUser(user);
       await loadUserData();
