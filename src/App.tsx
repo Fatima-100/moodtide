@@ -50,6 +50,7 @@ const InboxPage = lazy(() => import('./pages/InboxPage').then((m) => ({ default:
 const PublicPlaylistPage = lazy(() => import('./pages/PublicPlaylistPage').then((m) => ({ default: m.PublicPlaylistPage })));
 const DiscoverPlaylistsPage = lazy(() => import('./pages/DiscoverPlaylistsPage').then((m) => ({ default: m.DiscoverPlaylistsPage })));
 const ListeningRoomPage = lazy(() => import('./pages/ListeningRoomPage').then((m) => ({ default: m.ListeningRoomPage })));
+const PrivacyEthicsPage = lazy(() => import('./pages/PrivacyEthicsPage').then((m) => ({ default: m.PrivacyEthicsPage })));
 
 const RouteFallback: React.FC = () => (
   <div className="max-w-7xl mx-auto px-6 py-12 space-y-4">
@@ -161,6 +162,9 @@ const MainLayout: React.FC = () => {
       />
 
       <main id="main-content" tabIndex={-1} className="flex-1 relative z-10 pb-40 sm:pb-28">
+        <div role="status" aria-live="polite" className="sr-only">
+          Viewing {currentTab}
+        </div>
         <Suspense fallback={<RouteFallback />}>
           {currentTab === 'player' && <PlayerHome onNavigateTab={handleTabChange} />}
           {currentTab === 'clips' && <ClipsFeedPage />}
@@ -215,6 +219,12 @@ const MainLayout: React.FC = () => {
           {currentTab === 'directory' && <DirectoryPage onBack={() => handleTabChange('wellbeing')} />}
           {currentTab === 'programs' && <ProgramsPage onNavigateTab={handleTabChange} />}
           {currentTab === 'privacy' && <PrivacyDashboardPage />}
+          {currentTab === 'ethics' && (
+            <PrivacyEthicsPage
+              onOpenPrivacy={() => handleTabChange('privacy')}
+              onOpenSafety={() => handleTabChange('safety')}
+            />
+          )}
           {currentTab === 'friends' && (
             <FriendsPage
               inviteToken={inviteToken}
@@ -233,7 +243,7 @@ const MainLayout: React.FC = () => {
         </Suspense>
       </main>
 
-      <Footer />
+      <Footer onNavigateTab={handleTabChange} />
       <PlayerBar />
       <FeedbackWidget page={currentTab} />
       <UpgradeModal onSeePremium={() => setCurrentTab('pricing')} />

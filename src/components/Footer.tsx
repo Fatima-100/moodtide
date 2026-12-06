@@ -1,7 +1,11 @@
 import React from 'react';
 import { useViewMode } from '../lib/viewMode';
 
-export const Footer: React.FC = () => {
+interface FooterProps {
+  onNavigateTab?: (tab: string) => void;
+}
+
+export const Footer: React.FC<FooterProps> = ({ onNavigateTab }) => {
   const { simple } = useViewMode();
 
   return (
@@ -12,7 +16,27 @@ export const Footer: React.FC = () => {
             ? 'MoodTide — music recommendations powered by your mood.'
             : 'MoodTide · Real API + SQL Server · Mood-aware suggestion engine'}
         </p>
-        <p className="text-zinc-600">© {new Date().getFullYear()} MoodTide</p>
+        <div className="flex flex-wrap items-center gap-4">
+          {onNavigateTab && (
+            <>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('ethics')}
+                className="text-zinc-400 hover:text-teal-300 underline-offset-4 hover:underline"
+              >
+                Privacy &amp; Ethics
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('safety')}
+                className="text-emerald-300/90 hover:text-emerald-200 underline-offset-4 hover:underline"
+              >
+                I need help now
+              </button>
+            </>
+          )}
+          <p className="text-zinc-600">© {new Date().getFullYear()} MoodTide</p>
+        </div>
       </div>
     </footer>
   );
