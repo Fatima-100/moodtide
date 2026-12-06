@@ -42,6 +42,7 @@ const MoodConversationPage = lazy(() => import('./pages/MoodConversationPage').t
 const WellbeingPage = lazy(() => import('./pages/WellbeingPage').then((m) => ({ default: m.WellbeingPage })));
 const DirectoryPage = lazy(() => import('./pages/DirectoryPage').then((m) => ({ default: m.DirectoryPage })));
 const ProgramsPage = lazy(() => import('./pages/ProgramsPage').then((m) => ({ default: m.ProgramsPage })));
+const PrivacyDashboardPage = lazy(() => import('./pages/PrivacyDashboardPage').then((m) => ({ default: m.PrivacyDashboardPage })));
 
 const RouteFallback: React.FC = () => (
   <div className="max-w-7xl mx-auto px-6 py-12 space-y-4">
@@ -147,7 +148,12 @@ const MainLayout: React.FC = () => {
             />
           )}
           {currentTab === 'pricing' && <PricingPage />}
-          {currentTab === 'account' && <AccountPage onGoPricing={() => setCurrentTab('pricing')} />}
+          {currentTab === 'account' && (
+            <AccountPage
+              onGoPricing={() => setCurrentTab('pricing')}
+              onGoPrivacy={() => handleTabChange('privacy')}
+            />
+          )}
           {currentTab === 'breathing' && <BreathingBreakPage onBack={() => handleTabChange('player')} />}
           {currentTab === 'history' && <HistoryPage />}
           {currentTab === 'profile' && <ProfileStatsPage />}
@@ -161,6 +167,7 @@ const MainLayout: React.FC = () => {
           {currentTab === 'wellbeing' && <WellbeingPage onNavigateTab={handleTabChange} />}
           {currentTab === 'directory' && <DirectoryPage onBack={() => handleTabChange('wellbeing')} />}
           {currentTab === 'programs' && <ProgramsPage onNavigateTab={handleTabChange} />}
+          {currentTab === 'privacy' && <PrivacyDashboardPage />}
           {currentTab === 'admin' && isAdmin && <AdminDashboard />}
         </Suspense>
       </main>

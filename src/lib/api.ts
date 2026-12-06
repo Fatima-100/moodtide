@@ -954,6 +954,53 @@ export const programsApi = {
     ),
 };
 
+export interface PrivacyOverviewResponse {
+  is_under_18: boolean;
+  settings: {
+    history_paused: boolean;
+    personalise_with_status: boolean;
+    prayer_aware: boolean;
+    profile_visibility: 'friends_only' | 'public';
+    autoplay_enabled: boolean;
+    autoplay_library_only: boolean;
+    keep_raw_answers: boolean;
+    use_for_calmer_music: boolean;
+  };
+  counts: {
+    history_count: number;
+    conversation_count: number;
+    journal_count: number;
+    wellbeing_count: number;
+  };
+  inferred: {
+    styles: Array<{ style_key: string; score: number; hidden: boolean }>;
+    context_rules: Array<{ context_name: string; weight: number; confirmed_count: number; rejected_count: number }>;
+    traits: Array<{ trait_key: string; value: any }>;
+  };
+}
+
+export const privacyApi = {
+  overview: () => request<PrivacyOverviewResponse>('/privacy/overview'),
+  updateSettings: (payload: {
+    history_paused?: boolean;
+    personalise_with_status?: boolean;
+    prayer_aware?: boolean;
+    profile_visibility?: 'friends_only' | 'public';
+    keep_raw_answers?: boolean;
+    use_for_calmer_music?: boolean;
+  }) =>
+    request<{ ok: boolean; under_18_enforced: boolean; settings: Record<string, any> }>('/privacy/settings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  exportAll: () => request<any>('/privacy/export'),
+  deleteAccount: (password: string) =>
+    request<{ ok: boolean; deleted: boolean }>('/privacy/account', {
+      method: 'DELETE',
+      body: JSON.stringify({ password }),
+    }),
+};
+
 export const feedApi = {
   clips: (params?: { limit?: number; cursor?: string | null; mood?: string | null }) => {
     const qs = new URLSearchParams();

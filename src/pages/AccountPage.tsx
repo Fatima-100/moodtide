@@ -14,8 +14,11 @@ const PRAYER_CITIES = [
   'Lahore', 'Karachi', 'Islamabad', 'Rawalpindi', 'Peshawar', 'Quetta', 'Multan', 'Faisalabad',
 ] as const;
 
-/** Account, Plan Usage, Invoices & Settings page (tasks B25, B36, B58, B65). */
-export const AccountPage: React.FC<{ onGoPricing: () => void }> = ({ onGoPricing }) => {
+/** Account, Plan Usage, Invoices & Settings page (tasks B25, B36, B58, B65, B84). */
+export const AccountPage: React.FC<{ onGoPricing: () => void; onGoPrivacy?: () => void }> = ({
+  onGoPricing,
+  onGoPrivacy,
+}) => {
   const {
     currentUser, isAuthenticated, planInfo, refreshPlan, regionPref, setRegionPref,
     logout, addToast, setAutoplayEnabled,
@@ -124,9 +127,16 @@ export const AccountPage: React.FC<{ onGoPricing: () => void }> = ({ onGoPricing
             </div>
           </div>
         </div>
-        <Button variant="danger" size="sm" onClick={() => void logout()}>
-          <LogOut className="w-4 h-4" /> {t('nav.signOut')}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {onGoPrivacy && (
+            <Button variant="secondary" size="sm" onClick={onGoPrivacy}>
+              Privacy &amp; Data
+            </Button>
+          )}
+          <Button variant="danger" size="sm" onClick={() => void logout()}>
+            <LogOut className="w-4 h-4" /> {t('nav.signOut')}
+          </Button>
+        </div>
       </Card>
 
       {/* Plan & Usage */}
