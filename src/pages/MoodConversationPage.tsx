@@ -18,11 +18,12 @@ import { COPY } from '../copy';
 
 interface MoodConversationPageProps {
   onDone: () => void;
+  onOpenSafety?: () => void;
 }
 
 const WEATHER_ICONS = [Sun, Cloud, CloudRain, Zap, Wind];
 
-export const MoodConversationPage: React.FC<MoodConversationPageProps> = ({ onDone }) => {
+export const MoodConversationPage: React.FC<MoodConversationPageProps> = ({ onDone, onOpenSafety }) => {
   const {
     isAuthenticated,
     playSong,
@@ -80,6 +81,10 @@ export const MoodConversationPage: React.FC<MoodConversationPageProps> = ({ onDo
   const handleSafetyStop = () => {
     pauseSong();
     setSafetyBlocked(true);
+    if (onOpenSafety) {
+      onOpenSafety();
+      return;
+    }
     setSafetyOpen(true);
   };
 

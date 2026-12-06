@@ -797,6 +797,210 @@ export const voiceCheckinApi = {
     }),
 };
 
+export interface WellbeingConsent {
+  consented: boolean;
+  age_18_confirmed: boolean;
+  keep_raw_answers: boolean;
+  use_for_calmer_music: boolean;
+  disclaimer?: string;
+}
+
+export interface GentleCheckResult {
+  check_id: string;
+  level: 'gentle';
+  score: number;
+  band: 'doing_okay' | 'bit_stretched' | 'carrying_a_lot';
+  label: string;
+  summary: string;
+  offer_level_2: boolean;
+  disclaimer: string;
+}
+
+export interface QuestionnaireResult {
+  safety_triggered: boolean;
+  check_id?: string;
+  level?: 'phq2' | 'phq9' | 'gad2' | 'gad7';
+  score?: number | null;
+  band?: string | null;
+  needs_full_check?: boolean;
+  next_level?: 'phq9' | 'gad7' | null;
+  summary?: string;
+  disclaimer?: string;
+}
+
+export interface WellbeingCheckSummary {
+  check_id: string;
+  level: string;
+  score: number | null;
+  band: string | null;
+  created_at: string;
+}
+
+export interface KindnessSuggestion {
+  key: string;
+  title: string;
+  body: string;
+  action_type: string;
+}
+
+export interface DirectoryEntry {
+  id: string;
+  name: string;
+  role: string;
+  city: string;
+  languages: string[];
+  mode: string[];
+  booking_url?: string;
+  contact_email?: string;
+  is_sample?: boolean;
+}
+
+export interface DirectoryResponse {
+  notice: string;
+  entries: DirectoryEntry[];
+}
+
+export const wellbeingApi = {
+  safetyResources: (country = 'PK') =>
+    request<any>(`/wellbeing/safety-resources?country=${encodeURIComponent(country)}`),
+  getConsent: () => request<WellbeingConsent>('/wellbeing/consent'),
+  saveConsent: (payload: {
+    age_18_confirmed: boolean;
+    keep_raw_answers: boolean;
+    use_for_calmer_music: boolean;
+  }) =>
+    request<WellbeingConsent>('/wellbeing/consent', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  submitGentle: (payload: { sleep: number; energy: number; connection: number; overwhelmed: number }) =>
+    request<GentleCheckResult>('/wellbeing/gentle', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  submitQuestionnaire: (payload: {
+    level: 'phq2' | 'phq9' | 'gad2' | 'gad7';
+    answers: number[];
+    country?: string;
+  }) =>
+    request<QuestionnaireResult>('/wellbeing/questionnaire', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  history: () =>
+    request<{ count: number; checks: WellbeingCheckSummary[]; disclaimer: string }>('/wellbeing/history'),
+  suggestions: () =>
+    request<{ count: number; suggestions: KindnessSuggestion[] }>('/wellbeing/suggestions'),
+  dismissSuggestion: (key: string, mode: 'snooze' | 'never') =>
+    request<{ ok: boolean; suggestion_key: string; mode: string }>(
+      `/wellbeing/suggestions/${encodeURIComponent(key)}/dismiss`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ mode }),
+      }
+    ),
+  directory: (params?: { city?: string; language?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.city && params.city !== 'All') qs.set('city', params.city);
+    if (params?.language && params.language !== 'All') qs.set('language', params.language);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<DirectoryResponse>(`/wellbeing/directory${suffix}`);
+  },
+  exportData: () => request<any>('/wellbeing/export'),
+  deleteData: () => request<{ ok: boolean; deleted_checks: number }>('/wellbeing/data', { method: 'DELETE' }),
+};
+
+export interface GoalProgramDay {
+  day: number;
+  title: string;
+  mood: string;
+  activity: string;
+}
+
+export interface GoalProgram {
+  program_id: string;
+  slug: string;
+  title: string;
+  description: string;
+  days_count: number;
+  is_premium: boolean;
+  free_preview_days: number;
+  schedule: GoalProgramDay[];
+  enrolled: boolean;
+  current_day: number;
+  completed_days: number[];
+  completed_at: string | null;
+}
+
+export interface ProgramsListResponse {
+  has_premium: boolean;
+  programs: GoalProgram[];
+}
+
+export const programsApi = {
+  list: () => request<ProgramsListResponse>('/programs'),
+  enroll: (programId: string) =>
+    request<{ ok: boolean; program_id: string; progress: any }>(
+      `/programs/${encodeURIComponent(programId)}/enroll`,
+      { method: 'POST' }
+    ),
+  completeDay: (programId: string, day: number) =>
+    request<{ ok: boolean; finished: boolean; progress: any }>(
+      `/programs/${encodeURIComponent(programId)}/complete-day`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ day }),
+      }
+    ),
+};
+
+export interface PrivacyOverviewResponse {
+  is_under_18: boolean;
+  settings: {
+    history_paused: boolean;
+    personalise_with_status: boolean;
+    prayer_aware: boolean;
+    profile_visibility: 'friends_only' | 'public';
+    autoplay_enabled: boolean;
+    autoplay_library_only: boolean;
+    keep_raw_answers: boolean;
+    use_for_calmer_music: boolean;
+  };
+  counts: {
+    history_count: number;
+    conversation_count: number;
+    journal_count: number;
+    wellbeing_count: number;
+  };
+  inferred: {
+    styles: Array<{ style_key: string; score: number; hidden: boolean }>;
+    context_rules: Array<{ context_name: string; weight: number; confirmed_count: number; rejected_count: number }>;
+    traits: Array<{ trait_key: string; value: any }>;
+  };
+}
+
+export const privacyApi = {
+  overview: () => request<PrivacyOverviewResponse>('/privacy/overview'),
+  updateSettings: (payload: {
+    history_paused?: boolean;
+    personalise_with_status?: boolean;
+    prayer_aware?: boolean;
+    profile_visibility?: 'friends_only' | 'public';
+    keep_raw_answers?: boolean;
+    use_for_calmer_music?: boolean;
+  }) =>
+    request<{ ok: boolean; under_18_enforced: boolean; settings: Record<string, any> }>('/privacy/settings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  exportAll: () => request<any>('/privacy/export'),
+  deleteAccount: (password: string) =>
+    request<{ ok: boolean; deleted: boolean }>('/privacy/account', {
+      method: 'DELETE',
+      body: JSON.stringify({ password }),
+    }),
+};
+
 export const feedApi = {
   clips: (params?: { limit?: number; cursor?: string | null; mood?: string | null }) => {
     const qs = new URLSearchParams();

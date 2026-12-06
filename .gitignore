@@ -21,3 +21,6 @@ moodtide-demo.zip
 # B48: Playwright test outputs
 playwright-report/
 test-results/
+
+# Local Netlify folder
+.netlify

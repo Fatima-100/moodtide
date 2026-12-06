@@ -11,11 +11,29 @@ import {
   journalApi,
   moodConversationApi,
   nextBrainApi,
+  privacyApi,
   profileStatsApi,
+  programsApi,
   promptPlaylistApi,
   setToken,
   voiceCheckinApi,
+  wellbeingApi,
 } from '../lib/api';
+import { AppProvider } from '../context/AppContext';
+import { SafetyHelpPage } from '../pages/SafetyHelpPage';
+import {
+  buildSmsUrl,
+  buildWhatsAppUrl,
+  getOfflineSafetyResources,
+  loadMyPeople,
+  saveMyPeople,
+} from '../lib/safetyOffline';
+import {
+  GAD7_QUESTIONS,
+  GENTLE_QUESTIONS,
+  PHQ9_QUESTIONS,
+  WELLBEING_DISCLAIMER,
+} from '../lib/wellbeingQuestions';
 import { Button, Toast, BreathingOrb, UndoToast } from '../components/ui';
 import { COPY } from '../copy';
 import { evaluatePasswordStrength, isUnder18AgeBand } from '../lib/passwordStrength';
@@ -558,5 +576,96 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
     for (const ex of PROMPT_EXAMPLES) {
       expect(ex.trim().length).toBeGreaterThan(5);
     }
+  });
+
+  it('34. safetyOffline provides verified PK & INTL crisis resources completely offline', () => {
+    const pk = getOfflineSafetyResources('PK');
+    expect(pk.emergency_number).toBe('1122');
+    expect(pk.helplines.some((h) => h.phone === '0311-7786264')).toBe(true);
+    const intl = getOfflineSafetyResources('INTL');
+    expect(intl.helplines.length).toBeGreaterThan(0);
+  });
+
+  it('35. My People local storage enforces 3-contact cap and formats SMS/WhatsApp drafts', () => {
+    const store = new Map<string, string>();
+    const mockStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+    };
+    const saved = saveMyPeople(
+      [
+        { id: '1', name: 'Amna', phone: '0300-1112223' },
+        { id: '2', name: 'Zain', phone: '0300-2223334' },
+        { id: '3', name: 'Fatima', phone: '0300-3334445' },
+        { id: '4', name: 'Extra', phone: '0300-4445556' },
+      ],
+      mockStorage
+    );
+    expect(saved).toHaveLength(3);
+    expect(loadMyPeople(mockStorage)).toHaveLength(3);
+    expect(buildSmsUrl('0300-1112223')).toMatch(/^sms:03001112223\?body=/);
+    expect(buildWhatsAppUrl('0300-1112223')).toMatch(/^https:\/\/wa\.me\/923001112223\?text=/);
+  });
+
+  it('36. wellbeingQuestions exposes exact counts and non-diagnostic disclaimers', () => {
+    expect(GENTLE_QUESTIONS).toHaveLength(4);
+    expect(PHQ9_QUESTIONS).toHaveLength(9);
+    expect(GAD7_QUESTIONS).toHaveLength(7);
+    expect(WELLBEING_DISCLAIMER.en.toLowerCase()).toContain('not a diagnosis');
+    expect(WELLBEING_DISCLAIMER.ur.length).toBeGreaterThan(10);
+  });
+
+  it('37. Block 15 APIs call wellbeing, programs, and privacy endpoints accurately', async () => {
+    const calls: Array<{ url: string; method: string; body?: string }> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({
+        url: String(input),
+        method: init?.method || 'GET',
+        body: init?.body ? String(init.body) : undefined,
+      });
+      return new Response(JSON.stringify({ ok: true, programs: [], checks: [], entries: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      await wellbeingApi.saveConsent({ age_18_confirmed: true, keep_raw_answers: false, use_for_calmer_music: true });
+      await wellbeingApi.submitGentle({ sleep: 3, energy: 3, connection: 4, overwhelmed: 2 });
+      await wellbeingApi.submitQuestionnaire({ level: 'phq2', answers: [1, 1] });
+      await programsApi.enroll('prog_calm_7');
+      await programsApi.completeDay('prog_calm_7', 1);
+      await privacyApi.overview();
+      await privacyApi.exportAll();
+
+      expect(calls.map((c) => c.url)).toEqual([
+        '/api/wellbeing/consent',
+        '/api/wellbeing/gentle',
+        '/api/wellbeing/questionnaire',
+        '/api/programs/prog_calm_7/enroll',
+        '/api/programs/prog_calm_7/complete-day',
+        '/api/privacy/overview',
+        '/api/privacy/export',
+      ]);
+      expect(calls[3].method).toBe('POST');
+      expect(JSON.parse(calls[4].body || '{}')).toEqual({ day: 1 });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('38. SafetyHelpPage renders offline 1122 tel link and handles Return to Home cleanly', () => {
+    localStorage.removeItem('moodtide_token');
+    const onReturn = vi.fn();
+    render(
+      <AppProvider>
+        <SafetyHelpPage onReturnHome={onReturn} />
+      </AppProvider>
+    );
+    const telLink = screen.getByRole('link', { name: /Call Local Emergency/i });
+    expect(telLink.getAttribute('href')).toBe('tel:1122');
+    fireEvent.click(screen.getByRole('button', { name: /Return to Home/i }));
+    expect(onReturn).toHaveBeenCalledTimes(1);
   });
 });

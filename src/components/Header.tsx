@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Waves, User as UserIcon, Shield, ChevronDown, HelpCircle, LogOut, LogIn, Crown, Settings, Mic2, Menu, X, Sun, Moon, Wind, History, BarChart3 } from 'lucide-react';
+import { Waves, User as UserIcon, Shield, ChevronDown, HelpCircle, LogOut, LogIn, Crown, Settings, Mic2, Menu, X, Sun, Moon, Wind, History, BarChart3, HeartHandshake, CalendarCheck, ShieldCheck } from 'lucide-react';
 import { useViewMode } from '../lib/viewMode';
 import { formatLimitMeter } from '../lib/planLimits';
 import { useI18n } from '../i18n';
@@ -229,11 +229,51 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                       type="button"
                       onClick={() => {
                         setUserDropdownOpen(false);
+                        onTabChange('privacy');
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 text-teal-400" /> Privacy &amp; Data
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserDropdownOpen(false);
                         onTabChange('account');
                       }}
                       className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
                     >
                       <Settings className="w-3.5 h-3.5 text-zinc-400" /> {t('nav.account')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserDropdownOpen(false);
+                        onTabChange('programs');
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
+                    >
+                      <CalendarCheck className="w-3.5 h-3.5 text-teal-400" /> 7-Day Programs
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserDropdownOpen(false);
+                        onTabChange('wellbeing');
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
+                    >
+                      <HeartHandshake className="w-3.5 h-3.5 text-teal-400" /> Wellbeing Check
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserDropdownOpen(false);
+                        onTabChange('safety');
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-emerald-300 hover:bg-zinc-800 rounded-lg text-start"
+                    >
+                      <HeartHandshake className="w-3.5 h-3.5" /> I need help now
                     </button>
                     <button
                       type="button"
@@ -294,6 +334,16 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              onTabChange('safety');
+              setMobileNavOpen(false);
+            }}
+            className="w-full flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-200"
+          >
+            <HeartHandshake className="w-3.5 h-3.5" /> I need help now
+          </button>
           <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-800/70 sm:hidden">
             <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900 p-0.5 text-xs font-semibold">
               <button

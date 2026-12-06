@@ -15,6 +15,7 @@ import { HowItWorks } from './components/HowItWorks';
 import { FeedbackWidget } from './components/FeedbackWidget';
 import { UpgradeModal } from './components/UpgradeModal';
 import { PlayerHome } from './pages/PlayerHome';
+import { SafetyHelpPage } from './pages/SafetyHelpPage';
 import { MOOD_COORDINATES } from './lib/mood';
 import { ArtistTarget, parseArtistTargetFromSearch } from './lib/creator';
 import { I18nProvider } from './i18n';
@@ -38,6 +39,10 @@ const BreathingBreakPage = lazy(() => import('./pages/BreathingBreakPage').then(
 const HistoryPage = lazy(() => import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage })));
 const ProfileStatsPage = lazy(() => import('./pages/ProfileStatsPage').then((m) => ({ default: m.ProfileStatsPage })));
 const MoodConversationPage = lazy(() => import('./pages/MoodConversationPage').then((m) => ({ default: m.MoodConversationPage })));
+const WellbeingPage = lazy(() => import('./pages/WellbeingPage').then((m) => ({ default: m.WellbeingPage })));
+const DirectoryPage = lazy(() => import('./pages/DirectoryPage').then((m) => ({ default: m.DirectoryPage })));
+const ProgramsPage = lazy(() => import('./pages/ProgramsPage').then((m) => ({ default: m.ProgramsPage })));
+const PrivacyDashboardPage = lazy(() => import('./pages/PrivacyDashboardPage').then((m) => ({ default: m.PrivacyDashboardPage })));
 
 const RouteFallback: React.FC = () => (
   <div className="max-w-7xl mx-auto px-6 py-12 space-y-4">
@@ -143,11 +148,26 @@ const MainLayout: React.FC = () => {
             />
           )}
           {currentTab === 'pricing' && <PricingPage />}
-          {currentTab === 'account' && <AccountPage onGoPricing={() => setCurrentTab('pricing')} />}
+          {currentTab === 'account' && (
+            <AccountPage
+              onGoPricing={() => setCurrentTab('pricing')}
+              onGoPrivacy={() => handleTabChange('privacy')}
+            />
+          )}
           {currentTab === 'breathing' && <BreathingBreakPage onBack={() => handleTabChange('player')} />}
           {currentTab === 'history' && <HistoryPage />}
           {currentTab === 'profile' && <ProfileStatsPage />}
-          {currentTab === 'conversation' && <MoodConversationPage onDone={() => handleTabChange('player')} />}
+          {currentTab === 'conversation' && (
+            <MoodConversationPage
+              onDone={() => handleTabChange('player')}
+              onOpenSafety={() => handleTabChange('safety')}
+            />
+          )}
+          {currentTab === 'safety' && <SafetyHelpPage onReturnHome={() => handleTabChange('player')} />}
+          {currentTab === 'wellbeing' && <WellbeingPage onNavigateTab={handleTabChange} />}
+          {currentTab === 'directory' && <DirectoryPage onBack={() => handleTabChange('wellbeing')} />}
+          {currentTab === 'programs' && <ProgramsPage onNavigateTab={handleTabChange} />}
+          {currentTab === 'privacy' && <PrivacyDashboardPage />}
           {currentTab === 'admin' && isAdmin && <AdminDashboard />}
         </Suspense>
       </main>
