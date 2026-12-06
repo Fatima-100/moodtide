@@ -809,15 +809,41 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
           </button>
         </GlassCard>
 
-        {homeData?.active_program && (
+        {homeData?.active_program ? (
           <GlassCard className="flex items-center justify-between gap-4 p-4 sm:p-5">
             <div className="min-w-0">
               <p className="text-[11px] font-mono uppercase text-amber-300">Active Program</p>
               <h3 className="text-sm font-bold text-white truncate">{homeData.active_program.title}</h3>
-              <p className="text-xs text-zinc-400">Day {homeData.active_program.current_day} of {homeData.active_program.days_count}</p>
+              <p className="text-xs text-zinc-400">
+                Day {homeData.active_program.current_day} of {homeData.active_program.days_count}
+              </p>
             </div>
+            {onNavigateTab && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('programs')}
+                className="px-3.5 py-2 rounded-xl border border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-100 text-xs font-semibold shrink-0 transition"
+              >
+                Continue
+              </button>
+            )}
           </GlassCard>
-        )}
+        ) : onNavigateTab ? (
+          <GlassCard className="flex items-center justify-between gap-4 p-4 sm:p-5">
+            <div className="min-w-0">
+              <p className="text-[11px] font-mono uppercase text-amber-300">Guided Rhythm</p>
+              <h3 className="text-sm font-bold text-white truncate">7-Day Goal Programs</h3>
+              <p className="text-xs text-zinc-400 truncate">Try Day 1 of 7-Day Calm free anytime.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('programs')}
+              className="px-3.5 py-2 rounded-xl border border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-100 text-xs font-semibold shrink-0 transition"
+            >
+              Explore
+            </button>
+          </GlassCard>
+        ) : null}
 
         {weeklyInsight?.headline && (
           <GlassCard className="flex items-center justify-between gap-4 p-4 sm:p-5 border-teal-400/25">

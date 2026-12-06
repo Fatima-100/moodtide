@@ -910,6 +910,50 @@ export const wellbeingApi = {
   deleteData: () => request<{ ok: boolean; deleted_checks: number }>('/wellbeing/data', { method: 'DELETE' }),
 };
 
+export interface GoalProgramDay {
+  day: number;
+  title: string;
+  mood: string;
+  activity: string;
+}
+
+export interface GoalProgram {
+  program_id: string;
+  slug: string;
+  title: string;
+  description: string;
+  days_count: number;
+  is_premium: boolean;
+  free_preview_days: number;
+  schedule: GoalProgramDay[];
+  enrolled: boolean;
+  current_day: number;
+  completed_days: number[];
+  completed_at: string | null;
+}
+
+export interface ProgramsListResponse {
+  has_premium: boolean;
+  programs: GoalProgram[];
+}
+
+export const programsApi = {
+  list: () => request<ProgramsListResponse>('/programs'),
+  enroll: (programId: string) =>
+    request<{ ok: boolean; program_id: string; progress: any }>(
+      `/programs/${encodeURIComponent(programId)}/enroll`,
+      { method: 'POST' }
+    ),
+  completeDay: (programId: string, day: number) =>
+    request<{ ok: boolean; finished: boolean; progress: any }>(
+      `/programs/${encodeURIComponent(programId)}/complete-day`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ day }),
+      }
+    ),
+};
+
 export const feedApi = {
   clips: (params?: { limit?: number; cursor?: string | null; mood?: string | null }) => {
     const qs = new URLSearchParams();
