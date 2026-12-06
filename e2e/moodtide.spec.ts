@@ -312,6 +312,45 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
       });
     }
 
+    if (path === '/inbox') {
+      return route.fulfill({ status: 200, json: { tab: 'all', unread_count: 0, items: [] } });
+    }
+
+    if (path === '/friends') {
+      return route.fulfill({ status: 200, json: { count: 0, friends: [] } });
+    }
+
+    if (path === '/blocks') {
+      return route.fulfill({ status: 200, json: { count: 0, blocked: [] } });
+    }
+
+    if (path === '/buddies') {
+      return route.fulfill({ status: 200, json: { count: 0, buddies: [] } });
+    }
+
+    if (path.startsWith('/public/playlists')) {
+      return route.fulfill({ status: 200, json: { count: 0, playlists: [] } });
+    }
+
+    if (path.startsWith('/rooms')) {
+      return route.fulfill({
+        status: 200,
+        json: {
+          room_id: 'rom_e2e_1',
+          host_user_id: 'usr_e2e_1',
+          name: 'E2E Calm Room',
+          current_song_id: null,
+          position_sec: 0,
+          is_playing: false,
+          members: ['usr_e2e_1'],
+          queue: [],
+          reactions: [],
+          max_listeners: 6,
+          server_ts: Date.now(),
+        },
+      });
+    }
+
     if (path === '/profile/stats') {
       return route.fulfill({
         status: 200,

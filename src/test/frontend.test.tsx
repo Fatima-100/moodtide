@@ -8,6 +8,7 @@ import {
   contextApi,
   exploreApi,
   historyApi,
+  inboxApi,
   journalApi,
   moodConversationApi,
   nextBrainApi,
@@ -15,10 +16,16 @@ import {
   profileStatsApi,
   programsApi,
   promptPlaylistApi,
+  publicPlaylistsApi,
+  roomsApi,
   setToken,
+  socialApi,
   voiceCheckinApi,
   wellbeingApi,
 } from '../lib/api';
+import { buildDeterministicQrMatrix, buildInviteUrl, parseInviteTokenFromPath } from '../lib/qrSvg';
+import { buildPublicPlaylistUrl, parsePublicPlaylistSlug } from '../lib/publicLinks';
+import { ALLOWED_ROOM_EMOJIS, estimateDriftCorrectedPos } from '../lib/roomSync';
 import { AppProvider } from '../context/AppContext';
 import { SafetyHelpPage } from '../pages/SafetyHelpPage';
 import {
@@ -667,5 +674,139 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
     expect(telLink.getAttribute('href')).toBe('tel:1122');
     fireEvent.click(screen.getByRole('button', { name: /Return to Home/i }));
     expect(onReturn).toHaveBeenCalledTimes(1);
+  });
+
+  it('39. publicLinks parses /p/:slug cleanly and formats shareable URLs', () => {
+    expect(parsePublicPlaylistSlug('/p/late-night-chai')).toBe('late-night-chai');
+    expect(parsePublicPlaylistSlug('/p/calm%20rain')).toBe('calm rain');
+    expect(parsePublicPlaylistSlug('/playlists')).toBeNull();
+    expect(buildPublicPlaylistUrl('late-night-chai', 'https://moodtide.app')).toBe(
+      'https://moodtide.app/p/late-night-chai'
+    );
+  });
+
+  it('40. qrSvg parses invite tokens and produces a deterministic 21x21 matrix with finder corners', () => {
+    expect(parseInviteTokenFromPath('/invite/tok_abc123')).toBe('tok_abc123');
+    expect(parseInviteTokenFromPath('/friends')).toBeNull();
+    expect(buildInviteUrl('tok_abc123', 'https://moodtide.app')).toBe(
+      'https://moodtide.app/invite/tok_abc123'
+    );
+    const m1 = buildDeterministicQrMatrix('https://moodtide.app/invite/tok_abc123');
+    const m2 = buildDeterministicQrMatrix('https://moodtide.app/invite/tok_abc123');
+    expect(m1).toHaveLength(21);
+    expect(m1[0]).toHaveLength(21);
+    expect(m1).toEqual(m2);
+    // Corner finder centers at (3,3), (3,17), (17,3) are filled
+    expect(m1[3][3]).toBe(true);
+    expect(m1[3][17]).toBe(true);
+    expect(m1[17][3]).toBe(true);
+  });
+
+  it('41. roomSync calculates drift-corrected positions and preserves 6 fixed emojis', () => {
+    expect(ALLOWED_ROOM_EMOJIS).toHaveLength(6);
+    expect(ALLOWED_ROOM_EMOJIS).toContain('🌊');
+    // Paused holds exact position
+    expect(estimateDriftCorrectedPos(42, false, 10000, 15000, 180)).toBe(42);
+    // Playing adds elapsed seconds since server_ts
+    expect(estimateDriftCorrectedPos(40, true, 10000, 13500, 180)).toBe(43.5);
+    // Clamped to song duration
+    expect(estimateDriftCorrectedPos(178, true, 10000, 15000, 180)).toBe(180);
+  });
+
+  it('42. socialApi & inboxApi call Friends, Blocks, Mood Buddies, Inbox, and Reports endpoints', async () => {
+    const calls: Array<{ url: string; method: string; body?: string }> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({
+        url: String(input),
+        method: init?.method || 'GET',
+        body: init?.body ? String(init.body) : undefined,
+      });
+      return new Response(JSON.stringify({ ok: true, friends: [], blocked: [], buddies: [], items: [], unread_count: 0 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      await socialApi.lookupHandle('@amna_demo');
+      await socialApi.sendFriendRequest('usr_2');
+      await socialApi.listFriends();
+      await socialApi.createInviteLink();
+      await socialApi.listBlocks();
+      await socialApi.listBuddies();
+      await socialApi.nudgeBuddy('usr_2', 'song_1');
+      await inboxApi.list('requests');
+      await inboxApi.share({ recipient_id: 'usr_2', item_type: 'song', item_id: 'song_1', note: 'For calm focus' });
+      await inboxApi.createRequest({ recipient_id: 'usr_2', mood: 'calm', note: 'Need slow tracks' });
+      await inboxApi.replyRequest('inb_1', { item_type: 'playlist', item_id: 'pl_1' });
+      await inboxApi.report({ target_type: 'inbox_item', target_id: 'inb_2', reason: 'spam' });
+
+      expect(calls.map((c) => c.url)).toEqual([
+        '/api/users/by-handle/amna_demo',
+        '/api/friends/requests',
+        '/api/friends',
+        '/api/friends/invite-link',
+        '/api/blocks',
+        '/api/buddies',
+        '/api/buddies/nudge',
+        '/api/inbox?tab=requests',
+        '/api/shares',
+        '/api/requests',
+        '/api/requests/inb_1/reply',
+        '/api/social/reports',
+      ]);
+      expect(JSON.parse(calls[6].body || '{}')).toEqual({ buddy_id: 'usr_2', song_id: 'song_1' });
+      expect(JSON.parse(calls[9].body || '{}')).toEqual({ recipient_id: 'usr_2', mood: 'calm', note: 'Need slow tracks' });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('43. publicPlaylistsApi & roomsApi hit visibility, discover, collab, and listening room endpoints', async () => {
+    const calls: Array<{ url: string; method: string; body?: string }> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({
+        url: String(input),
+        method: init?.method || 'GET',
+        body: init?.body ? String(init.body) : undefined,
+      });
+      return new Response(JSON.stringify({ ok: true, playlists: [], songs: [], members: [], queue: [], reactions: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      await publicPlaylistsApi.setVisibility('pl_1', 'public');
+      await publicPlaylistsApi.toggleLike('pl_1');
+      await publicPlaylistsApi.copy('pl_1');
+      await publicPlaylistsApi.discover({ mood: 'calm', region: 'Pakistan' });
+      await publicPlaylistsApi.bySlug('late-night-chai');
+      await publicPlaylistsApi.addCollaborator('pl_1', 'usr_3');
+      await roomsApi.create({ name: 'Study Calm', song_id: 'song_1' });
+      await roomsApi.join('rom_1');
+      await roomsApi.sync('rom_1', { action: 'react', emoji: '🌊' });
+      await roomsApi.close('rom_1');
+
+      expect(calls.map((c) => c.url)).toEqual([
+        '/api/playlists/pl_1/visibility',
+        '/api/playlists/pl_1/like',
+        '/api/playlists/pl_1/copy',
+        '/api/public/playlists?mood=calm&region=Pakistan',
+        '/api/public/playlists/late-night-chai',
+        '/api/playlists/pl_1/collaborators',
+        '/api/rooms',
+        '/api/rooms/rom_1/join',
+        '/api/rooms/rom_1/sync',
+        '/api/rooms/rom_1',
+      ]);
+      expect(calls[0].method).toBe('PUT');
+      expect(calls[9].method).toBe('DELETE');
+      expect(JSON.parse(calls[8].body || '{}')).toEqual({ action: 'react', emoji: '🌊' });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });
