@@ -39,6 +39,7 @@ const BreathingBreakPage = lazy(() => import('./pages/BreathingBreakPage').then(
 const HistoryPage = lazy(() => import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage })));
 const ProfileStatsPage = lazy(() => import('./pages/ProfileStatsPage').then((m) => ({ default: m.ProfileStatsPage })));
 const MoodConversationPage = lazy(() => import('./pages/MoodConversationPage').then((m) => ({ default: m.MoodConversationPage })));
+const WellbeingPage = lazy(() => import('./pages/WellbeingPage').then((m) => ({ default: m.WellbeingPage })));
 
 const RouteFallback: React.FC = () => (
   <div className="max-w-7xl mx-auto px-6 py-12 space-y-4">
@@ -155,6 +156,7 @@ const MainLayout: React.FC = () => {
             />
           )}
           {currentTab === 'safety' && <SafetyHelpPage onReturnHome={() => handleTabChange('player')} />}
+          {currentTab === 'wellbeing' && <WellbeingPage onNavigateTab={handleTabChange} />}
           {currentTab === 'admin' && isAdmin && <AdminDashboard />}
         </Suspense>
       </main>

@@ -239,6 +239,16 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                       type="button"
                       onClick={() => {
                         setUserDropdownOpen(false);
+                        onTabChange('wellbeing');
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
+                    >
+                      <HeartHandshake className="w-3.5 h-3.5 text-teal-400" /> Wellbeing Check
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserDropdownOpen(false);
                         onTabChange('safety');
                       }}
                       className="w-full flex items-center gap-2 px-3 py-2 text-xs text-emerald-300 hover:bg-zinc-800 rounded-lg text-start"
