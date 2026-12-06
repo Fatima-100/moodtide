@@ -21,9 +21,9 @@ function makeSilentWavDataUri(seconds = 5): string {
   return `data:audio/wav;base64,${buf.toString('base64')}`;
 }
 
-const SILENT_WAV_DATA_URI = makeSilentWavDataUri(5);
+const SILENT_WAV_DATA_URI = makeSilentWavDataUri(12);
 
-function makeSuggestions(mood: string) {
+function makeSuggestions(mood: string, durationSec = 180) {
   return Array.from({ length: 20 }, (_, i) => {
     const n = i + 1;
     return {
@@ -37,7 +37,7 @@ function makeSuggestions(mood: string) {
       source: 'jamendo',
       audio_url: SILENT_WAV_DATA_URI,
       license: 'CC BY',
-      duration_sec: 180,
+      duration_sec: durationSec,
       tempo: 88,
       energy: 0.35,
       happiness: 0.6,
@@ -56,6 +56,7 @@ interface MockOpts {
   startLoggedIn?: boolean;
   initialSkips?: number;
   initialPremium?: boolean;
+  trackDurationSec?: number;
 }
 
 async function setupApp(page: Page, opts: MockOpts = {}) {
@@ -66,8 +67,16 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
   let skipsUsed = opts.initialSkips ?? 0;
   let isPremium = opts.initialPremium ?? false;
   let activeMood = 'calm';
-  let suggestions = opts.startLoggedIn ? makeSuggestions('calm') : [];
+  const durationSec = opts.trackDurationSec ?? 180;
+  let suggestions = opts.startLoggedIn ? makeSuggestions('calm', durationSec) : [];
   const invoices: Array<{ invoice_id: string; amount_mock: number; status: string; created_at: string }> = [];
+  let historyPaused = false;
+  let wellbeingConsent = {
+    consented: false,
+    age_18_confirmed: false,
+    keep_raw_answers: false,
+    use_for_calmer_music: false,
+  };
 
   await page.addInitScript(
     ({ token }: { token: string | null }) => {
@@ -125,7 +134,7 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
 
     if (path === '/checkins' && method === 'POST') {
       activeMood = body?.mood || 'calm';
-      suggestions = makeSuggestions(activeMood);
+      suggestions = makeSuggestions(activeMood, durationSec);
       return route.fulfill({
         status: 201,
         json: { detected: { detected_mood: activeMood, mood_score: 80, skip_count: skipsUsed } },
@@ -281,12 +290,13 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
 
     if (path === '/next') {
       const next = makeSuggestions('calm')[1];
+      const alt = makeSuggestions('calm')[2];
       return route.fulfill({
         status: 200,
         json: {
           decision_id: 'dec_e2e_1',
           next_song: next,
-          alternates: [],
+          alternates: [alt],
           reason: 'Usually flows well next at this hour',
           confidence: 0.75,
           is_exploration: false,
@@ -297,6 +307,199 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
           model_version: 'brain_v1_weighted',
         },
       });
+    }
+
+    if (path.startsWith('/next/') && path.endsWith('/outcome')) {
+      return route.fulfill({ status: 200, json: { ok: true } });
+    }
+
+    if (path === '/genres') {
+      return route.fulfill({
+        status: 200,
+        json: [
+          { genre_id: 'gen_1', name: 'Lo-Fi' },
+          { genre_id: 'gen_2', name: 'Ghazal' },
+        ],
+      });
+    }
+
+    if (path === '/artists') {
+      return route.fulfill({ status: 200, json: [] });
+    }
+
+    if (path === '/onboarding') {
+      return route.fulfill({
+        status: 200,
+        json: { completed: false, languages: ['urdu'], genres: [], listening_times: [] },
+      });
+    }
+
+    if (path === '/onboarding/taste') {
+      return route.fulfill({
+        status: 200,
+        json: {
+          onboarding_step: 3,
+          region: 'pakistan',
+          explore_rate: 0.2,
+          taste_rows_seeded: 5,
+          seed_artists_saved: 0,
+        },
+      });
+    }
+
+    if (path === '/onboarding/mix') {
+      return route.fulfill({ status: 200, json: { count: 3, songs: makeSuggestions('calm').slice(0, 3) } });
+    }
+
+    if (path === '/onboarding/complete') {
+      return route.fulfill({ status: 200, json: { ok: true, batch_id: 'bat_ob_1' } });
+    }
+
+    if (path === '/profile' && method === 'PUT') {
+      return route.fulfill({ status: 200, json: { ok: true, ...body } });
+    }
+
+    if (path === '/mood/conversation/start') {
+      return route.fulfill({
+        status: 201,
+        json: {
+          session_id: 'mcs_e2e_1',
+          step: 1,
+          max_steps: 2,
+          time_window: 'evening',
+          question: {
+            question_id: 'q1',
+            grp: 'energy',
+            text_en: 'How is your pace feeling right now?',
+            text_ur: 'آپ کی رفتار کیسی محسوس ہو رہی ہے؟',
+            answer_type: 'cards',
+            options: [
+              { value: 'slow', label: 'Slow & steady', label_ur: 'آہستہ' },
+              { value: 'bright', label: 'Bright & upbeat', label_ur: 'پرجوش' },
+            ],
+          },
+        },
+      });
+    }
+
+    if (path === '/mood/conversation/mcs_e2e_1/answer') {
+      return route.fulfill({
+        status: 200,
+        json: {
+          done: true,
+          safety_triggered: false,
+          result: {
+            session_id: 'mcs_e2e_1',
+            mood: 'calm',
+            confidence: 0.86,
+            reasons: ['Evening calm pace'],
+            ai_assisted: false,
+          },
+        },
+      });
+    }
+
+    if (path === '/mood/conversation/mcs_e2e_1/confirm') {
+      return route.fulfill({
+        status: 200,
+        json: {
+          checkin_id: 'chk_e2e_1',
+          mood: 'calm',
+          batch_id: 'bat_conv',
+          detected: { detected_mood: 'calm' },
+          weights: {},
+        },
+      });
+    }
+
+    if (path === '/wellbeing/consent' && method === 'GET') {
+      return route.fulfill({ status: 200, json: wellbeingConsent });
+    }
+
+    if (path === '/wellbeing/consent' && method === 'POST') {
+      wellbeingConsent = {
+        consented: true,
+        age_18_confirmed: Boolean(body?.age_18_confirmed),
+        keep_raw_answers: Boolean(body?.keep_raw_answers),
+        use_for_calmer_music: Boolean(body?.use_for_calmer_music),
+      };
+      return route.fulfill({ status: 200, json: wellbeingConsent });
+    }
+
+    if (path === '/wellbeing/questionnaire' && method === 'POST') {
+      return route.fulfill({
+        status: 200,
+        json: {
+          safety_triggered: false,
+          level: body?.level || 'phq2',
+          score: 6,
+          band: 'moderate',
+          needs_full_check: body?.level === 'phq2',
+          next_level: body?.level === 'phq2' ? 'phq9' : null,
+          summary: 'A gentler week can help.',
+          disclaimer: 'MoodTide is not a diagnosis.',
+        },
+      });
+    }
+
+    if (path === '/wellbeing/history') {
+      return route.fulfill({ status: 200, json: { count: 0, checks: [], disclaimer: '' } });
+    }
+
+    if (path === '/wellbeing/suggestions') {
+      return route.fulfill({ status: 200, json: { count: 0, suggestions: [] } });
+    }
+
+    if (path.startsWith('/wellbeing/safety-resources')) {
+      return route.fulfill({ status: 200, json: { emergency_number: '1122', helplines: [] } });
+    }
+
+    if (path.startsWith('/users/by-handle/')) {
+      const handle = path.split('/').pop() || 'amna_demo';
+      return route.fulfill({
+        status: 200,
+        json: {
+          user_id: 'usr_amna',
+          handle,
+          display_name: 'Amna Khan',
+          is_friend: false,
+          is_self: false,
+        },
+      });
+    }
+
+    if (path === '/public/playlists/late-night-chai') {
+      return route.fulfill({
+        status: 200,
+        json: {
+          playlist_id: 'pl_pub_1',
+          slug: 'late-night-chai',
+          name: 'Late Night Chai',
+          description: 'Warm dusk acoustic mix',
+          target_mood: 'calm',
+          created_at: new Date().toISOString(),
+          author_handle: 'amna_demo',
+          author_name: 'Amna Khan',
+          like_count: 14,
+          song_count: 1,
+          songs: [
+            {
+              position: 1,
+              song_id: 'song_calm_1',
+              title: 'Calm Track 1',
+              duration_sec: 180,
+              source: 'jamendo',
+              region: 'pakistan',
+              artist_name: 'Artist 1',
+              cover_url: null,
+            },
+          ],
+        },
+      });
+    }
+
+    if (path === '/playlists/pl_pub_1/copy') {
+      return route.fulfill({ status: 201, json: { ok: true, playlist_id: 'pl_copy_1', copied_songs: 1 } });
     }
 
     if (path === '/profile/weekly-insight') {
@@ -460,7 +663,7 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
         json: {
           is_under_18: false,
           settings: {
-            history_paused: false,
+            history_paused: historyPaused,
             personalise_with_status: false,
             prayer_aware: false,
             profile_visibility: 'friends_only',
@@ -472,6 +675,21 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
           counts: { history_count: 0, conversation_count: 0, journal_count: 0, wellbeing_count: 0 },
           inferred: { styles: [], context_rules: [], traits: [] },
         },
+      });
+    }
+
+    if (path === '/privacy/settings' && method === 'PUT') {
+      if (typeof body?.history_paused === 'boolean') historyPaused = body.history_paused;
+      return route.fulfill({
+        status: 200,
+        json: { ok: true, under_18_enforced: false, settings: { history_paused: historyPaused } },
+      });
+    }
+
+    if (path === '/privacy/export') {
+      return route.fulfill({
+        status: 200,
+        json: { exported_at: new Date().toISOString(), profile: { username: 'zara_test' }, history: [] },
       });
     }
 
@@ -567,5 +785,109 @@ test.describe('MoodTide core user journeys (B48)', () => {
     await expect(page.getByText('Upgrade complete!')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Premium Active' })).toBeVisible();
     await expect(page.getByTitle('View plan and pricing')).toContainText('Premium');
+  });
+});
+
+test.describe('MoodTide Phase 2 user journeys (B99)', () => {
+  test('6. onboarding taste quiz checks under-18 gate and completes first mix', async ({ page }) => {
+    await setupApp(page, { startLoggedIn: true });
+    await page.goto('/');
+
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByRole('button', { name: 'Taste Quiz' }).click();
+
+    await page.getByRole('button', { name: /Let's personalize/i }).click();
+    await page.getByLabel('Display name').fill('Amna');
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+
+    await page.getByRole('button', { name: 'Under 18' }).click();
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+
+    await expect(page.getByText('Pick 3 songs you love')).toBeVisible();
+    await page.getByRole('button', { name: 'Finish & Start Listening' }).click();
+    await expect(page.getByText('Your first mix is ready')).toBeVisible();
+  });
+
+  test('7. next song brain up-next appears at 70%+ and Not for me updates queue', async ({ page }) => {
+    await setupApp(page, { startLoggedIn: true, trackDurationSec: 12 });
+    await page.goto('/');
+
+    await page.getByRole('button', { name: /Play my mood mix/i }).click();
+    await expect(page.getByRole('slider', { name: 'Seek track position' })).toBeVisible();
+
+    await page.getByRole('slider', { name: 'Seek track position' }).fill('9');
+    await expect(page.getByText(/Up next:/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: /Up next: Calm Track 2/i })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Not for me' }).click();
+    await expect(page.getByText('Up Next updated')).toBeVisible();
+  });
+
+  test('8. mood conversation answers and confirms detected mood', async ({ page }) => {
+    await setupApp(page, { startLoggedIn: true });
+    await page.goto('/');
+
+    await page.getByRole('button', { name: /Talk it through/i }).first().click();
+    await expect(page.getByText('How is your pace feeling right now?')).toBeVisible();
+
+    await page.getByRole('button', { name: /Slow & steady/i }).click();
+    await expect(page.getByRole('button', { name: /Yes, play my mix/i })).toBeVisible();
+    await page.getByRole('button', { name: /Yes, play my mix/i }).click();
+  });
+
+  test('9. wellbeing Q9 trigger opens Crisis Safety Screen with offline 1122 link', async ({ page }) => {
+    await setupApp(page, { startLoggedIn: true });
+    await page.goto('/');
+
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByRole('button', { name: 'Wellbeing Check' }).click();
+
+    await page.getByLabel(/I confirm I am 18 or older/i).check();
+    await page.getByRole('button', { name: 'Accept & continue' }).click();
+    await page.getByRole('button', { name: 'Low-Mood Check (PHQ-2)' }).click();
+
+    const nearlyButtons = page.getByRole('button', { name: 'Nearly every day' });
+    await nearlyButtons.nth(0).click();
+    await nearlyButtons.nth(1).click();
+    await page.getByRole('button', { name: 'See reflection summary' }).click();
+
+    await page.getByRole('button', { name: /Continue with fuller PHQ9 reflection/i }).click();
+    await page.getByRole('button', { name: 'Nearly every day' }).nth(8).click();
+    await page.getByRole('button', { name: 'See reflection summary' }).click();
+
+    await expect(page.getByRole('link', { name: /Call Local Emergency/i })).toHaveAttribute('href', 'tel:1122');
+  });
+
+  test('10. privacy dashboard pauses listening history and exports JSON', async ({ page }) => {
+    await setupApp(page, { startLoggedIn: true });
+    await page.goto('/');
+
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByRole('button', { name: 'Privacy & Data' }).click();
+
+    await page.getByRole('button', { name: 'Recording' }).click();
+    await expect(page.getByRole('button', { name: 'Paused' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Download all my data (JSON)' }).click();
+    await expect(page.getByText('Export downloaded')).toBeVisible();
+  });
+
+  test('11. social public playlist /p/:slug loads before login and exact @handle finds friend', async ({ page }) => {
+    await setupApp(page, { startLoggedIn: false });
+    await page.goto('/p/late-night-chai');
+
+    await expect(page.getByRole('heading', { name: 'Late Night Chai' })).toBeVisible();
+    await expect(page.getByText('@amna_demo')).toBeVisible();
+
+    await setupApp(page, { startLoggedIn: true });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByRole('button', { name: 'Friends & Buddies' }).click();
+
+    await page.getByLabel('Friend exact handle').fill('amna_demo');
+    await page.getByRole('button', { name: /Find exact @handle/i }).click();
+    await expect(page.getByText('Amna Khan')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Send request' })).toBeVisible();
   });
 });

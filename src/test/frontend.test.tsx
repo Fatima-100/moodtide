@@ -26,6 +26,9 @@ import {
 import { buildDeterministicQrMatrix, buildInviteUrl, parseInviteTokenFromPath } from '../lib/qrSvg';
 import { buildPublicPlaylistUrl, parsePublicPlaylistSlug } from '../lib/publicLinks';
 import { ALLOWED_ROOM_EMOJIS, estimateDriftCorrectedPos } from '../lib/roomSync';
+import { adminApi } from '../lib/adminApi';
+import { SIGNUP_ABLATION_ROWS, toPercentWithError } from '../lib/adminPhase2Utils';
+import { PrivacyEthicsPage } from '../pages/PrivacyEthicsPage';
 import { AppProvider } from '../context/AppContext';
 import { SafetyHelpPage } from '../pages/SafetyHelpPage';
 import {
@@ -808,5 +811,64 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  it('44. adminPhase2Utils converts 95% CIs cleanly and provides ablation benchmark rows', () => {
+    const valid = toPercentWithError({ rate: 0.72, ci_low: 0.65, ci_high: 0.79, n: 120 });
+    expect(valid.pct).toBe(72);
+    expect(valid.err).toEqual([7, 7]);
+    expect(valid.n).toBe(120);
+
+    const empty = toPercentWithError({ rate: null, ci_low: null, ci_high: null, n: 0 });
+    expect(empty).toEqual({ pct: 0, err: [0, 0], n: 0 });
+    expect(SIGNUP_ABLATION_ROWS.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('45. adminApi exposes Phase 2 A/B analytics and Bilingual Word Filter endpoints', async () => {
+    const calls: Array<{ url: string; method: string; body?: string }> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({
+        url: String(input),
+        method: init?.method || 'GET',
+        body: init?.body ? String(init.body) : undefined,
+      });
+      return new Response(
+        JSON.stringify({ ok: true, ranker_ab: [], exploration_ab: [], mood_conversation: {}, words: [] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as typeof fetch;
+
+    try {
+      await adminApi.phase2Experiments();
+      await adminApi.wordFilterList();
+      await adminApi.wordFilterAdd('spamword', 'en');
+      await adminApi.wordFilterRemove('spamword');
+
+      expect(calls.map((c) => c.url)).toEqual([
+        '/api/admin/experiments/phase2',
+        '/api/admin/word-filter',
+        '/api/admin/word-filter',
+        '/api/admin/word-filter/spamword',
+      ]);
+      expect(calls[2].method).toBe('POST');
+      expect(JSON.parse(calls[2].body || '{}')).toEqual({ word: 'spamword', lang: 'en' });
+      expect(calls[3].method).toBe('DELETE');
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('46. PrivacyEthicsPage highlights under-18, non-diagnostic, and safety policies with action hooks', () => {
+    const onOpenPrivacy = vi.fn();
+    const onOpenSafety = vi.fn();
+    render(<PrivacyEthicsPage onOpenPrivacy={onOpenPrivacy} onOpenSafety={onOpenSafety} />);
+    expect(screen.getByText(/Under-18 Protections/i)).toBeTruthy();
+    expect(screen.getByText(/Non-Diagnostic Wellbeing Policy/i)).toBeTruthy();
+    expect(screen.getByText(/Zero-Analytics Crisis Safety Screen/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Privacy & Data Dashboard/i }));
+    fireEvent.click(screen.getByRole('button', { name: /I need help now/i }));
+    expect(onOpenPrivacy).toHaveBeenCalledTimes(1);
+    expect(onOpenSafety).toHaveBeenCalledTimes(1);
   });
 });

@@ -91,3 +91,18 @@ MoodTide offers **Free** (daily limits on skips, suggestion refreshes, mood jour
 - On your second visit in Chrome, Edge, or Android, MoodTide offers an **Install MoodTide app** prompt (you can also install from the browser address bar or **Add to Home screen**).
 - While playing legal audio (**Jamendo** or approved **Creator** tracks), your device lock screen and media shade display track metadata, artwork, play/pause, next/previous, and seek controls via the Media Session API.
 - **Important limitation:** Background playback of embedded **YouTube** videos is not reliable when your phone screen locks or when the browser tab is backgrounded. For uninterrupted lock-screen listening, choose **Jamendo** or **Creator** tracks.
+
+
+---
+
+## 10. Phase 2 Calm Tide Features (v2.0.0)
+
+- **5-Step Sign-Up & Under-18 Protections:** Choose your display name, `@handle`, languages, favourite genres, listening windows, and an adventurousness slider. Accounts in the `under_18` age band are automatically kept private (public playlists, stranger lookup, and Level 2 wellbeing questionnaires are disabled).
+- **Smart Browse & Pausable Listening History:** Explore 7 curated shelves, steer suggestions immediately with **More / Less like this**, search or pause history recording from **Listening History**, and see optional **Prayer-aware** calm cards for Pakistani cities.
+- **Next Song Brain & Surprise Me Slider:** At 70% playback progress, **Up Next** preloads the next track with a plain-language reason chip, two alternate picks, and **"Not for me"** instant replacement. Adjust your exploration balance (`Surprise me`) in Account Settings.
+- **Private Music Profile & Song Journal:** Inspect your listening mood map, 24-hour energy curve, top style cards (with **This is not me** undo hide), Song Journal diary notes, Weekly Insight, and downloadable **1080x1920 Monthly Recap** card.
+- **Mood Conversation, Prompt Playlists & Voice Check-in:** Answer up to 5 conversational mood questions in English or Urdu (`اردو`), type prompts like *"Rainy evening in Lahore"*, or use on-device Web Speech voice transcription.
+- **Offline Crisis Safety Screen & Ethical Wellbeing:** Tap **I need help now** anytime (even offline) for Pakistani emergency numbers (`1122`, Umang, Rozan, Taskeen) and on-device **My People** contacts with zero analytics logging. Adults 18+ can opt in to gentle checks, 7-day programs, and verified provider directories.
+- **Privacy & Data Control Dashboard + Ethics Page:** Pause tracking, edit inferred styles, download your entire JSON export, delete wellbeing records, or delete your account cleanly. Read full plain-language commitments on **Privacy & Ethics** in the footer.
+- **Safe Social Layer:** Connect only with known friends via exact `@handle` lookup or 7-day QR invite links, exchange song requests and playlist shares in the **Sharing Inbox**, collaborate on playlists, send quiet **Mood Buddy** waves, share `/p/:slug` public playlists, and listen together in synced **Listening Rooms** (emoji reactions only).
+- **Admin Intelligence v2:** Authorized admins can inspect live 95% CI A/B comparison charts (`Weighted` vs `Learned`, `Fixed` vs `Adaptive` vs `Bandit`), Mood Conversation confirm rates, Sign-Up Ablation tables, Moderation Reports, and live English/Urdu Word Filters.

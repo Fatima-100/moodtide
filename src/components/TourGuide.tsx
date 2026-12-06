@@ -1,6 +1,6 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { Sparkles, ArrowRight, X, ShieldCheck, HeartHandshake, Play, SkipForward, Star, Compass } from 'lucide-react';
+import { Sparkles, ArrowRight, X, ShieldCheck, HeartHandshake, Play, Radio, Compass, Brain } from 'lucide-react';
 
 interface TourGuideProps {
   onNavigateTab: (tab: string) => void;
@@ -14,51 +14,57 @@ export const TourGuide: React.FC<TourGuideProps> = ({ onNavigateTab }) => {
   const steps = [
     {
       step: 1,
-      title: 'Step 1: Mood Check-in',
+      title: 'Step 1: Calm Tide Home & 5-Step Sign-Up',
       icon: HeartHandshake,
       description:
-        'Tap one of the 5 mood cards (Happy, Calm, Sad, Energetic, Stressed) and set your energy slider. Your first matching track starts playing right away.',
-      actionText: 'Tap a mood or Next',
+        'Tap one of the 5 mood cards or run the 5-step Taste Quiz (with under-18 protections & adventurousness slider) to launch a warm, calm mix right away.',
+      actionText: 'Next',
+      tab: 'player',
     },
     {
       step: 2,
-      title: 'Step 2: Play & Now Playing',
+      title: 'Step 2: Smart Browse & Next Song Brain',
       icon: Play,
       description:
-        'MoodTide plays Jamendo, YouTube, and Creator tracks with full licence attribution. Tap the bottom player bar to open the waveform view and synced LRCLIB lyrics.',
-      actionText: 'Open player or Next',
+        'Explore 7 personalized Browse shelves, steer recommendations with More/Less like this, or let Next Song Brain preload Up Next with transparent reason chips.',
+      actionText: 'Open Browse',
+      tab: 'browse',
     },
     {
       step: 3,
-      title: 'Step 3: Skip & "Not my mood?"',
-      icon: SkipForward,
+      title: 'Step 3: Mood Conversation & Prompt Playlists',
+      icon: Brain,
       description:
-        'Skip tracks anytime or click "Not my mood?" to instantly retune your batch. On Free plans, a gentle meter tracks daily skips with an optional Premium mock upgrade.',
-      actionText: 'Try skip or Next',
+        'Use conversational mood check-ins (English & Urdu RTL), type natural prompts like "Rainy evening in Lahore", or try on-device voice check-in.',
+      actionText: 'Try Check-in',
+      tab: 'conversation',
     },
     {
       step: 4,
-      title: 'Step 4: Rate, Explanations & Playlists',
-      icon: Star,
+      title: 'Step 4: Wellbeing & Offline Crisis Safety',
+      icon: Sparkles,
       description:
-        'Give 1–5 stars, tap "Why this song?" to inspect the recommendation reasons, explore similar tracks, and save favourites into playlists.',
-      actionText: 'Rate or Next',
+        'Opt in to gentle self-reflection, 7-day calming goal programs, and an offline-cached Crisis Safety Screen (1122 & Pakistani helplines) with zero analytics.',
+      actionText: 'View Safety',
+      tab: 'safety',
     },
     {
       step: 5,
-      title: 'Step 5: Clips, Journey & Urdu RTL',
-      icon: Compass,
+      title: 'Step 5: Safe Social, Inbox & Listening Rooms',
+      icon: Radio,
       description:
-        'Browse short audio clips, generate an 8-stop Mood Journey share card, or click اردو in the header for full right-to-left Urdu typography.',
-      actionText: 'Explore or Next',
+        'Connect via exact @handle or QR invite, exchange songs/requests in Sharing Inbox, share /p/:slug playlists, and listen in synced Listening Rooms.',
+      actionText: 'Privacy & Ethics',
+      tab: 'privacy',
     },
     {
       step: 6,
-      title: 'Step 6: Creators & Admin Dashboard',
+      title: 'Step 6: Privacy Control & Admin Intelligence v2',
       icon: ShieldCheck,
       description:
-        'Submit original MP3/AAC tracks in Creator Studio. Admins can inspect A/B confidence intervals, offline Evaluation charts, Audit logs, and the Review queue.',
+        'Export JSON or pause history from Privacy & Data. Admins can view 95% CI Phase 2 A/B analytics, Sign-Up Ablation tables, and Bilingual Word Filters.',
       actionText: 'Finish tour',
+      tab: 'player',
     },
   ];
 
@@ -69,6 +75,7 @@ export const TourGuide: React.FC<TourGuideProps> = ({ onNavigateTab }) => {
     if (tourStep === 6) {
       exitTour();
     } else {
+      if (current.tab) onNavigateTab(current.tab);
       nextTourStep();
     }
   };
@@ -77,8 +84,8 @@ export const TourGuide: React.FC<TourGuideProps> = ({ onNavigateTab }) => {
     <div className="fixed top-24 left-4 right-4 sm:left-auto sm:right-6 z-50 sm:max-w-sm sm:w-full bg-zinc-900 border-2 border-teal-500/80 rounded-2xl shadow-2xl p-5 text-zinc-100 backdrop-blur-md animate-in fade-in slide-in-from-right-4">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2 text-teal-400 font-semibold text-xs tracking-wider uppercase font-mono">
-          <Sparkles className="w-4 h-4" />
-          <span>Demo Tour · Step {tourStep} of 6</span>
+          <Compass className="w-4 h-4" />
+          <span>Phase 2 Tour · Step {tourStep} of 6</span>
         </div>
         <button
           onClick={exitTour}

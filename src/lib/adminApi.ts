@@ -1,4 +1,5 @@
 import { api } from './api';
+import type { ProportionCI } from './adminPhase2Utils';
 
 export type WeightName = 'w_taste' | 'w_mood' | 'w_similar' | 'w_fresh' | 'w_recent' | 'w_tag';
 
@@ -64,6 +65,42 @@ export interface AdminReportRow {
   created_at: string;
 }
 
+export interface Phase2RankerRow {
+  cohort: string;
+  decisions: number;
+  completion: ProportionCI;
+  quick_skip: ProportionCI;
+}
+
+export interface Phase2ExploreRow {
+  cohort: string;
+  decisions: number;
+  completion: ProportionCI;
+  exploration_acceptance: ProportionCI;
+}
+
+export interface Phase2ExperimentsResponse {
+  generated_at: string;
+  ranker_ab: Phase2RankerRow[];
+  exploration_ab: Phase2ExploreRow[];
+  mood_conversation: {
+    total_sessions: number;
+    ai_assisted_sessions: number;
+    confirm_rate: ProportionCI;
+  };
+}
+
+export interface WordFilterEntry {
+  word: string;
+  lang: 'en' | 'ur';
+  created_at?: string;
+}
+
+export interface WordFilterResponse {
+  count: number;
+  words: WordFilterEntry[];
+}
+
 export const adminApi = {
   weights: () => api<AdminWeight[]>('/admin/weights'),
   saveWeights: (changed: Partial<Record<WeightName, number>>) =>
@@ -99,5 +136,16 @@ export const adminApi = {
     api<{ report: AdminReportRow }>(`/admin/reports/${encodeURIComponent(id)}`, {
       method: 'PUT',
       body: { status },
+    }),
+  phase2Experiments: () => api<Phase2ExperimentsResponse>('/admin/experiments/phase2'),
+  wordFilterList: () => api<WordFilterResponse>('/admin/word-filter'),
+  wordFilterAdd: (word: string, lang: 'en' | 'ur' = 'en') =>
+    api<{ ok: boolean; word: string; lang: string }>('/admin/word-filter', {
+      method: 'POST',
+      body: { word, lang },
+    }),
+  wordFilterRemove: (word: string) =>
+    api<{ ok: boolean; removed: string }>(`/admin/word-filter/${encodeURIComponent(word)}`, {
+      method: 'DELETE',
     }),
 };
