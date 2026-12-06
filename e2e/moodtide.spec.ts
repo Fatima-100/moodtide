@@ -392,6 +392,50 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
       });
     }
 
+    if (path === '/wellbeing/consent') {
+      return route.fulfill({
+        status: 200,
+        json: { consented: false, age_18_confirmed: false, keep_raw_answers: false, use_for_calmer_music: false },
+      });
+    }
+
+    if (path === '/wellbeing/history') {
+      return route.fulfill({ status: 200, json: { count: 0, checks: [], disclaimer: 'Not a diagnosis.' } });
+    }
+
+    if (path === '/wellbeing/suggestions') {
+      return route.fulfill({ status: 200, json: { count: 0, suggestions: [] } });
+    }
+
+    if (path === '/wellbeing/directory') {
+      return route.fulfill({ status: 200, json: { notice: 'Sample demo directory', entries: [] } });
+    }
+
+    if (path === '/programs') {
+      return route.fulfill({ status: 200, json: { has_premium: false, programs: [] } });
+    }
+
+    if (path === '/privacy/overview') {
+      return route.fulfill({
+        status: 200,
+        json: {
+          is_under_18: false,
+          settings: {
+            history_paused: false,
+            personalise_with_status: false,
+            prayer_aware: false,
+            profile_visibility: 'friends_only',
+            autoplay_enabled: true,
+            autoplay_library_only: false,
+            keep_raw_answers: false,
+            use_for_calmer_music: false,
+          },
+          counts: { history_count: 0, conversation_count: 0, journal_count: 0, wellbeing_count: 0 },
+          inferred: { styles: [], context_rules: [], traits: [] },
+        },
+      });
+    }
+
     return route.fulfill({ status: 200, json: {} });
   });
 }
