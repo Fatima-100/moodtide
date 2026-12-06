@@ -15,6 +15,7 @@ import { HowItWorks } from './components/HowItWorks';
 import { FeedbackWidget } from './components/FeedbackWidget';
 import { UpgradeModal } from './components/UpgradeModal';
 import { PlayerHome } from './pages/PlayerHome';
+import { SafetyHelpPage } from './pages/SafetyHelpPage';
 import { MOOD_COORDINATES } from './lib/mood';
 import { ArtistTarget, parseArtistTargetFromSearch } from './lib/creator';
 import { I18nProvider } from './i18n';
@@ -147,7 +148,13 @@ const MainLayout: React.FC = () => {
           {currentTab === 'breathing' && <BreathingBreakPage onBack={() => handleTabChange('player')} />}
           {currentTab === 'history' && <HistoryPage />}
           {currentTab === 'profile' && <ProfileStatsPage />}
-          {currentTab === 'conversation' && <MoodConversationPage onDone={() => handleTabChange('player')} />}
+          {currentTab === 'conversation' && (
+            <MoodConversationPage
+              onDone={() => handleTabChange('player')}
+              onOpenSafety={() => handleTabChange('safety')}
+            />
+          )}
+          {currentTab === 'safety' && <SafetyHelpPage onReturnHome={() => handleTabChange('player')} />}
           {currentTab === 'admin' && isAdmin && <AdminDashboard />}
         </Suspense>
       </main>
