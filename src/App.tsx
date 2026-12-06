@@ -18,6 +18,8 @@ import { PlayerHome } from './pages/PlayerHome';
 import { SafetyHelpPage } from './pages/SafetyHelpPage';
 import { MOOD_COORDINATES } from './lib/mood';
 import { ArtistTarget, parseArtistTargetFromSearch } from './lib/creator';
+import { parseInviteTokenFromPath } from './lib/qrSvg';
+import { parsePublicPlaylistSlug } from './lib/publicLinks';
 import { I18nProvider } from './i18n';
 import { ThemeProvider } from './lib/theme';
 import { InstallPromptBanner } from './components/InstallPromptBanner';
@@ -43,6 +45,11 @@ const WellbeingPage = lazy(() => import('./pages/WellbeingPage').then((m) => ({ 
 const DirectoryPage = lazy(() => import('./pages/DirectoryPage').then((m) => ({ default: m.DirectoryPage })));
 const ProgramsPage = lazy(() => import('./pages/ProgramsPage').then((m) => ({ default: m.ProgramsPage })));
 const PrivacyDashboardPage = lazy(() => import('./pages/PrivacyDashboardPage').then((m) => ({ default: m.PrivacyDashboardPage })));
+const FriendsPage = lazy(() => import('./pages/FriendsPage').then((m) => ({ default: m.FriendsPage })));
+const InboxPage = lazy(() => import('./pages/InboxPage').then((m) => ({ default: m.InboxPage })));
+const PublicPlaylistPage = lazy(() => import('./pages/PublicPlaylistPage').then((m) => ({ default: m.PublicPlaylistPage })));
+const DiscoverPlaylistsPage = lazy(() => import('./pages/DiscoverPlaylistsPage').then((m) => ({ default: m.DiscoverPlaylistsPage })));
+const ListeningRoomPage = lazy(() => import('./pages/ListeningRoomPage').then((m) => ({ default: m.ListeningRoomPage })));
 
 const RouteFallback: React.FC = () => (
   <div className="max-w-7xl mx-auto px-6 py-12 space-y-4">
@@ -59,16 +66,40 @@ const MainLayout: React.FC = () => {
     }
   }, [currentMood]);
   const initialArtist = typeof window !== 'undefined' ? parseArtistTargetFromSearch(window.location.search) : null;
-  const [currentTab, setCurrentTab] = useState<string>(initialArtist ? 'artist' : 'player');
+  const initialInviteToken = typeof window !== 'undefined' ? parseInviteTokenFromPath(window.location.pathname) : null;
+  const initialPublicSlug = typeof window !== 'undefined' ? parsePublicPlaylistSlug(window.location.pathname) : null;
+  const [inviteToken, setInviteToken] = useState<string | null>(initialInviteToken);
+  const [publicSlug, setPublicSlug] = useState<string | null>(initialPublicSlug);
+  const [currentTab, setCurrentTab] = useState<string>(
+    initialArtist
+      ? 'artist'
+      : initialInviteToken
+        ? 'friends'
+        : initialPublicSlug
+          ? 'public_playlist'
+          : 'player'
+  );
   const [previousTab, setPreviousTab] = useState<string>('browse');
   const [selectedArtist, setSelectedArtist] = useState<ArtistTarget | null>(initialArtist);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+
+  const openPublicPlaylist = (slug: string) => {
+    setPublicSlug(slug);
+    setPreviousTab(currentTab);
+    setCurrentTab('public_playlist');
+    if (typeof window !== 'undefined') {
+      window.history.pushState(null, '', `/p/${encodeURIComponent(slug)}`);
+    }
+  };
 
   const handleTabChange = (tab: string) => {
     if (tab !== 'artist' && typeof window !== 'undefined') {
       const qs = new URLSearchParams(window.location.search);
       if (qs.get('page') === 'artist') {
         window.history.replaceState(null, '', window.location.pathname);
+      }
+      if (tab !== 'public_playlist' && parsePublicPlaylistSlug(window.location.pathname)) {
+        window.history.replaceState(null, '', '/');
       }
     }
     if (currentTab !== 'artist') {
@@ -135,7 +166,23 @@ const MainLayout: React.FC = () => {
           {currentTab === 'clips' && <ClipsFeedPage />}
           {currentTab === 'onboarding' && <OnboardingPage onDone={() => setCurrentTab('player')} />}
           {currentTab === 'browse' && <BrowsePage />}
-          {currentTab === 'playlists' && <PlaylistsPage />}
+          {currentTab === 'playlists' && (
+            <PlaylistsPage
+              onOpenDiscover={() => handleTabChange('discover')}
+              onOpenPublicSlug={openPublicPlaylist}
+            />
+          )}
+          {currentTab === 'discover' && (
+            <DiscoverPlaylistsPage onOpenPublicPlaylist={openPublicPlaylist} />
+          )}
+          {currentTab === 'public_playlist' && publicSlug && (
+            <PublicPlaylistPage
+              slug={publicSlug}
+              onBack={() => handleTabChange('discover')}
+              onOpenAuth={() => setAuthModalOpen(true)}
+              onOpenPlaylists={() => handleTabChange('playlists')}
+            />
+          )}
           {currentTab === 'journey' && <MoodJourneyPage />}
           {currentTab === 'diary' && <MoodDiaryPage />}
           {currentTab === 'islamic' && <IslamicPage />}
@@ -168,6 +215,20 @@ const MainLayout: React.FC = () => {
           {currentTab === 'directory' && <DirectoryPage onBack={() => handleTabChange('wellbeing')} />}
           {currentTab === 'programs' && <ProgramsPage onNavigateTab={handleTabChange} />}
           {currentTab === 'privacy' && <PrivacyDashboardPage />}
+          {currentTab === 'friends' && (
+            <FriendsPage
+              inviteToken={inviteToken}
+              onClearInviteToken={() => setInviteToken(null)}
+              onOpenAuth={() => setAuthModalOpen(true)}
+              onNavigate={handleTabChange}
+            />
+          )}
+          {currentTab === 'inbox' && (
+            <InboxPage onOpenAuth={() => setAuthModalOpen(true)} onNavigate={handleTabChange} />
+          )}
+          {currentTab === 'rooms' && (
+            <ListeningRoomPage onOpenAuth={() => setAuthModalOpen(true)} />
+          )}
           {currentTab === 'admin' && isAdmin && <AdminDashboard />}
         </Suspense>
       </main>

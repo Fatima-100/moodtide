@@ -1068,3 +1068,289 @@ export const creatorApi = {
       method: 'POST',
     }),
 };
+
+export interface UserHandleMatch {
+  user_id: string;
+  handle: string;
+  display_name: string;
+  is_friend: boolean;
+  is_self?: boolean;
+}
+
+export interface FriendItem {
+  friendship_id: string;
+  friends_since: string;
+  user_id: string;
+  handle: string | null;
+  display_name: string;
+}
+
+export interface BlockedUserItem {
+  user_id: string;
+  created_at: string;
+  handle: string | null;
+  display_name: string;
+}
+
+export interface MoodBuddyItem {
+  status: 'pending' | 'active';
+  requested_by: string;
+  created_at: string;
+  buddy_id: string;
+  handle: string | null;
+  display_name: string;
+}
+
+export const socialApi = {
+  lookupHandle: (handle: string) =>
+    request<UserHandleMatch>(
+      `/users/by-handle/${encodeURIComponent(handle.trim().replace(/^@/, ''))}`
+    ),
+  sendFriendRequest: (recipient_id: string) =>
+    request<{ friendship_id: string; status: string }>('/friends/requests', {
+      method: 'POST',
+      body: JSON.stringify({ recipient_id }),
+    }),
+  respondFriendRequest: (friendshipId: string, action: 'accept' | 'decline') =>
+    request<{ friendship_id: string; status: string }>(
+      `/friends/requests/${encodeURIComponent(friendshipId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ action }),
+      }
+    ),
+  listFriends: () => request<{ count: number; friends: FriendItem[] }>('/friends'),
+  removeFriend: (id: string) =>
+    request<{ ok: boolean; removed: boolean }>(`/friends/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  createInviteLink: () =>
+    request<{ token: string; invite_path: string; expires_in_days: number }>(
+      '/friends/invite-link',
+      { method: 'POST' }
+    ),
+  acceptInviteLink: (token: string) =>
+    request<{ ok: boolean; friend_user_id: string }>(
+      `/friends/invite/${encodeURIComponent(token)}/accept`,
+      { method: 'POST' }
+    ),
+  listBlocks: () => request<{ count: number; blocked: BlockedUserItem[] }>('/blocks'),
+  blockUser: (user_id: string) =>
+    request<{ ok: boolean; blocked_user_id: string }>('/blocks', {
+      method: 'POST',
+      body: JSON.stringify({ user_id }),
+    }),
+  unblockUser: (userId: string) =>
+    request<{ ok: boolean }>(`/blocks/${encodeURIComponent(userId)}`, {
+      method: 'DELETE',
+    }),
+  listBuddies: () => request<{ count: number; buddies: MoodBuddyItem[] }>('/buddies'),
+  requestBuddy: (friend_id: string) =>
+    request<{ ok: boolean; status: 'pending' | 'active' }>('/buddies/request', {
+      method: 'POST',
+      body: JSON.stringify({ friend_id }),
+    }),
+  nudgeBuddy: (buddy_id: string, song_id?: string) =>
+    request<{ ok: boolean; inbox_item_id: string }>('/buddies/nudge', {
+      method: 'POST',
+      body: JSON.stringify({ buddy_id, ...(song_id ? { song_id } : {}) }),
+    }),
+};
+
+export type InboxTab = 'all' | 'requests' | 'shares';
+export type InboxKind = 'friend_request' | 'share' | 'song_request' | 'reply';
+export type ReportReason = 'spam' | 'harassment' | 'inappropriate' | 'impersonation' | 'other';
+
+export interface InboxItem {
+  item_id: string;
+  kind: InboxKind;
+  payload: Record<string, any> | null;
+  note: string | null;
+  status: 'unread' | 'read' | 'dismissed' | 'answered';
+  created_at: string;
+  sender_id: string;
+  sender_handle: string | null;
+  sender_name: string;
+}
+
+export const inboxApi = {
+  list: (tab: InboxTab = 'all') =>
+    request<{ tab: InboxTab; unread_count: number; items: InboxItem[] }>(
+      `/inbox?tab=${encodeURIComponent(tab)}`
+    ),
+  updateStatus: (itemId: string, status: 'read' | 'dismissed') =>
+    request<{ ok: boolean; item_id: string; status: string }>(
+      `/inbox/${encodeURIComponent(itemId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ status }),
+      }
+    ),
+  share: (payload: {
+    recipient_id: string;
+    item_type: 'song' | 'playlist' | 'journey';
+    item_id: string;
+    note?: string;
+  }) =>
+    request<{ item_id: string; kind: 'share' }>('/shares', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  createRequest: (payload: {
+    recipient_id: string;
+    mood: 'happy' | 'calm' | 'sad' | 'energetic' | 'stressed';
+    note: string;
+  }) =>
+    request<{ item_id: string; kind: 'song_request'; mood: string }>('/requests', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  replyRequest: (
+    requestId: string,
+    payload: { item_type: 'song' | 'playlist'; item_id: string; note?: string }
+  ) =>
+    request<{ reply_item_id: string; original_request_id: string }>(
+      `/requests/${encodeURIComponent(requestId)}/reply`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+  report: (payload: {
+    target_type: 'playlist' | 'user' | 'inbox_item';
+    target_id: string;
+    reason: ReportReason;
+    note?: string;
+  }) =>
+    request<{ report_id: string; auto_hidden?: boolean }>('/social/reports', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+};
+
+export interface PublicPlaylistSummary {
+  playlist_id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  target_mood: string | null;
+  created_at: string;
+  author_handle: string | null;
+  author_name: string;
+  song_count: number;
+  like_count: number;
+  discover_score?: number;
+}
+
+export interface PublicPlaylistDetail extends PublicPlaylistSummary {
+  songs: Array<{
+    position: number;
+    song_id: string;
+    title: string;
+    duration_sec: number | null;
+    source: string | null;
+    region: string | null;
+    artist_name: string | null;
+    cover_url: string | null;
+  }>;
+}
+
+export const publicPlaylistsApi = {
+  setVisibility: (playlistId: string, visibility: 'private' | 'friends' | 'public') =>
+    request<{ ok: boolean; playlist_id: string; visibility: string; slug: string | null }>(
+      `/playlists/${encodeURIComponent(playlistId)}/visibility`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ visibility }),
+      }
+    ),
+  toggleLike: (playlistId: string) =>
+    request<{ ok: boolean; playlist_id: string; liked: boolean; like_count: number }>(
+      `/playlists/${encodeURIComponent(playlistId)}/like`,
+      { method: 'POST' }
+    ),
+  copy: (playlistId: string) =>
+    request<{ ok: boolean; playlist_id: string; copied_songs: number }>(
+      `/playlists/${encodeURIComponent(playlistId)}/copy`,
+      { method: 'POST' }
+    ),
+  discover: (params?: { mood?: string; region?: string; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.mood && params.mood !== 'All') qs.set('mood', params.mood);
+    if (params?.region && params.region !== 'All') qs.set('region', params.region);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<{ count: number; playlists: PublicPlaylistSummary[] }>(
+      `/public/playlists${suffix}`
+    );
+  },
+  bySlug: (slug: string) =>
+    request<PublicPlaylistDetail>(`/public/playlists/${encodeURIComponent(slug)}`),
+  addCollaborator: (playlistId: string, user_id: string) =>
+    request<{ ok: boolean; playlist_id: string; collaborator_id: string }>(
+      `/playlists/${encodeURIComponent(playlistId)}/collaborators`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ user_id }),
+      }
+    ),
+  removeCollaborator: (playlistId: string, userId: string) =>
+    request<{ ok: boolean }>(
+      `/playlists/${encodeURIComponent(playlistId)}/collaborators/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' }
+    ),
+  addCollabSong: (playlistId: string, song_id: string) =>
+    request<{ ok: boolean; playlist_id: string; song_id: string; position: number }>(
+      `/playlists/${encodeURIComponent(playlistId)}/collab-songs`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ song_id }),
+      }
+    ),
+};
+
+export interface ListeningRoomState {
+  room_id: string;
+  host_user_id: string;
+  name: string;
+  current_song_id: string | null;
+  position_sec: number;
+  is_playing: boolean;
+  members: string[];
+  queue: Array<{ song_id: string; added_by: string; at: number }>;
+  reactions: Array<{ user_id: string; emoji: string; at: number }>;
+  max_listeners: number;
+  is_active?: boolean;
+  server_ts: number;
+}
+
+export const roomsApi = {
+  create: (payload: { name: string; song_id?: string | null }) =>
+    request<ListeningRoomState>('/rooms', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  get: (roomId: string) =>
+    request<ListeningRoomState>(`/rooms/${encodeURIComponent(roomId)}`),
+  join: (roomId: string) =>
+    request<ListeningRoomState>(`/rooms/${encodeURIComponent(roomId)}/join`, {
+      method: 'POST',
+    }),
+  sync: (
+    roomId: string,
+    payload: {
+      action: 'play' | 'pause' | 'seek' | 'queue_add' | 'react';
+      song_id?: string;
+      position_sec?: number;
+      emoji?: string;
+    }
+  ) =>
+    request<ListeningRoomState>(`/rooms/${encodeURIComponent(roomId)}/sync`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  close: (roomId: string) =>
+    request<{ ok: boolean; closed_room_id: string }>(`/rooms/${encodeURIComponent(roomId)}`, {
+      method: 'DELETE',
+    }),
+};

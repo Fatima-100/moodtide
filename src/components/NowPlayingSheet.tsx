@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown, Play, Pause, SkipBack, SkipForward, RotateCcw,
   Volume2, VolumeX, ExternalLink, Music, Loader2, Flag, Sparkles, AlignLeft,
-  Heart, ThumbsUp, ThumbsDown, Moon, Timer, PenLine,
+  Heart, ThumbsUp, ThumbsDown, Moon, Timer, PenLine, Send,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useViewMode } from '../lib/viewMode';
@@ -20,6 +20,7 @@ import { useI18n } from '../i18n';
 import { LyricsPanel } from './LyricsPanel';
 import { UpNextCard } from './UpNextCard';
 import { SongNoteModal } from './SongNoteModal';
+import { ShareWithFriendModal } from './ShareWithFriendModal';
 
 interface NowPlayingSheetProps {
   open: boolean;
@@ -85,6 +86,7 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
   const [focusSecLeft, setFocusSecLeft] = useState<number | null>(null);
   const [focusMenuOpen, setFocusMenuOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
 
   // Capture base volume before Sleep Timer begins a 5s fade-out
   useEffect(() => {
@@ -294,6 +296,15 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
 
           <div className="flex items-center gap-2">
             <AddToPlaylistButton song={currentSong} />
+            <button
+              type="button"
+              onClick={() => setShareOpen(true)}
+              aria-label="Share with friend"
+              title="Share with friend"
+              className="p-2 rounded-xl border border-zinc-800 bg-zinc-900/80 text-zinc-300 hover:text-teal-300 hover:border-teal-400/50"
+            >
+              <Send className="w-4 h-4" />
+            </button>
             <button
               type="button"
               onClick={onOpenReport}
@@ -720,6 +731,14 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
         song={currentSong ? { song_id: currentSong.song_id, title: currentSong.title, artist: currentSong.artist } : null}
         defaultMood={currentMood}
         onClose={() => setNoteOpen(false)}
+      />
+
+      <ShareWithFriendModal
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        itemType="song"
+        itemId={currentSong.song_id}
+        itemTitle={currentSong.title}
       />
     </div>
   );
