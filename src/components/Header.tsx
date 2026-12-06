@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Waves, User as UserIcon, Shield, ChevronDown, HelpCircle, LogOut, LogIn, Crown, Settings, Mic2, Menu, X, Sun, Moon, Wind, History, BarChart3, HeartHandshake, CalendarCheck, ShieldCheck, Users } from 'lucide-react';
+import { Waves, User as UserIcon, Shield, ChevronDown, HelpCircle, LogOut, LogIn, Crown, Settings, Mic2, Menu, X, Sun, Moon, Wind, History, BarChart3, HeartHandshake, CalendarCheck, ShieldCheck, Users, Mail } from 'lucide-react';
+import { inboxApi } from '../lib/api';
 import { useViewMode } from '../lib/viewMode';
 import { formatLimitMeter } from '../lib/planLimits';
 import { useI18n } from '../i18n';
@@ -16,9 +17,34 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
   const { currentUser, isAuthenticated, currentMood, planInfo, logout } = useApp();
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [inboxUnread, setInboxUnread] = useState(0);
   const { simple, setMode, openGuide } = useViewMode();
   const { language, toggleLanguage, t } = useI18n();
   const { isDark, toggleTheme } = useTheme();
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setInboxUnread(0);
+      return;
+    }
+    let alive = true;
+    inboxApi
+      .list('all')
+      .then((res) => {
+        if (alive) setInboxUnread(Number(res.unread_count || 0));
+      })
+      .catch(() => {});
+
+    const onUpdated = (ev: Event) => {
+      const count = (ev as CustomEvent<{ unread_count?: number }>).detail?.unread_count;
+      if (typeof count === 'number') setInboxUnread(count);
+    };
+    window.addEventListener('moodtide:inbox-updated', onUpdated);
+    return () => {
+      alive = false;
+      window.removeEventListener('moodtide:inbox-updated', onUpdated);
+    };
+  }, [isAuthenticated, currentTab]);
 
   useEffect(() => {
     if (!mobileNavOpen) return;
@@ -148,6 +174,28 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
             <span className="hidden sm:inline">{t('nav.howItWorks')}</span>
           </button>
 
+          {/* Inbox unread badge button */}
+          {isAuthenticated && (
+            <button
+              type="button"
+              onClick={() => onTabChange('inbox')}
+              aria-label="Sharing Inbox"
+              title="Sharing Inbox"
+              className={`relative p-1.5 rounded-lg border transition shrink-0 ${
+                currentTab === 'inbox'
+                  ? 'border-teal-400/70 bg-teal-500/15 text-teal-300'
+                  : 'border-zinc-800 bg-zinc-900 hover:border-teal-400/50 text-zinc-200'
+              }`}
+            >
+              <Mail className="w-3.5 h-3.5" />
+              {inboxUnread > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-teal-400 text-zinc-950 text-[10px] font-bold flex items-center justify-center">
+                  {inboxUnread > 9 ? '9+' : inboxUnread}
+                </span>
+              )}
+            </button>
+          )}
+
           {/* User menu */}
           {isAuthenticated && currentUser ? (
             <div className="relative">
@@ -224,6 +272,23 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                       className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
                     >
                       <History className="w-3.5 h-3.5 text-teal-400" /> Listening History
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserDropdownOpen(false);
+                        onTabChange('inbox');
+                      }}
+                      className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Mail className="w-3.5 h-3.5 text-teal-400" /> Sharing Inbox
+                      </span>
+                      {inboxUnread > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-teal-500 text-zinc-950 text-[10px] font-bold">
+                          {inboxUnread}
+                        </span>
+                      )}
                     </button>
                     <button
                       type="button"

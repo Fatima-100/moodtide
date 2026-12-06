@@ -1156,3 +1156,155 @@ export const socialApi = {
       body: JSON.stringify({ buddy_id, ...(song_id ? { song_id } : {}) }),
     }),
 };
+
+export type InboxTab = 'all' | 'requests' | 'shares';
+export type InboxKind = 'friend_request' | 'share' | 'song_request' | 'reply';
+export type ReportReason = 'spam' | 'harassment' | 'inappropriate' | 'impersonation' | 'other';
+
+export interface InboxItem {
+  item_id: string;
+  kind: InboxKind;
+  payload: Record<string, any> | null;
+  note: string | null;
+  status: 'unread' | 'read' | 'dismissed' | 'answered';
+  created_at: string;
+  sender_id: string;
+  sender_handle: string | null;
+  sender_name: string;
+}
+
+export const inboxApi = {
+  list: (tab: InboxTab = 'all') =>
+    request<{ tab: InboxTab; unread_count: number; items: InboxItem[] }>(
+      `/inbox?tab=${encodeURIComponent(tab)}`
+    ),
+  updateStatus: (itemId: string, status: 'read' | 'dismissed') =>
+    request<{ ok: boolean; item_id: string; status: string }>(
+      `/inbox/${encodeURIComponent(itemId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ status }),
+      }
+    ),
+  share: (payload: {
+    recipient_id: string;
+    item_type: 'song' | 'playlist' | 'journey';
+    item_id: string;
+    note?: string;
+  }) =>
+    request<{ item_id: string; kind: 'share' }>('/shares', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  createRequest: (payload: {
+    recipient_id: string;
+    mood: 'happy' | 'calm' | 'sad' | 'energetic' | 'stressed';
+    note: string;
+  }) =>
+    request<{ item_id: string; kind: 'song_request'; mood: string }>('/requests', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  replyRequest: (
+    requestId: string,
+    payload: { item_type: 'song' | 'playlist'; item_id: string; note?: string }
+  ) =>
+    request<{ reply_item_id: string; original_request_id: string }>(
+      `/requests/${encodeURIComponent(requestId)}/reply`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+  report: (payload: {
+    target_type: 'playlist' | 'user' | 'inbox_item';
+    target_id: string;
+    reason: ReportReason;
+    note?: string;
+  }) =>
+    request<{ report_id: string; auto_hidden?: boolean }>('/social/reports', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+};
+
+export interface PublicPlaylistSummary {
+  playlist_id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  target_mood: string | null;
+  created_at: string;
+  author_handle: string | null;
+  author_name: string;
+  song_count: number;
+  like_count: number;
+  discover_score?: number;
+}
+
+export interface PublicPlaylistDetail extends PublicPlaylistSummary {
+  songs: Array<{
+    position: number;
+    song_id: string;
+    title: string;
+    duration_sec: number | null;
+    source: string | null;
+    region: string | null;
+    artist_name: string | null;
+    cover_url: string | null;
+  }>;
+}
+
+export const publicPlaylistsApi = {
+  setVisibility: (playlistId: string, visibility: 'private' | 'friends' | 'public') =>
+    request<{ ok: boolean; playlist_id: string; visibility: string; slug: string | null }>(
+      `/playlists/${encodeURIComponent(playlistId)}/visibility`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ visibility }),
+      }
+    ),
+  toggleLike: (playlistId: string) =>
+    request<{ ok: boolean; playlist_id: string; liked: boolean; like_count: number }>(
+      `/playlists/${encodeURIComponent(playlistId)}/like`,
+      { method: 'POST' }
+    ),
+  copy: (playlistId: string) =>
+    request<{ ok: boolean; playlist_id: string; copied_songs: number }>(
+      `/playlists/${encodeURIComponent(playlistId)}/copy`,
+      { method: 'POST' }
+    ),
+  discover: (params?: { mood?: string; region?: string; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.mood && params.mood !== 'All') qs.set('mood', params.mood);
+    if (params?.region && params.region !== 'All') qs.set('region', params.region);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<{ count: number; playlists: PublicPlaylistSummary[] }>(
+      `/public/playlists${suffix}`
+    );
+  },
+  bySlug: (slug: string) =>
+    request<PublicPlaylistDetail>(`/public/playlists/${encodeURIComponent(slug)}`),
+  addCollaborator: (playlistId: string, user_id: string) =>
+    request<{ ok: boolean; playlist_id: string; collaborator_id: string }>(
+      `/playlists/${encodeURIComponent(playlistId)}/collaborators`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ user_id }),
+      }
+    ),
+  removeCollaborator: (playlistId: string, userId: string) =>
+    request<{ ok: boolean }>(
+      `/playlists/${encodeURIComponent(playlistId)}/collaborators/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' }
+    ),
+  addCollabSong: (playlistId: string, song_id: string) =>
+    request<{ ok: boolean; playlist_id: string; song_id: string; position: number }>(
+      `/playlists/${encodeURIComponent(playlistId)}/collab-songs`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ song_id }),
+      }
+    ),
+};
