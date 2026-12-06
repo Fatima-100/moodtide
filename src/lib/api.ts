@@ -1068,3 +1068,91 @@ export const creatorApi = {
       method: 'POST',
     }),
 };
+
+export interface UserHandleMatch {
+  user_id: string;
+  handle: string;
+  display_name: string;
+  is_friend: boolean;
+  is_self?: boolean;
+}
+
+export interface FriendItem {
+  friendship_id: string;
+  friends_since: string;
+  user_id: string;
+  handle: string | null;
+  display_name: string;
+}
+
+export interface BlockedUserItem {
+  user_id: string;
+  created_at: string;
+  handle: string | null;
+  display_name: string;
+}
+
+export interface MoodBuddyItem {
+  status: 'pending' | 'active';
+  requested_by: string;
+  created_at: string;
+  buddy_id: string;
+  handle: string | null;
+  display_name: string;
+}
+
+export const socialApi = {
+  lookupHandle: (handle: string) =>
+    request<UserHandleMatch>(
+      `/users/by-handle/${encodeURIComponent(handle.trim().replace(/^@/, ''))}`
+    ),
+  sendFriendRequest: (recipient_id: string) =>
+    request<{ friendship_id: string; status: string }>('/friends/requests', {
+      method: 'POST',
+      body: JSON.stringify({ recipient_id }),
+    }),
+  respondFriendRequest: (friendshipId: string, action: 'accept' | 'decline') =>
+    request<{ friendship_id: string; status: string }>(
+      `/friends/requests/${encodeURIComponent(friendshipId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ action }),
+      }
+    ),
+  listFriends: () => request<{ count: number; friends: FriendItem[] }>('/friends'),
+  removeFriend: (id: string) =>
+    request<{ ok: boolean; removed: boolean }>(`/friends/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  createInviteLink: () =>
+    request<{ token: string; invite_path: string; expires_in_days: number }>(
+      '/friends/invite-link',
+      { method: 'POST' }
+    ),
+  acceptInviteLink: (token: string) =>
+    request<{ ok: boolean; friend_user_id: string }>(
+      `/friends/invite/${encodeURIComponent(token)}/accept`,
+      { method: 'POST' }
+    ),
+  listBlocks: () => request<{ count: number; blocked: BlockedUserItem[] }>('/blocks'),
+  blockUser: (user_id: string) =>
+    request<{ ok: boolean; blocked_user_id: string }>('/blocks', {
+      method: 'POST',
+      body: JSON.stringify({ user_id }),
+    }),
+  unblockUser: (userId: string) =>
+    request<{ ok: boolean }>(`/blocks/${encodeURIComponent(userId)}`, {
+      method: 'DELETE',
+    }),
+  listBuddies: () => request<{ count: number; buddies: MoodBuddyItem[] }>('/buddies'),
+  requestBuddy: (friend_id: string) =>
+    request<{ ok: boolean; status: 'pending' | 'active' }>('/buddies/request', {
+      method: 'POST',
+      body: JSON.stringify({ friend_id }),
+    }),
+  nudgeBuddy: (buddy_id: string, song_id?: string) =>
+    request<{ ok: boolean; inbox_item_id: string }>('/buddies/nudge', {
+      method: 'POST',
+      body: JSON.stringify({ buddy_id, ...(song_id ? { song_id } : {}) }),
+    }),
+};
