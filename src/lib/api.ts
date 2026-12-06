@@ -1308,3 +1308,49 @@ export const publicPlaylistsApi = {
       }
     ),
 };
+
+export interface ListeningRoomState {
+  room_id: string;
+  host_user_id: string;
+  name: string;
+  current_song_id: string | null;
+  position_sec: number;
+  is_playing: boolean;
+  members: string[];
+  queue: Array<{ song_id: string; added_by: string; at: number }>;
+  reactions: Array<{ user_id: string; emoji: string; at: number }>;
+  max_listeners: number;
+  is_active?: boolean;
+  server_ts: number;
+}
+
+export const roomsApi = {
+  create: (payload: { name: string; song_id?: string | null }) =>
+    request<ListeningRoomState>('/rooms', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  get: (roomId: string) =>
+    request<ListeningRoomState>(`/rooms/${encodeURIComponent(roomId)}`),
+  join: (roomId: string) =>
+    request<ListeningRoomState>(`/rooms/${encodeURIComponent(roomId)}/join`, {
+      method: 'POST',
+    }),
+  sync: (
+    roomId: string,
+    payload: {
+      action: 'play' | 'pause' | 'seek' | 'queue_add' | 'react';
+      song_id?: string;
+      position_sec?: number;
+      emoji?: string;
+    }
+  ) =>
+    request<ListeningRoomState>(`/rooms/${encodeURIComponent(roomId)}/sync`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  close: (roomId: string) =>
+    request<{ ok: boolean; closed_room_id: string }>(`/rooms/${encodeURIComponent(roomId)}`, {
+      method: 'DELETE',
+    }),
+};

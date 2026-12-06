@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Waves, User as UserIcon, Shield, ChevronDown, HelpCircle, LogOut, LogIn, Crown, Settings, Mic2, Menu, X, Sun, Moon, Wind, History, BarChart3, HeartHandshake, CalendarCheck, ShieldCheck, Users, Mail, Compass } from 'lucide-react';
+import { Waves, User as UserIcon, Shield, ChevronDown, HelpCircle, LogOut, LogIn, Crown, Settings, Mic2, Menu, X, Sun, Moon, Wind, History, BarChart3, HeartHandshake, CalendarCheck, ShieldCheck, Users, Mail, Compass, Radio } from 'lucide-react';
 import { inboxApi } from '../lib/api';
 import { useViewMode } from '../lib/viewMode';
 import { formatLimitMeter } from '../lib/planLimits';
@@ -299,6 +299,16 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                       className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
                     >
                       <Users className="w-3.5 h-3.5 text-teal-400" /> Friends &amp; Buddies
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserDropdownOpen(false);
+                        onTabChange('rooms');
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
+                    >
+                      <Radio className="w-3.5 h-3.5 text-teal-400" /> Listening Rooms
                     </button>
                     <button
                       type="button"

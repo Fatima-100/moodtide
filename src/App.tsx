@@ -49,6 +49,7 @@ const FriendsPage = lazy(() => import('./pages/FriendsPage').then((m) => ({ defa
 const InboxPage = lazy(() => import('./pages/InboxPage').then((m) => ({ default: m.InboxPage })));
 const PublicPlaylistPage = lazy(() => import('./pages/PublicPlaylistPage').then((m) => ({ default: m.PublicPlaylistPage })));
 const DiscoverPlaylistsPage = lazy(() => import('./pages/DiscoverPlaylistsPage').then((m) => ({ default: m.DiscoverPlaylistsPage })));
+const ListeningRoomPage = lazy(() => import('./pages/ListeningRoomPage').then((m) => ({ default: m.ListeningRoomPage })));
 
 const RouteFallback: React.FC = () => (
   <div className="max-w-7xl mx-auto px-6 py-12 space-y-4">
@@ -224,6 +225,9 @@ const MainLayout: React.FC = () => {
           )}
           {currentTab === 'inbox' && (
             <InboxPage onOpenAuth={() => setAuthModalOpen(true)} onNavigate={handleTabChange} />
+          )}
+          {currentTab === 'rooms' && (
+            <ListeningRoomPage onOpenAuth={() => setAuthModalOpen(true)} />
           )}
           {currentTab === 'admin' && isAdmin && <AdminDashboard />}
         </Suspense>
