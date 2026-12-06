@@ -68,7 +68,7 @@ export const WellbeingPage: React.FC<WellbeingPageProps> = ({ onNavigateTab }) =
 
   // History & Suggestions
   const [history, setHistory] = useState<WellbeingCheckSummary[]>([]);
-  const [, setSuggestions] = useState<KindnessSuggestion[]>([]);
+  const [suggestions, setSuggestions] = useState<KindnessSuggestion[]>([]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -236,6 +236,9 @@ export const WellbeingPage: React.FC<WellbeingPageProps> = ({ onNavigateTab }) =
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="secondary" onClick={() => onNavigateTab('directory')}>
+            Directory
+          </Button>
           <Button type="button" size="sm" variant="secondary" onClick={() => onNavigateTab('breathing')}>
             <Wind className="w-3.5 h-3.5 text-teal-400" /> 2-Min Breathing
           </Button>
@@ -516,6 +519,70 @@ export const WellbeingPage: React.FC<WellbeingPageProps> = ({ onNavigateTab }) =
                 </div>
               )}
             </GlassCard>
+          )}
+
+          {/* B82: Gentle Kindness Suggestion Cards (at most 2) */}
+          {suggestions.length > 0 && (
+            <section className="space-y-3" aria-label="Kindness suggestions">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-white">Kindness Suggestions for You</h2>
+                <span className="text-[11px] text-zinc-400">Practical, optional ideas</span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {suggestions.slice(0, 2).map((card) => {
+                  const actionLabel =
+                    card.action_type === 'my_people'
+                      ? 'Open My People & Safety'
+                      : card.action_type === 'breathing'
+                      ? 'Start 2-Min Breathing'
+                      : card.action_type === 'directory'
+                      ? 'Open Directory'
+                      : card.action_type === 'sleep_mode'
+                      ? 'Open Sleep & Now Playing'
+                      : 'Open Mixes';
+
+                  const runCardAction = () => {
+                    if (card.action_type === 'my_people') onNavigateTab('safety');
+                    else if (card.action_type === 'breathing') onNavigateTab('breathing');
+                    else if (card.action_type === 'directory') onNavigateTab('directory');
+                    else onNavigateTab('player');
+                  };
+
+                  const dismissCard = async (mode: 'snooze' | 'never') => {
+                    setSuggestions((prev) => prev.filter((x) => x.key !== card.key));
+                    try {
+                      await wellbeingApi.dismissSuggestion(card.key, mode);
+                    } catch {
+                      // keep dismissed visually
+                    }
+                  };
+
+                  return (
+                    <GlassCard key={card.key} className="p-5 flex flex-col justify-between gap-4 border-teal-400/25">
+                      <div className="space-y-1.5">
+                        <h3 className="text-sm font-bold text-white">{card.title}</h3>
+                        <p className="text-xs text-zinc-300 leading-relaxed">{card.body}</p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button type="button" size="sm" onClick={runCardAction}>
+                          {actionLabel}
+                        </Button>
+                        <Button type="button" size="sm" variant="secondary" onClick={() => void dismissCard('snooze')}>
+                          Not now
+                        </Button>
+                        <button
+                          type="button"
+                          onClick={() => void dismissCard('never')}
+                          className="text-[11px] text-zinc-400 hover:text-zinc-200 underline ms-auto"
+                        >
+                          Don&apos;t suggest this again
+                        </button>
+                      </div>
+                    </GlassCard>
+                  );
+                })}
+              </div>
+            </section>
           )}
 
           {/* Past Summaries */}
