@@ -20,6 +20,7 @@ import { openArtistPage } from '../lib/creator';
 import { build30DayCalendar, computeGentleBadges, fill24HourCurve, topMoodFromMap } from '../lib/profileStatsUtils';
 import { shareMonthlyRecapImage } from '../lib/monthlyRecapCard';
 import { Badge, Button, EmptyState, GlassCard, SkeletonCard, UndoToast } from '../components/ui';
+import { LearnedPreferencesCard } from '../components/LearnedPreferencesCard';
 import { COPY } from '../copy';
 
 const STYLE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -519,6 +520,8 @@ export const ProfileStatsPage: React.FC = () => {
               ))}
             </div>
           </section>
+          {/* B111 & B112: What MoodTide learned + Show everything switch */}
+          <LearnedPreferencesCard />
         </>
       )}
 

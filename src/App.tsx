@@ -24,12 +24,14 @@ import { I18nProvider } from './i18n';
 import { ThemeProvider } from './lib/theme';
 import { InstallPromptBanner } from './components/InstallPromptBanner';
 import { MoodCheckinStartupModal, STARTUP_QUIZ_SESSION_KEY } from './components/MoodCheckinStartupModal';
+import { HabitConsentBanner } from './components/HabitConsentBanner';
 
 const PlaylistsPage = lazy(() => import('./pages/PlaylistsPage').then((m) => ({ default: m.PlaylistsPage })));
 const MoodJourneyPage = lazy(() => import('./pages/MoodJourneyPage').then((m) => ({ default: m.MoodJourneyPage })));
 const MoodDiaryPage = lazy(() => import('./pages/MoodDiaryPage').then((m) => ({ default: m.MoodDiaryPage })));
 const IslamicPage = lazy(() => import('./pages/IslamicPage').then((m) => ({ default: m.IslamicPage })));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
+const AdminDebugPage = lazy(() => import('./pages/AdminDebugPage').then((m) => ({ default: m.AdminDebugPage })));
 const PricingPage = lazy(() => import('./pages/PricingPage').then((m) => ({ default: m.PricingPage })));
 const AccountPage = lazy(() => import('./pages/AccountPage').then((m) => ({ default: m.AccountPage })));
 const OnboardingPage = lazy(() => import('./pages/OnboardingPage').then((m) => ({ default: m.OnboardingPage })));
@@ -260,6 +262,7 @@ const MainLayout: React.FC = () => {
             <ListeningRoomPage onOpenAuth={() => setAuthModalOpen(true)} />
           )}
           {currentTab === 'admin' && isAdmin && <AdminDashboard />}
+          {currentTab === 'admin_debug' && <AdminDebugPage />}
         </Suspense>
       </main>
 
@@ -267,9 +270,10 @@ const MainLayout: React.FC = () => {
       <PlayerBar />
       <FeedbackWidget page={currentTab} />
       <UpgradeModal onSeePremium={() => setCurrentTab('pricing')} />
-      <SqlModal />
+      {isAdmin && <SqlModal />}
       <HowItWorks />
       <TourGuide onNavigateTab={setCurrentTab} />
+      <HabitConsentBanner />
 
       <AuthModal
         isOpen={authModalOpen}

@@ -3,8 +3,8 @@ import { useApp } from '../context/AppContext';
 import { MoodType } from '../lib/mood';
 import { useViewMode } from '../lib/viewMode';
 import {
-  activityApi, catalogApi, chartsApi, contextApi, homeApi, profileStatsApi,
-  type ChartTrack, type ContextCurrentResponse, type HomeResponse, type PrayerCardResponse, type WeeklyInsightResponse,
+  activityApi, catalogApi, chartsApi, contextApi, homeApi, profileStatsApi, wellbeingSignalApi,
+  type ChartTrack, type ContextCurrentResponse, type HomeResponse, type PrayerCardResponse, type WeeklyInsightResponse, type WellbeingSignalResponse,
 } from '../lib/api';
 import { AddToPlaylistButton } from '../components/AddToPlaylistButton';
 import { SimilarTracks } from '../components/SimilarTracks';
@@ -56,6 +56,15 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
   const [contextDismissed, setContextDismissed] = useState(false);
   const [prayerInfo, setPrayerInfo] = useState<PrayerCardResponse | null>(null);
   const [weeklyInsight, setWeeklyInsight] = useState<WeeklyInsightResponse | null>(null);
+  const [wellbeingSignal, setWellbeingSignal] = useState<WellbeingSignalResponse | null>(null);
+  const [playEndTick, setPlayEndTick] = useState(0);
+
+  // B110: Refresh Home shelves & history immediately after each play ends
+  useEffect(() => {
+    const onEnded = () => setPlayEndTick((n) => n + 1);
+    window.addEventListener('moodtide:play-ended', onEnded);
+    return () => window.removeEventListener('moodtide:play-ended', onEnded);
+  }, []);
 
   const greetingText = () => {
     const h = new Date().getHours();
@@ -93,13 +102,15 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
       contextApi.current().catch(() => null),
       contextApi.prayerCard().catch(() => null),
       profileStatsApi.weeklyInsight().catch(() => null),
+      wellbeingSignalApi.get().catch(() => null),
     ])
-      .then(([homeRes, ctxRes, prayerRes, wkRes]) => {
+      .then(([homeRes, ctxRes, prayerRes, wkRes, sigRes]) => {
         if (cancelled) return;
         setHomeData(homeRes);
         setContextInfo(ctxRes);
         setPrayerInfo(prayerRes);
         setWeeklyInsight(wkRes);
+        setWellbeingSignal(sigRes);
       })
       .finally(() => {
         if (!cancelled) setHomeLoading(false);
@@ -107,7 +118,7 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, currentMood, suggestions.length]);
+  }, [isAuthenticated, currentMood, suggestions.length, playEndTick]);
 
   useEffect(() => {
     if (!isAuthenticated || !suggestions.length) return;
@@ -450,28 +461,26 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
               </section>
             </div>
 
-            {/* MIDDLE LIQUID SECTION: Mood Song Queue (like Container Request Queue) */}
+            {/* MIDDLE LIQUID SECTION: Mood Song Queue (unified with Browse card style) */}
             <section className="lg-card rounded-[24px] p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <ListMusic className="w-4 h-4 text-sky-300" />
                   <h2 className="text-base sm:text-lg font-bold text-white">
-                    {simple ? t('home.todayForYou') : t('home.suggestionFeed')}
+                    {t('home.todayForYou')}
                   </h2>
-                  {!simple && batch && (
-                    <span className="text-[11px] font-mono text-slate-400">#{String(batch.batch_id).slice(-6)}</span>
-                  )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="hidden sm:flex items-center gap-3 text-[11px] text-slate-300">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400" /> High Match
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-amber-400" /> Discovery
-                    </span>
-                  </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {onNavigateTab && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab('browse')}
+                      className="lg-pill-white px-3.5 py-1.5 rounded-full text-xs font-bold transition"
+                    >
+                      Open For You Feed →
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={playMix}
@@ -485,7 +494,7 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
                     type="button"
                     onClick={() => refresh(refreshSuggestions)}
                     disabled={refreshing}
-                    aria-label={simple ? t('home.refreshSimple') : t('home.refreshFull')}
+                    aria-label={t('home.refreshSimple')}
                     className="p-2 rounded-full border border-white/15 bg-white/5 hover:bg-white/15 text-slate-200 transition disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
@@ -524,7 +533,7 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
                   body={COPY.emptyStates.noSuggestionsBody}
                 />
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                   {visible.map((sug: any) => {
                     const isCurrent = currentSong?.song_id === sug.song_id;
                     const playingNow = isCurrent && isPlaying;
@@ -848,12 +857,6 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
                     <strong className={moodInfo?.text || 'text-sky-300'}>{t(`mood.${activeMood}`)}</strong>
                     {suggestions.length > 0 ? t('home.moodReady') : t('home.moodPickAbove')}
                   </p>
-                  {!simple && (
-                    <p className="text-[10px] font-mono text-slate-300/75">
-                      score {latestMoodScore?.mood_score ?? '—'} · skips {latestMoodScore?.skip_count ?? 0} · energy{' '}
-                      {latestMoodScore?.avg_energy != null ? `${(latestMoodScore.avg_energy * 100).toFixed(0)}%` : '—'}
-                    </p>
-                  )}
                 </div>
               </div>
 
@@ -1011,16 +1014,56 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
               </div>
             )}
 
-            {/* Whisper Card 8: Wellbeing Check */}
+            {/* B114: Gentle Wellbeing Signal Card (1-tap to Safety Help) */}
+            {wellbeingSignal?.triggered && wellbeingSignal.card && (
+              <div
+                role="region"
+                aria-label="Gentle wellbeing check-in"
+                className="lg-card rounded-[20px] p-4 space-y-3 border-emerald-300/45 bg-emerald-500/10"
+              >
+                <div className="flex items-start gap-2.5">
+                  <HeartHandshake className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="text-xs font-bold text-emerald-100">{wellbeingSignal.card.title}</p>
+                    <p className="text-xs text-slate-100/95 leading-relaxed">{wellbeingSignal.card.message}</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab?.('breathing')}
+                    className="px-3.5 py-1.5 rounded-full border border-white/20 bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition"
+                  >
+                    Breathing break
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab?.('safety')}
+                    className="lg-pill-green px-4 py-1.5 rounded-full text-xs font-bold transition"
+                  >
+                    {wellbeingSignal.card.cta_label}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Whisper Card 8: Wellbeing Check & 1-tap Safety Help */}
             {onNavigateTab && (
               <div className="lg-card rounded-[20px] p-4 space-y-3">
                 <div className="flex items-start gap-2.5">
                   <HeartHandshake className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" />
                   <p className="text-xs text-slate-100/95 leading-relaxed">
-                    Check in privately with your <strong>Wellbeing Check</strong> or review your trusted contacts &amp; offline safety resources.
+                    Check in privately with your <strong>Wellbeing Check</strong> or reach verified support contacts anytime.
                   </p>
                 </div>
-                <div className="flex justify-end">
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('safety')}
+                    className="lg-pill-green px-3.5 py-1.5 rounded-full text-xs font-bold transition"
+                  >
+                    I need help now
+                  </button>
                   <button
                     type="button"
                     onClick={() => onNavigateTab('wellbeing')}

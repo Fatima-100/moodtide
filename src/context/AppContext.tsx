@@ -556,6 +556,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           source: currentSource,
           suggestionId: currentSuggestionId,
           decisionId: decId,
+        }).then(() => {
+          // B110: Notify Home & Browse shelves to refresh immediately and recompute Up Next
+          window.dispatchEvent(new CustomEvent('moodtide:play-ended', { detail: { song_id: currentSong.song_id } }));
+          nextBrainApi
+            .predict({ current_song_id: currentSong.song_id, session_id: sessionIdRef.current })
+            .then((nextRes) => setUpNext(nextRes))
+            .catch(() => {});
         }).catch(() => {});
         if (decId) {
           void nextBrainApi.outcome(decId, {

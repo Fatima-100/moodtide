@@ -88,7 +88,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
   };
 
   const navLinks = [
-    { id: 'player', label: simple ? t('nav.home') : t('nav.playerHome') },
+    { id: 'player', label: t('nav.home') },
     { id: 'conversation', label: 'Mood Quiz' },
     { id: 'clips', label: t('nav.clips') },
     { id: 'browse', label: t('nav.browse') },
@@ -99,7 +99,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
     { id: 'islamic', label: t('nav.islamic') },
     { id: 'creator', label: t('nav.creator') },
     { id: 'pricing', label: t('nav.pricing') },
-    ...(isAdmin ? [{ id: 'admin', label: t('nav.admin') }] : []),
+    ...(isAdmin ? [{ id: 'admin', label: t('nav.admin') }, { id: 'admin_debug', label: 'Debug' }] : []),
   ];
 
   return (
@@ -217,38 +217,6 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
             </div>
           )}
 
-          {/* Sliding Simple / Technical toggle */}
-          <div className="hidden md:flex items-center rounded-full lg-nav-track p-0.5 text-[10px] font-semibold">
-            <button
-              type="button"
-              onClick={() => setMode('simple')}
-              className={`relative px-2.5 py-1 rounded-full transition ${simple ? 'text-slate-950 font-bold' : 'text-slate-300 hover:text-white'}`}
-            >
-              {simple && (
-                <motion.span
-                  layoutId="liquid-mode-pill"
-                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                  className="absolute inset-0 rounded-full bg-white shadow-sm"
-                />
-              )}
-              <span className="relative z-10">{t('nav.simple')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('technical')}
-              className={`relative px-2.5 py-1 rounded-full transition ${!simple ? 'text-slate-950 font-bold' : 'text-slate-300 hover:text-white'}`}
-            >
-              {!simple && (
-                <motion.span
-                  layoutId="liquid-mode-pill"
-                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
-                  className="absolute inset-0 rounded-full bg-white shadow-sm"
-                />
-              )}
-              <span className="relative z-10">{t('nav.technical')}</span>
-            </button>
-          </div>
-
           <button
             type="button"
             onClick={toggleTheme}
@@ -273,7 +241,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
             onClick={openGuide}
             title={t('nav.howItWorks')}
             aria-label={t('nav.howItWorks')}
-            className="w-8 h-8 rounded-full lg-icon-btn flex items-center justify-center text-sky-300 shrink-0"
+            className="hidden sm:flex w-8 h-8 rounded-full lg-icon-btn items-center justify-center text-sky-300 shrink-0"
           >
             <HelpCircle className="w-3.5 h-3.5" />
           </button>
@@ -545,24 +513,6 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
           >
             <HeartHandshake className="w-3.5 h-3.5" /> I need help now
           </button>
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10 md:hidden">
-            <div className="flex items-center rounded-full lg-nav-track p-0.5 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => setMode('simple')}
-                className={`px-3 py-1.5 min-h-[34px] rounded-full ${simple ? 'bg-white text-slate-950 font-bold' : 'text-slate-300'}`}
-              >
-                {t('nav.simple')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('technical')}
-                className={`px-3 py-1.5 min-h-[34px] rounded-full ${!simple ? 'bg-white text-slate-950 font-bold' : 'text-slate-300'}`}
-              >
-                {t('nav.technical')}
-              </button>
-            </div>
-          </div>
         </nav>
       )}
     </header>

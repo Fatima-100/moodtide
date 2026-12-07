@@ -22,6 +22,7 @@ ALTER TABLE events DROP CONSTRAINT IF EXISTS events_event_type_check;
 ALTER TABLE events ADD CONSTRAINT events_event_type_check CHECK (event_type IN (
   'impression', 'play_start', 'play_end', 'skip', 'replay',
   'like', 'add_to_playlist', 'share', 'checkin', 'not_my_mood',
+  'taste_more', 'taste_less',
   'dwell', 'tap', 'scroll_past', 'search', 'view'
 ));
 CREATE INDEX IF NOT EXISTS idx_events_user_type_time ON events (user_id, event_type, created_at DESC);

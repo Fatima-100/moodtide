@@ -14,7 +14,12 @@ export type EventType =
   | 'add_to_playlist'
   | 'share'
   | 'checkin'
-  | 'not_my_mood';
+  | 'not_my_mood'
+  | 'dwell'
+  | 'tap'
+  | 'scroll_past'
+  | 'search'
+  | 'view';
 
 export interface TrackEventInput {
   song_id?: string | null;

@@ -1009,6 +1009,15 @@ export const feedApi = {
     if (params?.mood) qs.set('mood', params.mood);
     return request<{ clips: any[]; target_mood: string; limit: number; next_cursor: string | null }>(`/feed/clips?${qs}`);
   },
+  getPage: (opts: { cursor?: string | null; limit?: number; refresh?: boolean; mood?: string } = {}) => {
+    const sp = new URLSearchParams();
+    if (opts.cursor) sp.set('cursor', opts.cursor);
+    if (opts.limit) sp.set('limit', String(opts.limit));
+    if (opts.refresh) sp.set('refresh', 'true');
+    if (opts.mood) sp.set('mood', opts.mood);
+    const qs = sp.toString();
+    return request<FeedPageResponse>(`/feed${qs ? `?${qs}` : ''}`);
+  },
 };
 
 export interface CreatorProfile {
@@ -1353,4 +1362,111 @@ export const roomsApi = {
     request<{ ok: boolean; closed_room_id: string }>(`/rooms/${encodeURIComponent(roomId)}`, {
       method: 'DELETE',
     }),
+};
+
+// ---------------- Phase 3 APIs (A102 - A109, A114) ----------------
+
+export interface FeedItem {
+  song_id: string;
+  title: string;
+  artist_id: string;
+  artist: string;
+  duration_sec?: number;
+  audio_url?: string | null;
+  external_id?: string | null;
+  source?: string;
+  region?: string;
+  language?: string;
+  cover_url?: string | null;
+  genre?: string | null;
+  tempo?: number;
+  energy?: number;
+  happiness?: number;
+  reason?: string;
+}
+
+export interface FeedPageResponse {
+  session_id: string;
+  mood: string;
+  items: FeedItem[];
+  next_cursor: string | null;
+  has_more: boolean;
+  page_size: number;
+  shown_count: number;
+  show_everything?: boolean;
+  local_share?: number;
+}
+
+export interface LanguageProfileResponse {
+  user_id: string;
+  show_everything: boolean;
+  total_recent_plays: number;
+  local_share: number;
+  languages: Array<{ language: string; weight: number; play_count: number }>;
+  open_exploration_rings?: string[];
+}
+
+export const languageProfileApi = {
+  get: () => request<LanguageProfileResponse>('/me/language-profile'),
+  setShowEverything: (show_everything: boolean) =>
+    request<LanguageProfileResponse>('/me/language-profile', {
+      method: 'PUT',
+      body: JSON.stringify({ show_everything }),
+    }),
+};
+
+export interface HabitsResponse {
+  habit_learning_enabled: boolean;
+  label: string;
+  findings: string[];
+  top_languages: Array<{ language: string; weight: number; play_count: number }>;
+  top_genres: Array<{ name: string; affinity_score: number }>;
+  peak_hours: number[];
+  behaviour_events_count: number;
+  dislikes_count: number;
+}
+
+export const habitsApi = {
+  get: () => request<HabitsResponse>('/me/habits'),
+  setEnabled: (enabled: boolean) =>
+    request<{ ok: boolean; habit_learning_enabled: boolean }>('/me/habits', {
+      method: 'PUT',
+      body: JSON.stringify({ enabled }),
+    }),
+  reset: () =>
+    request<{ ok: boolean; deleted_events: number; deleted_dislikes: number; deleted_language_rows: number }>(
+      '/me/habits',
+      { method: 'DELETE' }
+    ),
+};
+
+export interface WellbeingSignalResponse {
+  triggered: boolean;
+  card: null | {
+    card_id: string;
+    title: string;
+    message: string;
+    cta_label: string;
+    secondary_label?: string;
+    safety_route: string;
+  };
+  signals: {
+    late_night_sad_plays_7d: number;
+    quick_skips_24h: number;
+    heavy_checkins_3d: number;
+  };
+}
+
+export const wellbeingSignalApi = {
+  get: () => request<WellbeingSignalResponse>('/wellbeing/signal'),
+};
+
+export const debugApi = {
+  scoreBreakdown: (userId?: string) =>
+    request<{
+      user_id: string;
+      scoring_weights: Array<{ weight_name: string; weight_value: number }>;
+      phase3_weights: Array<{ weight_key: string; weight_val: number }>;
+      latest_suggestions: Array<Record<string, any>>;
+    }>(`/debug/score-breakdown${userId ? `?userId=${encodeURIComponent(userId)}` : ''}`),
 };

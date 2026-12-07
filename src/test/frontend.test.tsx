@@ -6,10 +6,14 @@ import {
   api,
   browseApi,
   contextApi,
+  debugApi,
   exploreApi,
+  feedApi,
+  habitsApi,
   historyApi,
   inboxApi,
   journalApi,
+  languageProfileApi,
   moodConversationApi,
   nextBrainApi,
   privacyApi,
@@ -22,6 +26,7 @@ import {
   socialApi,
   voiceCheckinApi,
   wellbeingApi,
+  wellbeingSignalApi,
 } from '../lib/api';
 import { buildDeterministicQrMatrix, buildInviteUrl, parseInviteTokenFromPath } from '../lib/qrSvg';
 import { buildPublicPlaylistUrl, parsePublicPlaylistSlug } from '../lib/publicLinks';
@@ -32,6 +37,7 @@ import { PrivacyEthicsPage } from '../pages/PrivacyEthicsPage';
 import { AppProvider } from '../context/AppContext';
 import { I18nProvider } from '../i18n';
 import { MoodCheckinStartupModal } from '../components/MoodCheckinStartupModal';
+import { AdminDebugPage } from '../pages/AdminDebugPage';
 import { SafetyHelpPage } from '../pages/SafetyHelpPage';
 import {
   buildSmsUrl,
@@ -907,5 +913,58 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
     // Close button dismisses the modal
     fireEvent.click(screen.getByLabelText(/Skip questionnaire/i));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('48. Phase 3 API helpers target /feed, /me/language-profile, /me/habits, /wellbeing/signal, and /debug/score-breakdown', async () => {
+    const calls: Array<{ url: string; method: string; body?: string }> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({
+        url: String(input),
+        method: init?.method || 'GET',
+        body: init?.body ? String(init.body) : undefined,
+      });
+      return new Response(JSON.stringify({ ok: true, items: [], findings: [], scoring_weights: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      await feedApi.getPage({ limit: 20, refresh: true });
+      await languageProfileApi.get();
+      await languageProfileApi.setShowEverything(true);
+      await habitsApi.get();
+      await habitsApi.setEnabled(true);
+      await habitsApi.reset();
+      await wellbeingSignalApi.get();
+      await debugApi.scoreBreakdown();
+
+      expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+        'GET /api/feed?limit=20&refresh=true',
+        'GET /api/me/language-profile',
+        'PUT /api/me/language-profile',
+        'GET /api/me/habits',
+        'PUT /api/me/habits',
+        'DELETE /api/me/habits',
+        'GET /api/wellbeing/signal',
+        'GET /api/debug/score-breakdown',
+      ]);
+      expect(JSON.parse(calls[2].body || '{}')).toEqual({ show_everything: true });
+      expect(JSON.parse(calls[4].body || '{}')).toEqual({ enabled: true });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('49. AdminDebugPage (B117) blocks non-admin users with a 403 Admin Debug Only lock view', () => {
+    render(
+      <I18nProvider>
+        <AppProvider>
+          <AdminDebugPage />
+        </AppProvider>
+      </I18nProvider>
+    );
+    expect(screen.getByText(/Admin Debug Only \(403\)/i)).toBeTruthy();
   });
 });
