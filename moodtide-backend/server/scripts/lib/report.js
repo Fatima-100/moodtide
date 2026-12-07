@@ -15,6 +15,18 @@ export async function collect({ listLimit = 20, tx = null } = {}) {
   const byRegion = await q(
     `SELECT region, content_type, count(*) AS tracks FROM songs WHERE is_active
      GROUP BY region, content_type ORDER BY count(*) DESC, region`);
+  const hasLangCol = (await one(
+    `SELECT EXISTS (
+       SELECT 1 FROM information_schema.columns
+       WHERE table_name = 'songs' AND column_name = 'language'
+     ) AS ok`)).ok;
+  const byLanguage = hasLangCol
+    ? await q(
+        `SELECT coalesce(language, '(none)') AS language, count(*) AS tracks
+         FROM songs WHERE is_active
+         GROUP BY coalesce(language, '(none)')
+         ORDER BY count(*) DESC, language`)
+    : [];
   const byLength = (await q(
     `SELECT coalesce(length_class, '(none)') AS length_class, count(*) AS tracks FROM songs WHERE is_active
      GROUP BY coalesce(length_class, '(none)')`)).sort((a, b) => LENGTH_ORDER.indexOf(a.length_class) - LENGTH_ORDER.indexOf(b.length_class));
@@ -70,7 +82,7 @@ export async function collect({ listLimit = 20, tx = null } = {}) {
      WHERE s.is_active GROUP BY lower(ar.name), lower(s.title) HAVING count(*) > 1
      ORDER BY count(*) DESC, min(ar.name) LIMIT @lim`, { lim: listLimit });
 
-  return { totals, bySource, byRegion, byLength, byGenre, noGenre, noFeaturesCount, noFeatures, featureSources, tags, duplicates };
+  return { totals, bySource, byRegion, byLanguage, byLength, byGenre, noGenre, noFeaturesCount, noFeatures, featureSources, tags, duplicates };
 }
 
 /** Active songs that have a stream URL of their own (YouTube songs have none, they play in the embedded player). */
@@ -115,6 +127,11 @@ export function render(d, { minPerGenre = 60, listLimit = 20 } = {}) {
 
   h('By region (active)');
   out.push(table(['region', 'section', 'tracks'], d.byRegion.map((r) => [r.region, r.content_type, r.tracks])));
+
+  if (Array.isArray(d.byLanguage) && d.byLanguage.length) {
+    h('By language (active)');
+    out.push(table(['language', 'tracks', 'share'], d.byLanguage.map((r) => [r.language, r.tracks, pct(r.tracks, active)])));
+  }
 
   h('By length class (active)');
   out.push(table(['length', 'tracks', 'share'], d.byLength.map((r) => [r.length_class, r.tracks, pct(r.tracks, active)])));

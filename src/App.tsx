@@ -23,6 +23,7 @@ import { parsePublicPlaylistSlug } from './lib/publicLinks';
 import { I18nProvider } from './i18n';
 import { ThemeProvider } from './lib/theme';
 import { InstallPromptBanner } from './components/InstallPromptBanner';
+import { MoodCheckinStartupModal, STARTUP_QUIZ_SESSION_KEY } from './components/MoodCheckinStartupModal';
 
 const PlaylistsPage = lazy(() => import('./pages/PlaylistsPage').then((m) => ({ default: m.PlaylistsPage })));
 const MoodJourneyPage = lazy(() => import('./pages/MoodJourneyPage').then((m) => ({ default: m.MoodJourneyPage })));
@@ -83,6 +84,25 @@ const MainLayout: React.FC = () => {
   const [previousTab, setPreviousTab] = useState<string>('browse');
   const [selectedArtist, setSelectedArtist] = useState<ArtistTarget | null>(initialArtist);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [startupQuizOpen, setStartupQuizOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    // Skip auto-popup when opening a deep link (shared playlist, friend invite, or artist page)
+    if (initialArtist || initialInviteToken || initialPublicSlug) return false;
+    try {
+      return sessionStorage.getItem(STARTUP_QUIZ_SESSION_KEY) !== '1';
+    } catch {
+      return true;
+    }
+  });
+
+  const closeStartupQuiz = () => {
+    setStartupQuizOpen(false);
+    try {
+      sessionStorage.setItem(STARTUP_QUIZ_SESSION_KEY, '1');
+    } catch {
+      /* ignore storage errors */
+    }
+  };
 
   const openPublicPlaylist = (slug: string) => {
     setPublicSlug(slug);
@@ -143,7 +163,7 @@ const MainLayout: React.FC = () => {
   }, [currentTab]);
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col font-sans relative selection:bg-teal-500/30 selection:text-teal-200">
+    <div className="min-h-screen lg-cosmic-bg text-zinc-100 flex flex-col font-sans relative selection:bg-sky-400/30 selection:text-sky-100">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:start-2 focus:z-[100] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-teal-400 focus:text-zinc-950 focus:font-semibold"
@@ -258,6 +278,14 @@ const MainLayout: React.FC = () => {
 
       <ToastContainer />
       <InstallPromptBanner />
+      <MoodCheckinStartupModal
+        isOpen={startupQuizOpen && !authModalOpen && currentTab === 'player'}
+        onClose={closeStartupQuiz}
+        onOpenSafety={() => {
+          closeStartupQuiz();
+          handleTabChange('safety');
+        }}
+      />
     </div>
   );
 };

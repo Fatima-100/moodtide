@@ -19,6 +19,7 @@ import { query, withTx } from '../src/db.js';
 import * as engine from '../src/engine.js';
 import { computeTransitions } from '../src/transitions.js';
 import { adaptiveExploreJob } from '../src/adaptive-explore.js';
+import { purgeExpiredSearchText } from '../src/phase3-habits.js';
 import { streamsToCheck, markDead } from './lib/report.js';
 import { checkAll, looksLikeOutage } from './lib/linkcheck.js';
 import { runJobs, summary, deadLinksJob, metricsJob } from './lib/nightly.js';
@@ -53,7 +54,14 @@ async function adaptiveExploreNightly(log) {
 
 async function retentionCleanupJob(log) {
   if (DRY_RUN) return { ok: true, detail: 'dry run, skipped' };
+  const prunedSearch = await purgeExpiredSearchText();
   const prunedEvents = await query(`DELETE FROM events WHERE created_at < now() - interval '90 days' RETURNING 1`);
+  if ((await query(`SELECT to_regclass('public.user_dislikes') IS NOT NULL AS ok`))[0].ok) {
+    await query(`DELETE FROM user_dislikes WHERE expires_at < now() - interval '1 day'`);
+  }
+  if ((await query(`SELECT to_regclass('public.feed_sessions') IS NOT NULL AS ok`))[0].ok) {
+    await query(`DELETE FROM feed_sessions WHERE updated_at < now() - interval '24 hours'`);
+  }
   let cleanedTokens = 0;
   if ((await query(`SELECT to_regclass('public.password_resets') IS NOT NULL AS ok`))[0].ok) {
     cleanedTokens += (await query(`DELETE FROM password_resets WHERE expires_at < now() - interval '1 day' RETURNING 1`)).length;

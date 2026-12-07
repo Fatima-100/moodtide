@@ -1,21 +1,21 @@
-// Event log (task A18): validation and the one-statement insert behind POST /api/events.
+// Event log (task A18 + Phase 3 A103): validation and the one-statement insert behind POST /api/events.
 //
-// A request is a JSON array of 1 to 50 events (or { "events": [...], "session_id": "..." }). Each event:
-//   event_type     required, one of EVENT_TYPES
-//   song_id        required for every type except "checkin"
-//   suggestion_id  optional: the suggestion this event came from
-//   session_id     optional, up to 64 characters (a random id the app makes once per visit)
-//   position       optional integer 0-10000: the rank of the song in the list it was shown in
-//   value          optional number: seconds listened, 1/0 for like, energy for a check-in...
-//   context        optional object, at most 1000 characters as JSON: screen, source, mood...
-//   at             optional ISO time of the event on the device. Used only if it is within the last 7 days
-//                  and not more than 5 minutes in the future; otherwise the server time is used.
-// camelCase names (eventType, songId, suggestionId, sessionId) are accepted too.
-// One bad event rejects the whole request (400), and nothing is saved.
+// Phase 3 A103 additions:
+//   - Adds 'dwell', 'tap', 'scroll_past', 'search', 'view' to EVENT_TYPES
+//   - Stores hour_of_day (0-23)
+//   - Writes ZERO behaviour rows unless user_profile.habit_learning_enabled = true
 import { query } from './db.js';
 import { HttpError } from './util.js';
 
-export const EVENT_TYPES = ['impression', 'play_start', 'play_end', 'skip', 'replay', 'like', 'add_to_playlist', 'share', 'checkin', 'not_my_mood'];
+export const CORE_EVENT_TYPES = [
+  'impression', 'play_start', 'play_end', 'skip', 'replay',
+  'like', 'add_to_playlist', 'share', 'checkin', 'not_my_mood',
+];
+
+export const BEHAVIOUR_EVENT_TYPES = ['dwell', 'tap', 'scroll_past', 'search', 'view'];
+export const BEHAVIOUR_EVENT_SET = new Set(BEHAVIOUR_EVENT_TYPES);
+export const EVENT_TYPES = [...CORE_EVENT_TYPES, ...BEHAVIOUR_EVENT_TYPES];
+
 export const MAX_BATCH = 50;
 const MAX_CONTEXT_CHARS = 1000;
 const WEEK_MS = 7 * 24 * 3600 * 1000;
@@ -43,7 +43,9 @@ export function parseEvents(body, now = Date.now()) {
       return v.trim();
     };
     const songId = text(pick(e, 'song_id', 'songId'), 'song_id', 100);
-    if (type !== 'checkin' && !songId) bad(`${at}: song_id is required for ${type}`);
+    if (type !== 'checkin' && type !== 'search' && type !== 'view' && !songId) {
+      bad(`${at}: song_id is required for ${type}`);
+    }
     const suggestionId = text(pick(e, 'suggestion_id', 'suggestionId'), 'suggestion_id', 100);
     const sessionId = text(pick(e, 'session_id', 'sessionId') ?? defaultSession, 'session_id', 64);
 
@@ -59,30 +61,75 @@ export function parseEvents(body, now = Date.now()) {
 
     // the device time is only trusted when it is plausible
     let when = null;
+    let refDate = new Date(now);
     if (e.at != null) {
       const t = typeof e.at === 'number' ? e.at : Date.parse(e.at);
       if (Number.isNaN(t)) bad(`${at}: "at" is not a valid time`);
-      if (t >= now - WEEK_MS && t <= now + 5 * 60 * 1000) when = new Date(t).toISOString();
+      if (t >= now - WEEK_MS && t <= now + 5 * 60 * 1000) {
+        refDate = new Date(t);
+        when = refDate.toISOString();
+      }
     }
-    return { session_id: sessionId, event_type: type, song_id: songId, suggestion_id: suggestionId, position, value, context: contextJson, at: when };
+    const explicitHour = pick(e, 'hour_of_day', 'hourOfDay');
+    const hourOfDay = Number.isInteger(explicitHour) && explicitHour >= 0 && explicitHour <= 23
+      ? explicitHour
+      : refDate.getUTCHours();
+
+    return {
+      session_id: sessionId,
+      event_type: type,
+      song_id: songId,
+      suggestion_id: suggestionId,
+      position,
+      value,
+      context: contextJson,
+      at: when,
+      hour_of_day: hourOfDay,
+    };
   });
 }
 
-/** All events in ONE statement. Rows are inserted in the order sent, so event_id follows the array order. */
+/**
+ * All events in ONE statement.
+ * A103 Privacy gate: behaviour events (dwell, tap, scroll_past, search, view)
+ * are dropped (0 rows inserted) unless user_profile.habit_learning_enabled = true.
+ */
 export async function insertEvents(userId, events, tx = null) {
+  let toInsert = events;
+  const hasBehaviour = events.some((e) => BEHAVIOUR_EVENT_SET.has(e.event_type));
+  if (hasBehaviour) {
+    const prof = await query(
+      'SELECT habit_learning_enabled FROM user_profile WHERE user_id = @u',
+      { u: userId },
+      tx
+    );
+    const allowed = Boolean(prof[0]?.habit_learning_enabled);
+    if (!allowed) {
+      toInsert = events.filter((e) => !BEHAVIOUR_EVENT_SET.has(e.event_type));
+    }
+  }
+  if (!toInsert.length) return 0;
+
   const rows = await query(
-    `INSERT INTO events (user_id, session_id, event_type, song_id, suggestion_id, "position", "value", context, created_at)
-     SELECT @u, t.session_id, t.event_type, t.song_id, t.suggestion_id, t."position", t."value", t.context::jsonb, COALESCE(t.at, now())
-     FROM unnest(@sessions::text[], @types::text[], @songs::text[], @sugs::text[], @positions::int[], @values::float8[], @contexts::text[], @ats::timestamptz[])
-          WITH ORDINALITY AS t(session_id, event_type, song_id, suggestion_id, "position", "value", context, at, ord)
+    `INSERT INTO events (user_id, session_id, event_type, song_id, suggestion_id, "position", "value", context, hour_of_day, created_at)
+     SELECT @u, t.session_id, t.event_type, t.song_id, t.suggestion_id, t."position", t."value", t.context::jsonb, t.hour_of_day, COALESCE(t.at, now())
+     FROM unnest(@sessions::text[], @types::text[], @songs::text[], @sugs::text[], @positions::int[], @values::float8[], @contexts::text[], @hours::smallint[], @ats::timestamptz[])
+          WITH ORDINALITY AS t(session_id, event_type, song_id, suggestion_id, "position", "value", context, hour_of_day, at, ord)
      ORDER BY t.ord
      RETURNING event_id`,
     {
       u: userId,
-      sessions: events.map((e) => e.session_id), types: events.map((e) => e.event_type),
-      songs: events.map((e) => e.song_id), sugs: events.map((e) => e.suggestion_id),
-      positions: events.map((e) => e.position), values: events.map((e) => e.value),
-      contexts: events.map((e) => e.context), ats: events.map((e) => e.at),
-    }, tx);
+      sessions: toInsert.map((e) => e.session_id),
+      types: toInsert.map((e) => e.event_type),
+      songs: toInsert.map((e) => e.song_id),
+      sugs: toInsert.map((e) => e.suggestion_id),
+      positions: toInsert.map((e) => e.position),
+      values: toInsert.map((e) => e.value),
+      contexts: toInsert.map((e) => e.context),
+      hours: toInsert.map((e) => e.hour_of_day),
+      ats: toInsert.map((e) => e.at),
+    },
+    tx
+  );
   return rows.length;
 }

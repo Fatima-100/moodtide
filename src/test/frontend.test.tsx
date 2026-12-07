@@ -30,6 +30,8 @@ import { adminApi } from '../lib/adminApi';
 import { SIGNUP_ABLATION_ROWS, toPercentWithError } from '../lib/adminPhase2Utils';
 import { PrivacyEthicsPage } from '../pages/PrivacyEthicsPage';
 import { AppProvider } from '../context/AppContext';
+import { I18nProvider } from '../i18n';
+import { MoodCheckinStartupModal } from '../components/MoodCheckinStartupModal';
 import { SafetyHelpPage } from '../pages/SafetyHelpPage';
 import {
   buildSmsUrl,
@@ -870,5 +872,40 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
     fireEvent.click(screen.getByRole('button', { name: /I need help now/i }));
     expect(onOpenPrivacy).toHaveBeenCalledTimes(1);
     expect(onOpenSafety).toHaveBeenCalledTimes(1);
+  });
+
+  it('47. MoodCheckinStartupModal displays on open, walks through questions to detect mood, and supports Skip to Home', async () => {
+    const onClose = vi.fn();
+    const onOpenSafety = vi.fn();
+    render(
+      <I18nProvider>
+        <AppProvider>
+          <MoodCheckinStartupModal isOpen={true} onClose={onClose} onOpenSafety={onOpenSafety} />
+        </AppProvider>
+      </I18nProvider>
+    );
+
+    // Question 1 appears immediately for guest / local mode
+    expect(screen.getByText(/How is your body feeling right now\?/i)).toBeTruthy();
+
+    // Answer all 4 questions
+    fireEvent.click(screen.getByRole('button', { name: /Light & relaxed/i }));
+    expect(screen.getByText(/If your mood right now were weather/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Gentle breeze/i }));
+    expect(screen.getByText(/What is your mind doing right now\?/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Quiet & peaceful/i }));
+    expect(screen.getByText(/What do you want from music right now\?/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Calm me down/i }));
+
+    // Result card should detect Calm mood with confirmation CTA
+    expect(screen.getByText(/Detected Mood/i)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Yes, play my Calm mix/i })).toBeTruthy();
+
+    // Close button dismisses the modal
+    fireEvent.click(screen.getByLabelText(/Skip questionnaire/i));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

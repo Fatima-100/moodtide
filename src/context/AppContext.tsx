@@ -102,6 +102,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const tabChannel = useRef<BroadcastChannel | null>(null);
   const isPlayingRef = useRef(false);
   const currentSongRef = useRef<any | null>(null);
+  const progressSecRef = useRef<number>(0);
+  const currentSourceRef = useRef<string>('suggestion');
+  const currentSuggestionIdRef = useRef<string | null>(null);
   const sessionIdRef = useRef<string>(`sess_${Date.now()}`);
   const currentDecisionIdRef = useRef<string | null>(null);
   const preloadedForSongRef = useRef<string | null>(null);
@@ -388,7 +391,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // ---------- Playback (unified player, task B11 + B63) ----------
   const playSong = useCallback((song: any, source = 'suggestion', suggestionId: string | null = null, decisionId: string | null = null) => {
     lastInteractionRef.current = Date.now();
+    // Save previous track to listening history if user listened >= 25s before switching tracks directly
+    const prevSong = currentSongRef.current;
+    const prevSec = progressSecRef.current;
+    if (prevSong?.song_id && prevSong.song_id !== song?.song_id && prevSec >= 25) {
+      const dur = prevSong.duration_sec || 180;
+      activityApi.recordPlay({
+        songId: prevSong.song_id,
+        listenedSec: Math.round(prevSec),
+        completed: prevSec >= dur * 0.85,
+        source: currentSourceRef.current,
+        suggestionId: currentSuggestionIdRef.current,
+        decisionId: currentDecisionIdRef.current,
+      }).catch(() => {});
+    }
     currentSongRef.current = song;
+    currentSourceRef.current = source;
+    currentSuggestionIdRef.current = suggestionId;
+    progressSecRef.current = 0;
     currentDecisionIdRef.current = decisionId ?? (song?.decision_id || null);
     preloadedForSongRef.current = null;
     setUpNext(null);
@@ -482,6 +502,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }).catch(() => {});
       }
       player.stop();
+      currentSongRef.current = null;
+      progressSecRef.current = 0;
       setIsPlaying(false);
       track('skip', { song_id: currentSong.song_id, suggestion_id: currentSuggestionId, value: progressSec });
       void refreshPlan();
@@ -730,7 +752,9 @@ useEffect(() => {
     const id = window.setInterval(() => {
       const eng = player.getEngine();
       if (eng === 'html5' || eng === 'youtube') {
-        setProgressSec(Math.floor(player.getTime()));
+        const sec = Math.floor(player.getTime());
+        progressSecRef.current = sec;
+        setProgressSec(sec);
         return;
       }
       setProgressSec((prev) => {
@@ -744,8 +768,10 @@ useEffect(() => {
           }).catch(() => {});
           player.stop();
           setIsPlaying(false);
+          progressSecRef.current = 0;
           return 0;
         }
+        progressSecRef.current = prev + 1;
         return prev + 1;
       });
     }, 1000);

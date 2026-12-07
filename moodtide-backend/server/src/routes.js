@@ -5,6 +5,9 @@ import { requireAuth, requireAdmin } from './auth.js';
 import { HttpError, audit, clamp, newId, wrap } from './util.js';
 import * as engine from './engine.js';
 import { parseEvents, insertEvents } from './events.js';
+import { invalidateShelfCache } from './shelves.js';
+import { rebuildUserLanguageProfile } from './phase3-language.js';
+import { recordStrongSkipDislike, evaluateScrollPastDislikes } from './phase3-dislikes.js';
 export const api = Router();
 import { normalizeTimeZone, DEFAULT_TZ } from './tz.js';
 import { checkAndCount } from './plans.js';
@@ -257,7 +260,19 @@ api.put('/preferences', validateBody(preferencesSchema), wrap(async (req, res) =
 
 api.post('/plays', validateBody(playSchema), wrap(async (req, res) => {
   if (!req.body?.songId) throw new HttpError(400, 'songId required');
-  res.status(201).json(await withTx((tx) => engine.recordPlay(tx, req.user.id, req.body)));
+  const out = await withTx(async (tx) => {
+    const rec = await engine.recordPlay(tx, req.user.id, req.body);
+    // A105: strong dislike on quick skip (< 10s)
+    if (!req.body.completed && Number(req.body.listenedSec || 0) < 10) {
+      await recordStrongSkipDislike(req.user.id, req.body.songId, tx);
+    }
+    // A102: refresh per-user language profile after play
+    await rebuildUserLanguageProfile(req.user.id, tx);
+    return rec;
+  });
+  // A107: clear shelf cache immediately after a play
+  invalidateShelfCache(req.user.id);
+  res.status(201).json(out);
 }));
 
 api.post('/ratings', validateBody(ratingSchema), wrap(async (req, res) => {
@@ -323,11 +338,19 @@ api.post('/feedback', validateBody(feedbackSchema), wrap(async (req, res) => {
   });
   res.status(201).json({ feedback_id: id });
 }));
-/* ---------- event log (A18) ---------- */
+/* ---------- event log (A18 + Phase 3 A103/A105/A107) ---------- */
 api.post('/events', wrap(async (req, res) => {
   const events = parseEvents(req.body);
   const accepted = await insertEvents(req.user.id, events);
-  res.status(201).json({ accepted });
+  if (accepted > 0 && events.some((e) => e.event_type === 'scroll_past')) {
+    await evaluateScrollPastDislikes(req.user.id).catch(() => {});
+  }
+  let upNextRefreshed = false;
+  if (events.some((e) => e.event_type === 'play_end')) {
+    invalidateShelfCache(req.user.id);
+    upNextRefreshed = true;
+  }
+  res.status(201).json({ accepted, ...(upNextRefreshed ? { shelves_invalidated: true } : {}) });
 }));
 /* ---------- mood ---------- */
 api.get('/mood/current', wrap(async (req, res) => {
@@ -361,6 +384,7 @@ api.post('/checkins', validateBody(checkinSchema), wrap(async (req, res) => {
     const batchId = await engine.generateSuggestions(req.user.id, tx);
     return { checkin_id: id, detected, batch_id: batchId };
   });
+  invalidateShelfCache(req.user.id);
   res.status(201).json(out);
 }));
 
@@ -385,6 +409,7 @@ api.post('/mood/correct', validateBody(moodCorrectSchema), wrap(async (req, res)
     const batchId = await engine.generateSuggestions(req.user.id, tx);
     return { correction_id: id, detected, ...(await loadBatch(batchId, tx)) };
   });
+  invalidateShelfCache(req.user.id);
   res.status(201).json(out);
 }));
 
@@ -518,6 +543,32 @@ api.delete('/playlists/:id', wrap(async (req, res) => {
 /* ---------- plan and mock billing (A26) ---------- */
 api.get('/me/plan', wrap(async (req, res) => res.json(await getMyPlan(req.user.id))));
 api.use('/billing', billing);
+
+/* ---------- admin-only debug endpoints (A114) ---------- */
+api.get('/debug/score-breakdown', requireAdmin, wrap(async (req, res) => {
+  const targetUser = req.query.userId ? String(req.query.userId) : req.user.id;
+  const [weights, phase3Weights, latestSuggestions] = await Promise.all([
+    query('SELECT weight_name, weight_value FROM Scoring_Weights ORDER BY weight_name'),
+    query('SELECT weight_key, weight_val FROM phase3_weights ORDER BY weight_key').catch(() => []),
+    query(
+      `SELECT sg.suggestion_id, sg.song_id, s.title, sg.taste_score, sg.mood_match_score,
+              sg.similar_users_score, sg.freshness_score, sg.recent_penalty, sg.total_score
+       FROM Suggestions sg
+       JOIN Suggestion_Batches sb ON sb.batch_id = sg.batch_id
+       JOIN Songs s ON s.song_id = sg.song_id
+       WHERE sb.user_id = @u
+       ORDER BY sg.batch_id DESC, sg.total_score DESC
+       LIMIT 20`,
+      { u: targetUser }
+    ),
+  ]);
+  res.json({
+    user_id: targetUser,
+    scoring_weights: weights,
+    phase3_weights: phase3Weights,
+    latest_suggestions: latestSuggestions,
+  });
+}));
 
 /* ---------- admin ---------- */
 export const admin = Router();

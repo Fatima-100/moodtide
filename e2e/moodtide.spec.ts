@@ -81,6 +81,7 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
   await page.addInitScript(
     ({ token }: { token: string | null }) => {
       window.localStorage.setItem('moodtide_guide_seen', '1');
+      window.sessionStorage.setItem('moodtide_startup_quiz_seen_v1', '1');
       if (token) window.localStorage.setItem('moodtide_token', token);
       else window.localStorage.removeItem('moodtide_token');
     },

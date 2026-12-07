@@ -16,8 +16,8 @@ const ev = (type, extra = {}) => ({ event_type: type, song_id: 'dev_s_01', sessi
 
 describe('parseEvents (validation only)', () => {
   test('accepts an array or { events }, snake_case or camelCase, and fills defaults', () => {
-    const a = parseEvents([{ eventType: 'like', songId: 's1', suggestionId: 'sg1', value: 1 }]);
-    assert.deepEqual(a[0], { session_id: null, event_type: 'like', song_id: 's1', suggestion_id: 'sg1', position: null, value: 1, context: '{}', at: null });
+    const a = parseEvents([{ eventType: 'like', songId: 's1', suggestionId: 'sg1', value: 1 }], Date.parse('2026-12-01T14:00:00Z'));
+    assert.deepEqual(a[0], { session_id: null, event_type: 'like', song_id: 's1', suggestion_id: 'sg1', position: null, value: 1, context: '{}', at: null, hour_of_day: 14 });
     const b = parseEvents({ session_id: 'abc', events: [{ event_type: 'checkin', context: { mood: 'sad' } }] });
     assert.equal(b[0].session_id, 'abc');
     assert.equal(b[0].song_id, null);          // a check-in has no song
@@ -50,7 +50,7 @@ describe('parseEvents (validation only)', () => {
     assert.equal(at('2026-11-01T12:00:00Z'), null);                          // a month old: ignored
   });
 
-  test('all ten event types are allowed', () => assert.equal(EVENT_TYPES.length, 10));
+  test('all fifteen event types (10 core + 5 Phase 3 behaviour) are allowed', () => assert.equal(EVENT_TYPES.length, 15));
 });
 
 describe('POST /api/events', () => {

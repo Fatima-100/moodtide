@@ -1,0 +1,284 @@
+// Phase 3 Task A104 & A106: Endless "For You" Feed with cached candidate pool,
+// zero repeats per session, soft English hold-back, concentric exploration rings, and A105 dislike memory.
+import { Router } from 'express';
+import { query } from './db.js';
+import { HttpError, clamp, newId, wrap } from './util.js';
+import {
+  computeLanguageMultiplier,
+  getOpenExplorationRings,
+  getUserLanguageProfile,
+  loadPhase3Weights,
+} from './phase3-language.js';
+import { computeSongDislikePenalty, getActiveDislikePenalties } from './phase3-dislikes.js';
+
+const MOOD_TARGETS = {
+  happy: { energy: 0.75, happiness: 0.85 },
+  calm: { energy: 0.32, happiness: 0.65 },
+  sad: { energy: 0.28, happiness: 0.22 },
+  energetic: { energy: 0.88, happiness: 0.72 },
+  stressed: { energy: 0.40, happiness: 0.50 },
+};
+
+// Lightweight in-memory catalog pool cache (60s TTL) so 50+ concurrent feed users
+// do zero redundant 600-row catalog scans (keeps feed < 300ms & Neon < 100 CU-hours/mo).
+let catalogCache = { expiresAt: 0, rows: [], byId: new Map() };
+const sessionCache = new Map(); // sessionId -> { userId, mood, candidate_song_ids, shown_song_ids, expiresAt }
+
+async function getCachedCatalog() {
+  const now = Date.now();
+  if (catalogCache.expiresAt > now && catalogCache.rows.length) {
+    return catalogCache;
+  }
+  const rows = await query(
+    `SELECT s.song_id, s.title, s.duration_sec, s.audio_url, s.external_id, s.source,
+            s.artist_id, ar.name AS artist, al.cover_url,
+            s.region, COALESCE(s.language, 'english') AS language, s.popularity,
+            COALESCE(f.tempo, 100) AS tempo, COALESCE(f.energy, 0.5) AS energy, COALESCE(f.happiness, 0.5) AS happiness,
+            gx.genre_id, gx.genre
+     FROM songs s
+     JOIN artists ar ON ar.artist_id = s.artist_id
+     LEFT JOIN albums al ON al.album_id = s.album_id
+     LEFT JOIN song_features f ON f.song_id = s.song_id
+     LEFT JOIN LATERAL (
+       SELECT g.genre_id, g.name AS genre
+       FROM song_genres sg JOIN genres g ON g.genre_id = sg.genre_id
+       WHERE sg.song_id = s.song_id ORDER BY g.genre_id LIMIT 1
+     ) gx ON true
+     WHERE s.is_active = true AND s.content_type = 'music'
+     ORDER BY s.popularity DESC, s.song_id
+     LIMIT 600`
+  );
+  const byId = new Map(rows.map((r) => [r.song_id, r]));
+  catalogCache = { expiresAt: now + 60_000, rows, byId };
+  return catalogCache;
+}
+
+function encodeFeedCursor(sessionId, offset) {
+  return Buffer.from(JSON.stringify({ s: sessionId, o: offset }), 'utf8').toString('base64url');
+}
+
+function decodeFeedCursor(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
+    if (!parsed?.s || !Number.isInteger(parsed?.o) || parsed.o < 0) return null;
+    return { sessionId: String(parsed.s), offset: parsed.o };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Build and cache a ranked candidate pool (up to 260 unique active songs) for a feed session.
+ * Called once on page 1 or refresh; subsequent scrolls use a single cheap PK lookup.
+ */
+async function createFeedSession(userId, moodOverride = null) {
+  const [moodRows, langProfile, dislikes, weights, tasteRows] = await Promise.all([
+    query('SELECT detected_mood FROM mood_scores WHERE user_id = @u ORDER BY calculated_at DESC LIMIT 1', { u: userId }),
+    getUserLanguageProfile(userId),
+    getActiveDislikePenalties(userId),
+    loadPhase3Weights(),
+    query('SELECT genre_id, affinity_score FROM user_taste_profile WHERE user_id = @u', { u: userId }),
+  ]);
+
+  const mood = moodOverride || moodRows[0]?.detected_mood || 'calm';
+  const target = MOOD_TARGETS[mood] || MOOD_TARGETS.calm;
+  const genreAff = new Map(tasteRows.map((t) => [t.genre_id, Number(t.affinity_score || 2.5) / 5]));
+  const openRings = new Set(getOpenExplorationRings(langProfile));
+
+  // Fetch cached active catalog pool (60s TTL -> 0 DB scan on concurrent users)
+  const { rows: candidates } = await getCachedCatalog();
+
+  const cap = weights.dislike_penalty_cap ?? 0.6;
+  const scored = [];
+  const explorePool = [];
+
+  for (const c of candidates) {
+    const moodDist = Math.hypot(Number(c.energy) - target.energy, Number(c.happiness) - target.happiness) / Math.SQRT2;
+    const moodMatch = Math.max(0, 1 - moodDist);
+    const taste = genreAff.get(c.genre_id) ?? 0.45;
+    const pop = Math.min(1, Number(c.popularity || 50) / 100);
+    const dislikePen = computeSongDislikePenalty(dislikes, {
+      artistId: c.artist_id,
+      genreId: c.genre_id,
+      songId: c.song_id,
+    }, cap);
+
+    const langMult = computeLanguageMultiplier({
+      songLanguage: c.language,
+      songRegion: c.region,
+      localShare: langProfile.local_share,
+      showEverything: langProfile.show_everything,
+      weights,
+    });
+
+    const baseScore = Math.max(0.01, (0.50 * moodMatch + 0.35 * taste + 0.15 * pop) * (1 - dislikePen));
+    const finalScore = Number((baseScore * langMult).toFixed(5));
+    const item = { song_id: c.song_id, language: c.language, score: finalScore };
+    scored.push(item);
+
+    // Exploration candidates restricted to open concentric rings
+    if (openRings.has(String(c.language).toLowerCase()) && dislikePen < 0.25) {
+      explorePool.push(item);
+    }
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  // Interleave ~20% exploration from open rings (every 5th slot) without duplicates
+  const seen = new Set();
+  const orderedIds = [];
+  let mainIdx = 0;
+  let expIdx = 0;
+  // Sort exploration by ring order then score
+  const ringOrder = getOpenExplorationRings(langProfile);
+  const ringRank = new Map(ringOrder.map((l, i) => [l, i]));
+  explorePool.sort((a, b) => {
+    const ra = ringRank.get(String(a.language).toLowerCase()) ?? 99;
+    const rb = ringRank.get(String(b.language).toLowerCase()) ?? 99;
+    return ra !== rb ? ra - rb : b.score - a.score;
+  });
+
+  const maxPool = Math.min(260, scored.length);
+  while (orderedIds.length < maxPool && (mainIdx < scored.length || expIdx < explorePool.length)) {
+    const isExploreSlot = orderedIds.length % 5 === 4;
+    if (isExploreSlot && expIdx < explorePool.length) {
+      const cand = explorePool[expIdx++];
+      if (!seen.has(cand.song_id)) {
+        seen.add(cand.song_id);
+        orderedIds.push(cand.song_id);
+        continue;
+      }
+    }
+    if (mainIdx < scored.length) {
+      const cand = scored[mainIdx++];
+      if (!seen.has(cand.song_id)) {
+        seen.add(cand.song_id);
+        orderedIds.push(cand.song_id);
+      }
+    } else if (expIdx < explorePool.length) {
+      const cand = explorePool[expIdx++];
+      if (!seen.has(cand.song_id)) {
+        seen.add(cand.song_id);
+        orderedIds.push(cand.song_id);
+      }
+    }
+  }
+
+  const sessionId = newId('fds');
+  await query(
+    `INSERT INTO feed_sessions (session_id, user_id, mood, candidate_song_ids, shown_song_ids, created_at, updated_at)
+     VALUES (@sid, @u, @mood, @cands, '{}', now(), now())`,
+    { sid: sessionId, u: userId, mood, cands: orderedIds }
+  );
+
+  const sessObj = {
+    session_id: sessionId,
+    user_id: userId,
+    mood,
+    candidate_song_ids: orderedIds,
+    shown_song_ids: [],
+    expiresAt: Date.now() + 10 * 60_000,
+  };
+  if (sessionCache.size > 500) sessionCache.clear();
+  sessionCache.set(sessionId, sessObj);
+
+  return {
+    ...sessObj,
+    langProfile,
+  };
+}
+
+export const feedRouter = Router();
+
+feedRouter.get('/', wrap(async (req, res) => {
+  const userId = req.user.id;
+  const pageSize = clamp(Number.parseInt(String(req.query.limit || '20'), 10) || 20, 1, 50);
+  const refresh = req.query.refresh === 'true' || req.query.refresh === '1';
+  const moodOverride = req.query.mood ? String(req.query.mood).trim().toLowerCase() : null;
+  const rawCursor = req.query.cursor ? String(req.query.cursor) : null;
+
+  let session = null;
+  let offset = 0;
+
+  if (rawCursor && !refresh) {
+    const decoded = decodeFeedCursor(rawCursor);
+    if (!decoded) throw new HttpError(400, 'Invalid feed cursor');
+    const cachedSess = sessionCache.get(decoded.sessionId);
+    if (cachedSess && cachedSess.user_id === userId && cachedSess.expiresAt > Date.now()) {
+      session = cachedSess;
+      offset = decoded.offset;
+    } else {
+      const rows = await query(
+        `SELECT session_id, user_id, mood, candidate_song_ids, shown_song_ids
+         FROM feed_sessions
+         WHERE session_id = @sid AND user_id = @u`,
+        { sid: decoded.sessionId, u: userId }
+      );
+      if (rows.length) {
+        session = { ...rows[0], expiresAt: Date.now() + 10 * 60_000 };
+        sessionCache.set(decoded.sessionId, session);
+        offset = decoded.offset;
+      }
+    }
+  }
+
+  let langProfile = null;
+  if (!session) {
+    const created = await createFeedSession(userId, moodOverride);
+    session = created;
+    langProfile = created.langProfile;
+    offset = 0;
+  }
+
+  const shownSet = new Set(session.shown_song_ids || []);
+  const allCandidates = session.candidate_song_ids || [];
+
+  // Pick next pageSize songs never shown in this session
+  const pageIds = [];
+  let scanIdx = offset;
+  while (scanIdx < allCandidates.length && pageIds.length < pageSize) {
+    const id = allCandidates[scanIdx++];
+    if (!shownSet.has(id)) {
+      shownSet.add(id);
+      pageIds.push(id);
+    }
+  }
+
+  // Update shown_song_ids in cache & DB
+  if (pageIds.length) {
+    session.shown_song_ids = [...shownSet];
+    await query(
+      `UPDATE feed_sessions
+       SET shown_song_ids = array_cat(shown_song_ids, @added::text[]), updated_at = now()
+       WHERE session_id = @sid`,
+      { sid: session.session_id, added: pageIds }
+    );
+  }
+
+  // Hydrate the 20 songs from cached catalog map (zero extra JOIN query on scroll!)
+  let items = [];
+  if (pageIds.length) {
+    const { byId } = await getCachedCatalog();
+    items = pageIds
+      .map((id) => byId.get(id))
+      .filter(Boolean)
+      .map((r) => ({
+        ...r,
+        reason: `For your ${session.mood || 'calm'} vibe`,
+      }));
+  }
+
+  const hasMore = scanIdx < allCandidates.length;
+  const nextCursor = hasMore ? encodeFeedCursor(session.session_id, scanIdx) : null;
+
+  res.json({
+    session_id: session.session_id,
+    mood: session.mood,
+    items,
+    next_cursor: nextCursor,
+    has_more: hasMore,
+    page_size: pageSize,
+    shown_count: shownSet.size,
+    ...(langProfile ? { show_everything: langProfile.show_everything, local_share: langProfile.local_share } : {}),
+  });
+}));

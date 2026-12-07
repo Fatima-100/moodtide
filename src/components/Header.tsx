@@ -1,6 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import { useApp } from '../context/AppContext';
-import { Waves, User as UserIcon, Shield, ChevronDown, HelpCircle, LogOut, LogIn, Crown, Settings, Mic2, Menu, X, Sun, Moon, Wind, History, BarChart3, HeartHandshake, CalendarCheck, ShieldCheck, Users, Mail, Compass, Radio } from 'lucide-react';
+import {
+  Waves, User as UserIcon, Shield, ChevronDown, ChevronLeft, ChevronRight, HelpCircle, LogOut, LogIn, Crown,
+  Settings, Mic2, Menu, X, Sun, Moon, Wind, History, BarChart3, HeartHandshake, CalendarCheck, ShieldCheck,
+  Users, Mail, Compass, Radio,
+} from 'lucide-react';
 import { inboxApi } from '../lib/api';
 import { useViewMode } from '../lib/viewMode';
 import { formatLimitMeter } from '../lib/planLimits';
@@ -17,7 +22,9 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
   const { currentUser, isAuthenticated, currentMood, planInfo, logout } = useApp();
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [hoveredTab, setHoveredTab] = useState<string | null>(null);
   const [inboxUnread, setInboxUnread] = useState(0);
+  const navScrollRef = useRef<HTMLDivElement | null>(null);
   const { simple, setMode, openGuide } = useViewMode();
   const { language, toggleLanguage, t } = useI18n();
   const { isDark, toggleTheme } = useTheme();
@@ -55,19 +62,34 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
     return () => window.removeEventListener('keydown', onKey);
   }, [mobileNavOpen]);
 
+  // Auto-glide the active pill into view on tab change
+  useEffect(() => {
+    const container = navScrollRef.current;
+    if (!container) return;
+    const activeEl = container.querySelector<HTMLElement>(`[data-nav-id="${currentTab}"]`);
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+      activeEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  }, [currentTab]);
+
+  const slideNav = (dir: -1 | 1) => {
+    navScrollRef.current?.scrollBy({ left: dir * 200, behavior: 'smooth' });
+  };
+
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role_id === 'rol_1';
   const isPremium = planInfo?.plan?.plan_id === 'plan_premium';
 
   const moodBadgeColors: Record<string, string> = {
-    happy: 'text-amber-400 border-amber-500/30 bg-amber-500/10',
-    calm: 'text-teal-400 border-teal-500/30 bg-teal-500/10',
-    sad: 'text-indigo-400 border-indigo-500/30 bg-indigo-500/10',
-    energetic: 'text-rose-400 border-rose-500/30 bg-rose-500/10',
-    stressed: 'text-violet-400 border-violet-500/30 bg-violet-500/10',
+    happy: 'text-amber-300 border-amber-400/35 bg-amber-500/15',
+    calm: 'text-sky-300 border-sky-400/35 bg-sky-500/15',
+    sad: 'text-indigo-300 border-indigo-400/35 bg-indigo-500/15',
+    energetic: 'text-rose-300 border-rose-400/35 bg-rose-500/15',
+    stressed: 'text-violet-300 border-violet-400/35 bg-violet-500/15',
   };
 
   const navLinks = [
     { id: 'player', label: simple ? t('nav.home') : t('nav.playerHome') },
+    { id: 'conversation', label: 'Mood Quiz' },
     { id: 'clips', label: t('nav.clips') },
     { id: 'browse', label: t('nav.browse') },
     { id: 'playlists', label: t('nav.playlists') },
@@ -81,97 +103,179 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
   ];
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-zinc-800/80 bg-zinc-950/80 backdrop-blur-xl">
-      <div className="max-w-7xl mx-auto flex items-center justify-between gap-4 sm:gap-8 px-4 sm:px-6 py-3.5">
+    <header className="sticky top-0 z-40 w-full px-3 sm:px-5 pt-3 pb-2 pointer-events-none">
+      <div className="pointer-events-auto max-w-[1400px] mx-auto lg-nav-bar rounded-full px-3 sm:px-4 py-2 flex items-center justify-between gap-2 sm:gap-3">
         {/* Brand */}
-        <button onClick={() => onTabChange('player')} className="flex items-center gap-2.5 text-start">
-          <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-700/80 flex items-center justify-center shrink-0">
-            <Waves className="w-4 h-4 text-teal-400" />
+        <button
+          onClick={() => onTabChange('player')}
+          className="flex items-center gap-2.5 text-start shrink-0 ps-1 group"
+        >
+          <div className="w-9 h-9 rounded-full lg-icon-btn flex items-center justify-center shrink-0 group-hover:scale-105 transition">
+            <Waves className="w-4 h-4 text-sky-300" />
           </div>
           <div className="flex flex-col">
-            <span className="text-lg font-bold text-white">MoodTide</span>
-            <span className="text-[10px] uppercase text-zinc-400 -mt-1 font-mono">
+            <span className="text-base sm:text-lg font-extrabold tracking-tight text-white leading-tight">MoodTide</span>
+            <span className="text-[9px] uppercase tracking-wider text-slate-300/75 font-mono hidden sm:block">
               {simple ? t('brand.taglineSimple') : t('brand.taglineEngine')}
             </span>
           </div>
         </button>
 
-        {/* Nav */}
-        <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-zinc-400">
-          {navLinks.map((link) => (
-            <button
-              key={link.id}
-              onClick={() => onTabChange(link.id)}
-              className={`py-1 relative ${currentTab === link.id ? 'text-white font-semibold' : 'hover:text-zinc-200'}`}
-            >
-              {link.label}
-              {currentTab === link.id && (
-                <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-gradient-to-r from-teal-400 to-amber-400 rounded-full" />
-              )}
-            </button>
-          ))}
-        </nav>
+        {/* Center: Liquidy Slidy Pill Track */}
+        <div className="hidden lg:flex items-center gap-1 min-w-0 flex-1 max-w-2xl mx-2">
+          <button
+            type="button"
+            onClick={() => slideNav(-1)}
+            aria-label="Slide navigation left"
+            className="w-7 h-7 rounded-full lg-icon-btn flex items-center justify-center text-slate-300 hover:text-white shrink-0"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+          </button>
 
-        {/* Right side */}
-        <div className="flex items-center gap-2 sm:gap-3">
+          <nav
+            ref={navScrollRef}
+            aria-label="Primary navigation"
+            onMouseLeave={() => setHoveredTab(null)}
+            className="lg-nav-track rounded-full p-1 flex items-center gap-0.5 overflow-x-auto no-scrollbar scroll-smooth min-w-0 flex-1"
+          >
+            {navLinks.map((link) => {
+              const isActive = currentTab === link.id;
+              const isHovered = hoveredTab === link.id && !isActive;
+              return (
+                <button
+                  key={link.id}
+                  data-nav-id={link.id}
+                  type="button"
+                  onClick={() => onTabChange(link.id)}
+                  onMouseEnter={() => setHoveredTab(link.id)}
+                  className={`relative px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                    isActive ? 'text-white' : 'text-slate-300/85 hover:text-white'
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="liquid-nav-pill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32, mass: 0.75 }}
+                      className="absolute inset-0 rounded-full lg-nav-active-pill"
+                    />
+                  )}
+                  {isHovered && (
+                    <motion.span
+                      layoutId="liquid-nav-hover"
+                      transition={{ type: 'spring', stiffness: 450, damping: 35 }}
+                      className="absolute inset-0 rounded-full bg-white/10"
+                    />
+                  )}
+                  <span className="relative z-10">{link.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <button
+            type="button"
+            onClick={() => slideNav(1)}
+            aria-label="Slide navigation right"
+            className="w-7 h-7 rounded-full lg-icon-btn flex items-center justify-center text-slate-300 hover:text-white shrink-0"
+          >
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* Right Controls: Liquid Glass Circular Pills */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setMobileNavOpen((o) => !o)}
             aria-label="Toggle navigation menu"
             aria-expanded={mobileNavOpen}
-            className="lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-200 hover:border-teal-400/50 transition"
+            className="lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full lg-icon-btn text-white"
           >
-            {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            {mobileNavOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
           </button>
+
           {isAuthenticated && planInfo && (
             <button
               type="button"
               onClick={() => onTabChange('pricing')}
               title="View plan and pricing"
-              className={`hidden md:flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition ${
+              className={`hidden xl:flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition ${
                 isPremium
-                  ? 'border-amber-400/40 bg-amber-500/15 text-amber-300'
-                  : 'border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-teal-400/50'
+                  ? 'border-amber-300/45 bg-amber-500/20 text-amber-200'
+                  : 'lg-icon-btn text-slate-200'
               }`}
             >
               {isPremium && <Crown className="w-3 h-3" />}
               {planInfo.plan.name}
             </button>
           )}
+
           {isAuthenticated && (
-            <div className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium font-mono ${moodBadgeColors[currentMood] || 'text-zinc-300 border-zinc-800'}`}>
-              <span className="w-1.5 h-1.5 rounded-full bg-current opacity-80" />
+            <div className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold font-mono ${moodBadgeColors[currentMood] || 'text-slate-200 border-white/15 bg-white/10'}`}>
+              <span className="w-1.5 h-1.5 rounded-full bg-current" />
               {t(`mood.${currentMood}`)}
             </div>
           )}
+
+          {/* Sliding Simple / Technical toggle */}
+          <div className="hidden md:flex items-center rounded-full lg-nav-track p-0.5 text-[10px] font-semibold">
+            <button
+              type="button"
+              onClick={() => setMode('simple')}
+              className={`relative px-2.5 py-1 rounded-full transition ${simple ? 'text-slate-950 font-bold' : 'text-slate-300 hover:text-white'}`}
+            >
+              {simple && (
+                <motion.span
+                  layoutId="liquid-mode-pill"
+                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                  className="absolute inset-0 rounded-full bg-white shadow-sm"
+                />
+              )}
+              <span className="relative z-10">{t('nav.simple')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('technical')}
+              className={`relative px-2.5 py-1 rounded-full transition ${!simple ? 'text-slate-950 font-bold' : 'text-slate-300 hover:text-white'}`}
+            >
+              {!simple && (
+                <motion.span
+                  layoutId="liquid-mode-pill"
+                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                  className="absolute inset-0 rounded-full bg-white shadow-sm"
+                />
+              )}
+              <span className="relative z-10">{t('nav.technical')}</span>
+            </button>
+          </div>
 
           <button
             type="button"
             onClick={toggleTheme}
             aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
             title={isDark ? 'Light mode' : 'Dark mode'}
-            className="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-teal-400/50 text-zinc-200 transition shrink-0"
+            className="w-8 h-8 rounded-full lg-icon-btn flex items-center justify-center text-white shrink-0"
           >
-            {isDark ? <Sun className="w-3.5 h-3.5 text-amber-300" /> : <Moon className="w-3.5 h-3.5 text-teal-400" />}
+            {isDark ? <Sun className="w-3.5 h-3.5 text-amber-300" /> : <Moon className="w-3.5 h-3.5 text-sky-400" />}
           </button>
 
           <button
             type="button"
             onClick={toggleLanguage}
             aria-label={t('lang.toggleAria')}
-            className="px-2.5 py-1 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-teal-400/50 text-xs font-semibold text-zinc-200 transition shrink-0"
+            className="h-8 px-2.5 rounded-full lg-icon-btn text-[11px] font-semibold text-white shrink-0"
           >
             {language === 'ur' ? 'EN' : 'اردو'}
           </button>
 
-          <div className="hidden sm:flex items-center rounded-lg border border-zinc-800 bg-zinc-900 p-0.5 text-[11px] font-semibold">
-            <button onClick={() => setMode('simple')} className={`px-2.5 py-1 rounded-md ${simple ? 'bg-teal-400 text-zinc-950' : 'text-zinc-400'}`}>{t('nav.simple')}</button>
-            <button onClick={() => setMode('technical')} className={`px-2.5 py-1 rounded-md ${!simple ? 'bg-teal-400 text-zinc-950' : 'text-zinc-400'}`}>{t('nav.technical')}</button>
-          </div>
-
-          <button onClick={openGuide} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-zinc-800/90 border border-zinc-700">
-            <HelpCircle className="w-3.5 h-3.5 text-teal-400" />
-            <span className="hidden sm:inline">{t('nav.howItWorks')}</span>
+          <button
+            type="button"
+            onClick={openGuide}
+            title={t('nav.howItWorks')}
+            aria-label={t('nav.howItWorks')}
+            className="w-8 h-8 rounded-full lg-icon-btn flex items-center justify-center text-sky-300 shrink-0"
+          >
+            <HelpCircle className="w-3.5 h-3.5" />
           </button>
 
           {/* Inbox unread badge button */}
@@ -181,15 +285,15 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
               onClick={() => onTabChange('inbox')}
               aria-label="Sharing Inbox"
               title="Sharing Inbox"
-              className={`relative p-1.5 rounded-lg border transition shrink-0 ${
+              className={`relative w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition ${
                 currentTab === 'inbox'
-                  ? 'border-teal-400/70 bg-teal-500/15 text-teal-300'
-                  : 'border-zinc-800 bg-zinc-900 hover:border-teal-400/50 text-zinc-200'
+                  ? 'lg-nav-active-pill text-white'
+                  : 'lg-icon-btn text-slate-200 hover:text-white'
               }`}
             >
               <Mail className="w-3.5 h-3.5" />
               {inboxUnread > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-teal-400 text-zinc-950 text-[10px] font-bold flex items-center justify-center">
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-400 text-slate-950 text-[10px] font-bold flex items-center justify-center shadow">
                   {inboxUnread > 9 ? '9+' : inboxUnread}
                 </span>
               )}
@@ -203,22 +307,24 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                 onClick={() => setUserDropdownOpen(!userDropdownOpen)}
                 aria-label="Account menu"
                 aria-expanded={userDropdownOpen}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200"
+                className="flex items-center gap-2 ps-1.5 pe-2.5 py-1 rounded-full lg-icon-btn text-xs font-semibold text-white"
               >
-                {isAdmin ? <Shield className="w-3.5 h-3.5 text-amber-400" /> : <UserIcon className="w-3.5 h-3.5 text-teal-400" />}
-                <span className="max-w-[100px] truncate">{currentUser.username}</span>
-                <ChevronDown className="w-3 h-3 text-zinc-500" />
+                <span className="w-6 h-6 rounded-full bg-white/15 border border-white/25 flex items-center justify-center">
+                  {isAdmin ? <Shield className="w-3 h-3 text-amber-300" /> : <UserIcon className="w-3 h-3 text-sky-300" />}
+                </span>
+                <span className="max-w-[88px] truncate hidden sm:inline">{currentUser.username}</span>
+                <ChevronDown className="w-3 h-3 text-slate-300" />
               </button>
 
               {userDropdownOpen && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setUserDropdownOpen(false)} />
-                  <div className="absolute end-0 mt-2 w-64 bg-zinc-900 border border-zinc-800 rounded-xl shadow-2xl p-2 z-50 text-start">
-                    <div className="px-3 py-2 border-b border-zinc-800 text-xs">
-                      <p className="font-semibold text-zinc-100">{currentUser.username}</p>
-                      <p className="text-zinc-400 text-[11px] truncate">{currentUser.email}</p>
+                  <div className="absolute end-0 mt-3 w-64 lg-shell rounded-3xl p-2 z-50 text-start">
+                    <div className="px-3 py-2 border-b border-white/15 text-xs">
+                      <p className="font-bold text-white">{currentUser.username}</p>
+                      <p className="text-slate-300/80 text-[11px] truncate">{currentUser.email}</p>
                       {planInfo && (
-                        <p className="text-[11px] text-teal-400 font-mono mt-1">
+                        <p className="text-[11px] text-sky-300 font-mono mt-1">
                           {planInfo.plan.name} · {formatLimitMeter({ metric: 'skips', used: planInfo.usage.skips, limit: planInfo.limits.skips })}
                         </p>
                       )}
@@ -229,7 +335,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         setUserDropdownOpen(false);
                         onTabChange('onboarding');
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-teal-300 hover:bg-zinc-800 rounded-lg mt-1 text-start"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-sky-200 hover:bg-white/10 rounded-xl mt-1 text-start"
                     >
                       <Waves className="w-3.5 h-3.5" /> {t('nav.tasteQuiz')}
                     </button>
@@ -239,9 +345,9 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         setUserDropdownOpen(false);
                         onTabChange('creator');
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
                     >
-                      <Mic2 className="w-3.5 h-3.5 text-teal-400" /> {t('nav.creator')}
+                      <Mic2 className="w-3.5 h-3.5 text-sky-300" /> {t('nav.creator')}
                     </button>
                     <button
                       type="button"
@@ -249,9 +355,9 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         setUserDropdownOpen(false);
                         onTabChange('breathing');
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
                     >
-                      <Wind className="w-3.5 h-3.5 text-teal-400" /> Breathing Break
+                      <Wind className="w-3.5 h-3.5 text-sky-300" /> Breathing Break
                     </button>
                     <button
                       type="button"
@@ -259,9 +365,9 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         setUserDropdownOpen(false);
                         onTabChange('profile');
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
                     >
-                      <BarChart3 className="w-3.5 h-3.5 text-teal-400" /> Your Music Profile
+                      <BarChart3 className="w-3.5 h-3.5 text-sky-300" /> Your Music Profile
                     </button>
                     <button
                       type="button"
@@ -269,9 +375,9 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         setUserDropdownOpen(false);
                         onTabChange('history');
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
                     >
-                      <History className="w-3.5 h-3.5 text-teal-400" /> Listening History
+                      <History className="w-3.5 h-3.5 text-sky-300" /> Listening History
                     </button>
                     <button
                       type="button"
@@ -279,13 +385,13 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         setUserDropdownOpen(false);
                         onTabChange('inbox');
                       }}
-                      className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
+                      className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
                     >
                       <span className="flex items-center gap-2">
-                        <Mail className="w-3.5 h-3.5 text-teal-400" /> Sharing Inbox
+                        <Mail className="w-3.5 h-3.5 text-sky-300" /> Sharing Inbox
                       </span>
                       {inboxUnread > 0 && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-teal-500 text-zinc-950 text-[10px] font-bold">
+                        <span className="px-1.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[10px] font-bold">
                           {inboxUnread}
                         </span>
                       )}
@@ -296,9 +402,9 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         setUserDropdownOpen(false);
                         onTabChange('friends');
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
                     >
-                      <Users className="w-3.5 h-3.5 text-teal-400" /> Friends &amp; Buddies
+                      <Users className="w-3.5 h-3.5 text-sky-300" /> Friends &amp; Buddies
                     </button>
                     <button
                       type="button"
@@ -306,9 +412,9 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         setUserDropdownOpen(false);
                         onTabChange('rooms');
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
                     >
-                      <Radio className="w-3.5 h-3.5 text-teal-400" /> Listening Rooms
+                      <Radio className="w-3.5 h-3.5 text-sky-300" /> Listening Rooms
                     </button>
                     <button
                       type="button"
@@ -316,9 +422,9 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         setUserDropdownOpen(false);
                         onTabChange('discover');
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
                     >
-                      <Compass className="w-3.5 h-3.5 text-teal-400" /> Discover Playlists
+                      <Compass className="w-3.5 h-3.5 text-sky-300" /> Discover Playlists
                     </button>
                     <button
                       type="button"
@@ -326,9 +432,9 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         setUserDropdownOpen(false);
                         onTabChange('privacy');
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
                     >
-                      <ShieldCheck className="w-3.5 h-3.5 text-teal-400" /> Privacy &amp; Data
+                      <ShieldCheck className="w-3.5 h-3.5 text-sky-300" /> Privacy &amp; Data
                     </button>
                     <button
                       type="button"
@@ -336,9 +442,9 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         setUserDropdownOpen(false);
                         onTabChange('account');
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
                     >
-                      <Settings className="w-3.5 h-3.5 text-zinc-400" /> {t('nav.account')}
+                      <Settings className="w-3.5 h-3.5 text-slate-300" /> {t('nav.account')}
                     </button>
                     <button
                       type="button"
@@ -346,9 +452,9 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         setUserDropdownOpen(false);
                         onTabChange('programs');
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
                     >
-                      <CalendarCheck className="w-3.5 h-3.5 text-teal-400" /> 7-Day Programs
+                      <CalendarCheck className="w-3.5 h-3.5 text-sky-300" /> 7-Day Programs
                     </button>
                     <button
                       type="button"
@@ -356,9 +462,9 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         setUserDropdownOpen(false);
                         onTabChange('wellbeing');
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-200 hover:bg-zinc-800 rounded-lg text-start"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
                     >
-                      <HeartHandshake className="w-3.5 h-3.5 text-teal-400" /> Wellbeing Check
+                      <HeartHandshake className="w-3.5 h-3.5 text-sky-300" /> Wellbeing Check
                     </button>
                     <button
                       type="button"
@@ -366,7 +472,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         setUserDropdownOpen(false);
                         onTabChange('safety');
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-emerald-300 hover:bg-zinc-800 rounded-lg text-start"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-emerald-300 hover:bg-white/10 rounded-xl text-start"
                     >
                       <HeartHandshake className="w-3.5 h-3.5" /> I need help now
                     </button>
@@ -376,7 +482,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         setUserDropdownOpen(false);
                         onTabChange('pricing');
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-amber-300 hover:bg-zinc-800 rounded-lg text-start"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-amber-300 hover:bg-white/10 rounded-xl text-start"
                     >
                       <Crown className="w-3.5 h-3.5" /> {isPremium ? t('nav.managePlan') : t('nav.upgradePremium')}
                     </button>
@@ -385,7 +491,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         setUserDropdownOpen(false);
                         await logout();
                       }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-red-300 hover:bg-zinc-800 rounded-lg mt-1 border-t border-zinc-800 text-start"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-rose-300 hover:bg-white/10 rounded-xl mt-1 border-t border-white/10 text-start"
                     >
                       <LogOut className="w-3.5 h-3.5" /> {t('nav.signOut')}
                     </button>
@@ -396,7 +502,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
           ) : (
             <button
               onClick={onOpenAuth}
-              className="flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] sm:min-h-0 text-xs font-semibold rounded-lg bg-teal-500 text-zinc-950 hover:bg-teal-400"
+              className="lg-pill-white flex items-center gap-1.5 px-4 py-1.5 min-h-[36px] text-xs font-bold rounded-full transition"
             >
               <LogIn className="w-3.5 h-3.5" /> {t('nav.signIn')}
             </button>
@@ -404,11 +510,11 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
         </div>
       </div>
 
-      {/* Mobile navigation drawer (< lg breakpoints, 360px+ safe) */}
+      {/* Mobile Liquid Glass Navigation Drawer (< lg breakpoints) */}
       {mobileNavOpen && (
         <nav
           aria-label="Mobile navigation"
-          className="lg:hidden border-t border-zinc-800/80 bg-zinc-950/95 px-4 py-3 space-y-3"
+          className="pointer-events-auto lg:hidden mt-2 max-w-[1400px] mx-auto lg-shell rounded-3xl px-4 py-3 space-y-3"
         >
           <div className="grid grid-cols-2 gap-2">
             {navLinks.map((link) => (
@@ -419,10 +525,10 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                   onTabChange(link.id);
                   setMobileNavOpen(false);
                 }}
-                className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold text-start transition ${
+                className={`min-h-[42px] px-3 py-2 rounded-2xl text-xs font-semibold text-start transition ${
                   currentTab === link.id
-                    ? 'border-teal-400/60 bg-teal-500/15 text-white'
-                    : 'border-zinc-800 bg-zinc-900/70 text-zinc-300 hover:border-zinc-700'
+                    ? 'lg-nav-active-pill text-white'
+                    : 'lg-icon-btn text-slate-200'
                 }`}
               >
                 {link.label}
@@ -435,23 +541,23 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
               onTabChange('safety');
               setMobileNavOpen(false);
             }}
-            className="w-full flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-200"
+            className="w-full lg-pill-green flex items-center justify-center gap-2 rounded-full px-3 py-2 text-xs font-bold"
           >
             <HeartHandshake className="w-3.5 h-3.5" /> I need help now
           </button>
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-800/70 sm:hidden">
-            <div className="flex items-center rounded-lg border border-zinc-800 bg-zinc-900 p-0.5 text-xs font-semibold">
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10 md:hidden">
+            <div className="flex items-center rounded-full lg-nav-track p-0.5 text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => setMode('simple')}
-                className={`px-3 py-1.5 min-h-[36px] rounded-md ${simple ? 'bg-teal-400 text-zinc-950' : 'text-zinc-400'}`}
+                className={`px-3 py-1.5 min-h-[34px] rounded-full ${simple ? 'bg-white text-slate-950 font-bold' : 'text-slate-300'}`}
               >
                 {t('nav.simple')}
               </button>
               <button
                 type="button"
                 onClick={() => setMode('technical')}
-                className={`px-3 py-1.5 min-h-[36px] rounded-md ${!simple ? 'bg-teal-400 text-zinc-950' : 'text-zinc-400'}`}
+                className={`px-3 py-1.5 min-h-[34px] rounded-full ${!simple ? 'bg-white text-slate-950 font-bold' : 'text-slate-300'}`}
               >
                 {t('nav.technical')}
               </button>

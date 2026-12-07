@@ -5614,6 +5614,151 @@ paths:
               example:
                 ok: true
                 deleted: true
+  /api/feed:
+    get:
+      tags:
+        - Suggestions
+      summary: Endless personalised For You feed with zero repeats per session (A104)
+      operationId: getFeed
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                session_id: fds_demo
+                mood: calm
+                items: []
+                next_cursor: null
+                has_more: false
+  /api/me/language-profile:
+    get:
+      tags:
+        - Account
+      summary: Read per-user language profile and show_everything flag (A102)
+      operationId: getMeLanguageProfile
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                show_everything: false
+                local_share: 0.85
+                languages: []
+    put:
+      tags:
+        - Account
+      summary: Toggle show_everything language hold-back switch (A102/A106)
+      operationId: putMeLanguageProfile
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              show_everything: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                show_everything: true
+  /api/me/habits:
+    get:
+      tags:
+        - Account
+      summary: Read plain-language learned preferences (A108)
+      operationId: getMeHabits
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                habit_learning_enabled: false
+                findings: []
+    put:
+      tags:
+        - Account
+      summary: Toggle opt-in habit learning consent (A103/A108)
+      operationId: putMeHabits
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              enabled: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                habit_learning_enabled: true
+    delete:
+      tags:
+        - Account
+      summary: Reset all learned habit rows, dislikes, and language profile (A108)
+      operationId: deleteMeHabits
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                deleted_events: 0
+                deleted_dislikes: 0
+  /api/wellbeing/signal:
+    get:
+      tags:
+        - Mood
+      summary: Rule-based gentle wellbeing signal with non-diagnostic copy (A109)
+      operationId: getWellbeingSignal
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                triggered: false
+                card: null
+  /api/debug/score-breakdown:
+    get:
+      tags:
+        - Admin
+      summary: Admin-only score breakdown and SQL weights debug view (A114)
+      operationId: getDebugScoreBreakdown
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                user_id: usr_demo
+                scoring_weights: []
+                phase3_weights: []
+                latest_suggestions: []
+        "403":
+          $ref: "#/components/responses/AdminOnly"
 components:
   securitySchemes:
     bearerAuth:
