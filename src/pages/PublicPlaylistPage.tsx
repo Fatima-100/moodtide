@@ -12,6 +12,7 @@ import {
 } from '../lib/api';
 import { buildPublicPlaylistUrl } from '../lib/publicLinks';
 import { GlassCard, Button, EmptyState } from '../components/ui';
+import { CoverArt } from '../components/CoverArt';
 
 interface PublicPlaylistPageProps {
   slug: string;
@@ -184,18 +185,14 @@ export const PublicPlaylistPage: React.FC<PublicPlaylistPageProps> = ({
       <GlassCard className="p-6 flex flex-col sm:flex-row gap-6">
         {/* 4-cover mosaic */}
         <div className="w-36 h-36 sm:w-44 sm:h-44 rounded-2xl overflow-hidden border border-zinc-800 bg-zinc-900 grid grid-cols-2 grid-rows-2 shrink-0 mx-auto sm:mx-0">
-          {[0, 1, 2, 3].map((idx) =>
-            covers[idx] ? (
-              <img key={idx} src={covers[idx]} alt="" className="w-full h-full object-cover" />
-            ) : (
-              <div
-                key={idx}
-                className="w-full h-full bg-gradient-to-br from-teal-500/20 via-zinc-900 to-indigo-500/20 flex items-center justify-center"
-              >
-                <Music className="w-4 h-4 text-zinc-600" />
-              </div>
-            )
-          )}
+          {[0, 1, 2, 3].map((idx) => (
+            <div
+              key={idx}
+              className="w-full h-full bg-gradient-to-br from-teal-500/20 via-zinc-900 to-indigo-500/20 flex items-center justify-center overflow-hidden"
+            >
+              <CoverArt src={covers[idx]} iconClassName="w-4 h-4 text-zinc-600" />
+            </div>
+          ))}
         </div>
 
         <div className="flex-1 min-w-0 space-y-3">
