@@ -11,6 +11,7 @@ import {
 } from '../lib/api';
 import { buildPublicPlaylistUrl } from '../lib/publicLinks';
 import { ShareWithFriendModal } from '../components/ShareWithFriendModal';
+import { CoverArt } from '../components/CoverArt';
 import {
   ListMusic, Play, Trash2, X, ChevronDown, ChevronUp, Plus, Search,
   Globe, Lock, Users, Copy, Send, Compass, UserPlus, ExternalLink, Music,
@@ -281,15 +282,11 @@ export const PlaylistsPage: React.FC<PlaylistsPageProps> = ({
                     aria-label={`Open ${p.name}`}
                     className="w-12 h-12 rounded-lg overflow-hidden border border-zinc-800 bg-zinc-900 grid grid-cols-2 grid-rows-2 shrink-0"
                   >
-                    {[0, 1, 2, 3].map((idx) =>
-                      mosaicCovers[idx] ? (
-                        <img key={idx} src={mosaicCovers[idx]} alt="" className="w-full h-full object-cover" />
-                      ) : (
-                        <div key={idx} className="w-full h-full bg-gradient-to-br from-teal-500/20 to-indigo-500/20 flex items-center justify-center">
-                          <Music className="w-2.5 h-2.5 text-zinc-600" />
-                        </div>
-                      )
-                    )}
+                    {[0, 1, 2, 3].map((idx) => (
+                      <div key={idx} className="w-full h-full bg-gradient-to-br from-teal-500/20 to-indigo-500/20 flex items-center justify-center overflow-hidden">
+                        <CoverArt src={mosaicCovers[idx]} iconClassName="w-2.5 h-2.5 text-zinc-600" />
+                      </div>
+                    ))}
                   </button>
 
                   <button onClick={() => toggle(p.playlist_id)} className="flex-1 text-left min-w-0">

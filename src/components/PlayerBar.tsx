@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { NowPlayingSheet } from './NowPlayingSheet';
 import { UpNextCard } from './UpNextCard';
+import { CoverArt } from './CoverArt';
 
 const SOURCE_BADGE: Record<string, { label: string; cls: string }> = {
   youtube: { label: 'YouTube', cls: 'bg-red-500/15 text-red-300 border-red-500/30' },
@@ -44,7 +45,6 @@ export const PlayerBar: React.FC = () => {
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [showNewInput, setShowNewInput] = useState(false);
   const [videoVisible, setVideoVisible] = useState(ytPlayer.isVisible());
-  const [hiddenByStop, setHiddenByStop] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('cannot_play');
   const [reportNote, setReportNote] = useState('');
@@ -66,15 +66,6 @@ export const PlayerBar: React.FC = () => {
     if (!playlistMenuOpen) return;
     playlistsApi.list().then(setPlaylists).catch(() => setPlaylists([]));
   }, [playlistMenuOpen]);
-
-  // the cross hides the video box; bring it back when the next song starts
-  useEffect(() => {
-    if (currentSong && hiddenByStop) {
-      ytPlayer.setVisible(true);
-      setVideoVisible(true);
-      setHiddenByStop(false);
-    }
-  }, [currentSong, hiddenByStop]);
 
   // B42: Keyboard-only playback controls (Space play/pause, Shift+Arrows next/prev, M mute)
   useEffect(() => {
@@ -147,10 +138,10 @@ export const PlayerBar: React.FC = () => {
     resumeSong();
   };
 
-  // cross button: stop the music, close the bar and hide the video box
+  // cross button: stop the music, close the bar and keep the video box collapsed
   const closePlayer = () => {
     setPlaylistMenuOpen(false);
-    setHiddenByStop(true);
+    setVideoVisible(false);
     stopSong();
     ytPlayer.setVisible(false);
   };
@@ -200,11 +191,7 @@ export const PlayerBar: React.FC = () => {
             aria-label="Open Now Playing screen"
             className="w-12 h-12 rounded-xl bg-gradient-to-br from-zinc-800 to-zinc-900 border border-zinc-700/60 flex items-center justify-center text-teal-400 shrink-0 shadow-inner relative overflow-hidden hover:border-teal-400/60 transition"
           >
-            {currentSong.cover_url ? (
-              <img src={currentSong.cover_url} alt="" className="w-full h-full object-cover" />
-            ) : (
-              <Music className="w-5 h-5" />
-            )}
+            <CoverArt src={currentSong.cover_url} iconClassName="w-5 h-5" />
             {isPlaying && (
               <div className="absolute inset-x-0 bottom-0 flex items-end justify-center gap-0.5 h-3 px-1 pb-0.5 bg-black/40">
                 <span className="w-1 bg-teal-400 animate-pulse h-2 rounded-t" />

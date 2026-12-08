@@ -6,6 +6,7 @@ import { PROMPT_EXAMPLES } from '../lib/conversationUtils';
 import { isLimitReachedError } from '../lib/planLimits';
 import { useI18n } from '../i18n';
 import { Badge, Button, GlassCard, SkeletonCard } from './ui';
+import { CoverArt } from './CoverArt';
 import { COPY } from '../copy';
 
 export const PromptPlaylistBar: React.FC = () => {
@@ -157,11 +158,7 @@ export const PromptPlaylistBar: React.FC = () => {
                     className="flex items-center gap-2.5 rounded-xl border border-zinc-800/80 bg-zinc-950/60 hover:border-teal-400/50 px-3 py-2 text-start transition"
                   >
                     <div className="w-9 h-9 rounded-lg bg-zinc-800 overflow-hidden shrink-0 flex items-center justify-center">
-                      {s.cover_url ? (
-                        <img src={s.cover_url} alt="" className="w-full h-full object-cover" />
-                      ) : (
-                        <Music2 className="w-4 h-4 text-zinc-500" />
-                      )}
+                      <CoverArt src={s.cover_url} iconClassName="w-4 h-4 text-zinc-500" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-semibold text-zinc-100 truncate" dir="auto">{s.title}</p>

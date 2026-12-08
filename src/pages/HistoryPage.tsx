@@ -6,6 +6,7 @@ import { useApp } from '../context/AppContext';
 import { HistoryEntry, catalogApi, historyApi, profileApi } from '../lib/api';
 import { Badge, Button, EmptyState, GlassCard, SkeletonCard, UndoToast } from '../components/ui';
 import { SongNoteModal } from '../components/SongNoteModal';
+import { CoverArt } from '../components/CoverArt';
 import { SOURCE_CONTEXT_LABELS, formatListenedDuration, groupHistoryByDay } from '../lib/historyUtils';
 import { openArtistPage } from '../lib/creator';
 import { COPY } from '../copy';
@@ -398,13 +399,13 @@ export const HistoryPage: React.FC = () => {
                             }
                           }}
                           aria-label={playingThis ? `Pause ${entry.title}` : `Play ${entry.title}`}
-                          className="relative w-11 h-11 rounded-lg overflow-hidden bg-zinc-800 shrink-0 group"
+                          className="relative w-11 h-11 rounded-lg overflow-hidden bg-zinc-800 shrink-0 group flex items-center justify-center"
                         >
-                          {entry.cover_url ? (
-                            <img src={entry.cover_url} alt="" className="w-full h-full object-cover" loading="lazy" />
-                          ) : (
-                            <Music2 className="w-4 h-4 text-zinc-500 absolute inset-0 m-auto" />
-                          )}
+                          <CoverArt
+                            src={entry.cover_url}
+                            loading="lazy"
+                            iconClassName="w-4 h-4 text-zinc-500"
+                          />
                           <span
                             className={`absolute inset-0 flex items-center justify-center bg-black/55 transition-opacity ${
                               playingThis ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'

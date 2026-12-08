@@ -21,6 +21,7 @@ import { LyricsPanel } from './LyricsPanel';
 import { UpNextCard } from './UpNextCard';
 import { SongNoteModal } from './SongNoteModal';
 import { ShareWithFriendModal } from './ShareWithFriendModal';
+import { CoverArt } from './CoverArt';
 
 interface NowPlayingSheetProps {
   open: boolean;
@@ -320,11 +321,7 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
         {/* Artwork + Title + Waveform */}
         <div className="flex flex-col items-center text-center space-y-4 pt-1">
           <div className="w-56 h-56 sm:w-72 sm:h-72 rounded-3xl overflow-hidden border border-zinc-800 bg-zinc-900 shadow-2xl flex items-center justify-center relative">
-            {currentSong.cover_url ? (
-              <img src={currentSong.cover_url} alt="" className="w-full h-full object-cover" />
-            ) : (
-              <Music className="w-16 h-16 text-zinc-600" />
-            )}
+            <CoverArt src={currentSong.cover_url} iconClassName="w-16 h-16 text-zinc-600" />
           </div>
 
           <div className="w-full max-w-md space-y-1">

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { CoverArt } from '../components/CoverArt';
 
 interface Category { genre_id: string; name: string }
 interface IslamicSong {
@@ -148,11 +149,9 @@ export const IslamicPage = () => {
                     aria-current={on}
                     className={`flex w-full items-center gap-4 px-5 py-3 text-left transition hover:bg-white/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${on ? 'bg-emerald-400/10' : ''}`}
                   >
-                    {s.cover_url ? (
-                      <img src={s.cover_url} alt="" loading="lazy" className="h-12 w-12 shrink-0 rounded-lg object-cover" />
-                    ) : (
-                      <span className="h-12 w-12 shrink-0 rounded-lg bg-zinc-800" />
-                    )}
+                    <span className="h-12 w-12 shrink-0 rounded-lg bg-zinc-800 overflow-hidden flex items-center justify-center">
+                      <CoverArt src={s.cover_url} loading="lazy" iconClassName="w-4 h-4 text-zinc-500" />
+                    </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">{s.title}</span>
                       <span className="block truncate text-xs text-zinc-400">{s.artist}</span>

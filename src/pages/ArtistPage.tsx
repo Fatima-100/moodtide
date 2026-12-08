@@ -13,6 +13,7 @@ import { catalogApi } from '../lib/api';
 import { artistInitials, buildArtistShareUrl } from '../lib/creator';
 import { Badge, Button, Card, Skeleton } from '../components/ui';
 import { AddToPlaylistButton } from '../components/AddToPlaylistButton';
+import { CoverArt } from '../components/CoverArt';
 import { useI18n } from '../i18n';
 
 interface ArtistPageProps {
@@ -143,7 +144,7 @@ export const ArtistPage: React.FC<ArtistPageProps> = ({ artistId, artistName, on
           <Card className="p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center gap-5">
             <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl overflow-hidden border border-zinc-700/80 bg-gradient-to-br from-teal-500/20 to-amber-500/20 flex items-center justify-center shrink-0">
               {artist?.cover_url ? (
-                <img src={artist.cover_url} alt={displayName} className="w-full h-full object-cover" />
+                <CoverArt src={artist.cover_url} alt={displayName} iconClassName="w-8 h-8 text-teal-300" />
               ) : (
                 <span className="text-2xl sm:text-3xl font-bold text-teal-300 tracking-wide">
                   {artistInitials(displayName)}

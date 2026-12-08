@@ -5,6 +5,7 @@ import { fmtDay, fmtTime, metaOf, MOOD_KEYS, MOOD_META, type Mood, type MoodScor
 import { useApp } from '../context/AppContext';
 import { buildJourneyStops, shareJourneyImage } from '../lib/journeyCard';
 import { isLimitReachedError } from '../lib/planLimits';
+import { CoverArt } from '../components/CoverArt';
 interface JourneySong {
   position: number;
   song_id: string;
@@ -190,11 +191,9 @@ function SongRow({
         {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
       </button>
       <span className="w-5 shrink-0 text-right text-xs font-mono text-zinc-500">{n}</span>
-      {s.cover_url ? (
-        <img src={s.cover_url} alt="" className="h-11 w-11 shrink-0 rounded-lg object-cover" loading="lazy" />
-      ) : (
-        <span className="h-11 w-11 shrink-0 rounded-lg bg-zinc-800" />
-      )}
+      <span className="h-11 w-11 shrink-0 rounded-lg bg-zinc-800 overflow-hidden flex items-center justify-center">
+        <CoverArt src={s.cover_url} loading="lazy" iconClassName="w-4 h-4 text-zinc-500" />
+      </span>
       <div className="min-w-0 flex-1">
         <p className={`truncate text-sm font-medium ${active ? 'text-teal-300' : ''}`} dir="auto">{s.title}</p>
         <p className="truncate text-xs text-zinc-400" dir="auto">{s.artist}{last ? ' · where you land' : ''}</p>

@@ -4,6 +4,7 @@ import { feedApi } from '../lib/api';
 import { useApp } from '../context/AppContext';
 import { track } from '../lib/events';
 import { Badge, Button, Skeleton } from '../components/ui';
+import { CoverArt } from '../components/CoverArt';
 
 /** Vertical scroll-snap short-clip discovery feed (task B30). Uses ONE shared HTMLAudioElement. */
 export const ClipsFeedPage: React.FC = () => {
@@ -200,13 +201,9 @@ export const ClipsFeedPage: React.FC = () => {
                   type="button"
                   onClick={toggleClipPlay}
                   aria-label={isActive && isPlayingClip ? 'Pause clip' : 'Play clip'}
-                  className="relative w-56 h-56 rounded-3xl overflow-hidden bg-zinc-800 border border-zinc-700/80 shadow-2xl group"
+                  className="relative w-56 h-56 rounded-3xl overflow-hidden bg-zinc-800 border border-zinc-700/80 shadow-2xl group flex items-center justify-center"
                 >
-                  {clip.cover_url ? (
-                    <img src={clip.cover_url} alt="" className="w-full h-full object-cover" />
-                  ) : (
-                    <Music2 className="w-16 h-16 text-zinc-600 absolute inset-0 m-auto" />
-                  )}
+                  <CoverArt src={clip.cover_url} iconClassName="w-16 h-16 text-zinc-600" />
                   <span className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-90 group-hover:bg-black/55 transition">
                     {isActive && isPlayingClip ? (
                       <Pause className="w-10 h-10 text-white fill-current" />

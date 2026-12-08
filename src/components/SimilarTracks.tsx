@@ -4,6 +4,7 @@ import { catalogApi } from '../lib/api';
 import { useApp } from '../context/AppContext';
 import { track } from '../lib/events';
 import { Skeleton } from './ui';
+import { CoverArt } from './CoverArt';
 
 /** "More like this" similar tracks strip for the currently playing song (task B18). */
 export const SimilarTracks: React.FC = () => {
@@ -73,12 +74,8 @@ export const SimilarTracks: React.FC = () => {
               }}
               className="flex items-center gap-2.5 p-2.5 rounded-xl bg-zinc-950/70 border border-zinc-800 hover:border-teal-500/50 text-left transition group"
             >
-              <div className="relative w-10 h-10 rounded-lg overflow-hidden bg-zinc-800 shrink-0">
-                {song.cover_url ? (
-                  <img src={song.cover_url} alt="" className="w-full h-full object-cover" />
-                ) : (
-                  <Music2 className="w-4 h-4 text-zinc-500 absolute inset-0 m-auto" />
-                )}
+              <div className="relative w-10 h-10 rounded-lg overflow-hidden bg-zinc-800 shrink-0 flex items-center justify-center">
+                <CoverArt src={song.cover_url} iconClassName="w-4 h-4 text-zinc-500" />
                 <span className="absolute inset-0 flex items-center justify-center bg-black/55 opacity-0 group-hover:opacity-100 transition-opacity">
                   <Play className="w-4 h-4 text-white fill-current" />
                 </span>

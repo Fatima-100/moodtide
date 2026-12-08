@@ -19,6 +19,7 @@ import { track } from '../lib/events';
 import { openArtistPage } from '../lib/creator';
 import { PromptPlaylistBar } from '../components/PromptPlaylistBar';
 import { AddToPlaylistButton } from '../components/AddToPlaylistButton';
+import { CoverArt } from '../components/CoverArt';
 import { ReasonChip, SkeletonCard } from '../components/ui';
 import {
   Search,
@@ -498,11 +499,7 @@ export const BrowsePage: React.FC = () => {
                               aria-label={playingNow ? `Pause ${item.title}` : `Play ${item.title}`}
                               className="w-11 h-11 rounded-xl overflow-hidden bg-slate-900 border border-white/15 shrink-0 relative flex items-center justify-center"
                             >
-                              {item.cover_url ? (
-                                <img src={item.cover_url} alt="" className="w-full h-full object-cover" />
-                              ) : (
-                                <Music2 className="w-4 h-4 text-slate-400" />
-                              )}
+                              <CoverArt src={item.cover_url} iconClassName="w-4 h-4 text-slate-400" />
                             </button>
                             <div className="min-w-0 flex-1">
                               <p className="text-xs font-bold text-white truncate" dir="auto">{item.title}</p>

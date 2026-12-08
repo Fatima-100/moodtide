@@ -9,6 +9,7 @@ import {
 import { AddToPlaylistButton } from '../components/AddToPlaylistButton';
 import { SimilarTracks } from '../components/SimilarTracks';
 import { PromptPlaylistBar } from '../components/PromptPlaylistBar';
+import { CoverArt } from '../components/CoverArt';
 import { trackImpressionOnce } from '../lib/events';
 import { openArtistPage } from '../lib/creator';
 import { useI18n } from '../i18n';
@@ -404,11 +405,7 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
                     }`}
                   >
                     <div className="w-9 h-9 rounded-full overflow-hidden border border-white/25 bg-slate-900 flex items-center justify-center relative">
-                      {featuredTrack?.cover_url ? (
-                        <img src={featuredTrack.cover_url} alt="" className="w-full h-full object-cover" />
-                      ) : (
-                        <Music2 className="w-4 h-4 text-slate-300" />
-                      )}
+                      <CoverArt src={featuredTrack?.cover_url} iconClassName="w-4 h-4 text-slate-300" />
                       <span className="w-2 h-2 rounded-full bg-slate-950 border border-white/30 absolute" />
                     </div>
                   </button>
@@ -557,11 +554,7 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex items-center gap-2.5 min-w-0">
                               <div className="w-10 h-10 rounded-xl overflow-hidden bg-slate-900/80 border border-white/15 shrink-0 flex items-center justify-center">
-                                {sug.cover_url ? (
-                                  <img src={sug.cover_url} alt="" className="w-full h-full object-cover" />
-                                ) : (
-                                  <Music2 className="w-4 h-4 text-slate-400" />
-                                )}
+                                <CoverArt src={sug.cover_url} iconClassName="w-4 h-4 text-slate-400" />
                               </div>
                               <div className="min-w-0">
                                 <h4 className="text-xs font-bold text-white truncate" dir="auto" title={sug.title}>

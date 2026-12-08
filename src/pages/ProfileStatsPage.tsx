@@ -520,10 +520,11 @@ export const ProfileStatsPage: React.FC = () => {
               ))}
             </div>
           </section>
-          {/* B111 & B112: What MoodTide learned + Show everything switch */}
-          <LearnedPreferencesCard />
         </>
       )}
+
+      {/* B111 & B112: What MoodTide learned + Show everything switch (always visible even at 0 plays) */}
+      <LearnedPreferencesCard />
 
       <UndoToast
         open={Boolean(hiddenUndo)}
