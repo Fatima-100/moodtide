@@ -30,7 +30,7 @@ async function getCachedCatalog() {
     return catalogCache;
   }
   const rows = await query(
-    `SELECT s.song_id, s.title, s.duration_sec, s.audio_url, s.external_id, s.source,
+    `SELECT s.song_id, s.title, s.duration_sec, s.release_year, s.audio_url, s.external_id, s.source,
             s.artist_id, ar.name AS artist, al.cover_url,
             s.region, COALESCE(s.language, 'english') AS language, s.popularity,
             COALESCE(f.tempo, 100) AS tempo, COALESCE(f.energy, 0.5) AS energy, COALESCE(f.happiness, 0.5) AS happiness,
@@ -44,9 +44,9 @@ async function getCachedCatalog() {
        FROM song_genres sg JOIN genres g ON g.genre_id = sg.genre_id
        WHERE sg.song_id = s.song_id ORDER BY g.genre_id LIMIT 1
      ) gx ON true
-     WHERE s.is_active = true AND s.content_type = 'music'
+     WHERE s.is_active = true
      ORDER BY s.popularity DESC, s.song_id
-     LIMIT 600`
+     LIMIT 1200`
   );
   const byId = new Map(rows.map((r) => [r.song_id, r]));
   catalogCache = { expiresAt: now + 60_000, rows, byId };
@@ -70,9 +70,12 @@ function decodeFeedCursor(raw) {
 
 /**
  * Build and cache a ranked candidate pool (up to 260 unique active songs) for a feed session.
- * Called once on page 1 or refresh; subsequent scrolls use a single cheap PK lookup.
+ * When artistId, genreId, or era ('new' | 'old') is selected, interleaves 50% related + 50% different.
  */
-async function createFeedSession(userId, moodOverride = null) {
+async function createFeedSession(userId, moodOverride = null, filters = {}) {
+  const { artistId = null, genreId = null, era = 'all' } = filters;
+  const hasSelection = Boolean(artistId || genreId || (era && era !== 'all'));
+
   const [moodRows, langProfile, dislikes, weights, tasteRows] = await Promise.all([
     query('SELECT detected_mood FROM mood_scores WHERE user_id = @u ORDER BY calculated_at DESC LIMIT 1', { u: userId }),
     getUserLanguageProfile(userId),
@@ -114,52 +117,123 @@ async function createFeedSession(userId, moodOverride = null) {
 
     const baseScore = Math.max(0.01, (0.50 * moodMatch + 0.35 * taste + 0.15 * pop) * (1 - dislikePen));
     const finalScore = Number((baseScore * langMult).toFixed(5));
-    const item = { song_id: c.song_id, language: c.language, score: finalScore };
+    const year = Number(c.release_year) || 0;
+    const item = {
+      song_id: c.song_id,
+      artist_id: c.artist_id,
+      genre_id: c.genre_id,
+      release_year: year,
+      language: c.language,
+      score: finalScore,
+    };
     scored.push(item);
 
-    // Exploration candidates restricted to open concentric rings
     if (openRings.has(String(c.language).toLowerCase()) && dislikePen < 0.25) {
       explorePool.push(item);
     }
   }
 
-  scored.sort((a, b) => b.score - a.score);
-  // Interleave ~20% exploration from open rings (every 5th slot) without duplicates
   const seen = new Set();
   const orderedIds = [];
-  let mainIdx = 0;
-  let expIdx = 0;
-  // Sort exploration by ring order then score
-  const ringOrder = getOpenExplorationRings(langProfile);
-  const ringRank = new Map(ringOrder.map((l, i) => [l, i]));
-  explorePool.sort((a, b) => {
-    const ra = ringRank.get(String(a.language).toLowerCase()) ?? 99;
-    const rb = ringRank.get(String(b.language).toLowerCase()) ?? 99;
-    return ra !== rb ? ra - rb : b.score - a.score;
-  });
-
+  const bucketById = new Map();
   const maxPool = Math.min(260, scored.length);
-  while (orderedIds.length < maxPool && (mainIdx < scored.length || expIdx < explorePool.length)) {
-    const isExploreSlot = orderedIds.length % 5 === 4;
-    if (isExploreSlot && expIdx < explorePool.length) {
-      const cand = explorePool[expIdx++];
-      if (!seen.has(cand.song_id)) {
-        seen.add(cand.song_id);
-        orderedIds.push(cand.song_id);
-        continue;
+
+  if (hasSelection) {
+    // 50% Related to user's Singer / Category / Release-Date selection, 50% Different for discovery
+    const matchesSelection = (it) => {
+      if (artistId && it.artist_id !== artistId) return false;
+      if (genreId && it.genre_id !== genreId) return false;
+      if (era === 'new' && it.release_year < 2020) return false;
+      if (era === 'old' && (it.release_year === 0 || it.release_year > 2018)) return false;
+      return true;
+    };
+
+    const related = scored.filter(matchesSelection);
+    const different = scored.filter((it) => !matchesSelection(it));
+
+    // Sort related by release date when era is chosen, else by score
+    if (era === 'new') {
+      related.sort((a, b) => (b.release_year - a.release_year) || (b.score - a.score));
+    } else if (era === 'old') {
+      related.sort((a, b) => ((a.release_year || 9999) - (b.release_year || 9999)) || (b.score - a.score));
+    } else {
+      related.sort((a, b) => b.score - a.score);
+    }
+    different.sort((a, b) => b.score - a.score);
+
+    let rIdx = 0;
+    let dIdx = 0;
+    while (orderedIds.length < maxPool && (rIdx < related.length || dIdx < different.length)) {
+      const wantRelated = orderedIds.length % 2 === 0;
+      if (wantRelated && rIdx < related.length) {
+        const cand = related[rIdx++];
+        if (!seen.has(cand.song_id)) {
+          seen.add(cand.song_id);
+          orderedIds.push(cand.song_id);
+          bucketById.set(cand.song_id, 'related');
+          continue;
+        }
+      }
+      if (!wantRelated && dIdx < different.length) {
+        const cand = different[dIdx++];
+        if (!seen.has(cand.song_id)) {
+          seen.add(cand.song_id);
+          orderedIds.push(cand.song_id);
+          bucketById.set(cand.song_id, 'different');
+          continue;
+        }
+      }
+      // Fallback if one pool ran out
+      if (rIdx < related.length) {
+        const cand = related[rIdx++];
+        if (!seen.has(cand.song_id)) {
+          seen.add(cand.song_id);
+          orderedIds.push(cand.song_id);
+          bucketById.set(cand.song_id, 'related');
+        }
+      } else if (dIdx < different.length) {
+        const cand = different[dIdx++];
+        if (!seen.has(cand.song_id)) {
+          seen.add(cand.song_id);
+          orderedIds.push(cand.song_id);
+          bucketById.set(cand.song_id, 'different');
+        }
       }
     }
-    if (mainIdx < scored.length) {
-      const cand = scored[mainIdx++];
-      if (!seen.has(cand.song_id)) {
-        seen.add(cand.song_id);
-        orderedIds.push(cand.song_id);
+  } else {
+    scored.sort((a, b) => b.score - a.score);
+    let mainIdx = 0;
+    let expIdx = 0;
+    const ringOrder = getOpenExplorationRings(langProfile);
+    const ringRank = new Map(ringOrder.map((l, i) => [l, i]));
+    explorePool.sort((a, b) => {
+      const ra = ringRank.get(String(a.language).toLowerCase()) ?? 99;
+      const rb = ringRank.get(String(b.language).toLowerCase()) ?? 99;
+      return ra !== rb ? ra - rb : b.score - a.score;
+    });
+
+    while (orderedIds.length < maxPool && (mainIdx < scored.length || expIdx < explorePool.length)) {
+      const isExploreSlot = orderedIds.length % 5 === 4;
+      if (isExploreSlot && expIdx < explorePool.length) {
+        const cand = explorePool[expIdx++];
+        if (!seen.has(cand.song_id)) {
+          seen.add(cand.song_id);
+          orderedIds.push(cand.song_id);
+          continue;
+        }
       }
-    } else if (expIdx < explorePool.length) {
-      const cand = explorePool[expIdx++];
-      if (!seen.has(cand.song_id)) {
-        seen.add(cand.song_id);
-        orderedIds.push(cand.song_id);
+      if (mainIdx < scored.length) {
+        const cand = scored[mainIdx++];
+        if (!seen.has(cand.song_id)) {
+          seen.add(cand.song_id);
+          orderedIds.push(cand.song_id);
+        }
+      } else if (expIdx < explorePool.length) {
+        const cand = explorePool[expIdx++];
+        if (!seen.has(cand.song_id)) {
+          seen.add(cand.song_id);
+          orderedIds.push(cand.song_id);
+        }
       }
     }
   }
@@ -177,6 +251,8 @@ async function createFeedSession(userId, moodOverride = null) {
     mood,
     candidate_song_ids: orderedIds,
     shown_song_ids: [],
+    bucketById,
+    hasSelection,
     expiresAt: Date.now() + 10 * 60_000,
   };
   if (sessionCache.size > 500) sessionCache.clear();
@@ -195,6 +271,10 @@ feedRouter.get('/', wrap(async (req, res) => {
   const pageSize = clamp(Number.parseInt(String(req.query.limit || '20'), 10) || 20, 1, 50);
   const refresh = req.query.refresh === 'true' || req.query.refresh === '1';
   const moodOverride = req.query.mood ? String(req.query.mood).trim().toLowerCase() : null;
+  const artistId = req.query.artistId ? String(req.query.artistId).trim() : null;
+  const genreId = req.query.genreId ? String(req.query.genreId).trim() : null;
+  const rawEra = req.query.era ? String(req.query.era).trim().toLowerCase() : 'all';
+  const era = rawEra === 'new' || rawEra === 'newest' ? 'new' : rawEra === 'old' || rawEra === 'oldest' ? 'old' : 'all';
   const rawCursor = req.query.cursor ? String(req.query.cursor) : null;
 
   let session = null;
@@ -224,7 +304,7 @@ feedRouter.get('/', wrap(async (req, res) => {
 
   let langProfile = null;
   if (!session) {
-    const created = await createFeedSession(userId, moodOverride);
+    const created = await createFeedSession(userId, moodOverride, { artistId, genreId, era });
     session = created;
     langProfile = created.langProfile;
     offset = 0;
@@ -262,10 +342,19 @@ feedRouter.get('/', wrap(async (req, res) => {
     items = pageIds
       .map((id) => byId.get(id))
       .filter(Boolean)
-      .map((r) => ({
-        ...r,
-        reason: `For your ${session.mood || 'calm'} vibe`,
-      }));
+      .map((r) => {
+        const bucket = session.bucketById?.get(r.song_id) || null;
+        const reason = bucket === 'related'
+          ? 'Matches your selection (50%)'
+          : bucket === 'different'
+            ? 'Something different for variety (50%)'
+            : `For your ${session.mood || 'calm'} vibe`;
+        return {
+          ...r,
+          mix_bucket: bucket,
+          reason,
+        };
+      });
   }
 
   const hasMore = scanIdx < allCandidates.length;

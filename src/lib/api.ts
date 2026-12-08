@@ -1009,12 +1009,25 @@ export const feedApi = {
     if (params?.mood) qs.set('mood', params.mood);
     return request<{ clips: any[]; target_mood: string; limit: number; next_cursor: string | null }>(`/feed/clips?${qs}`);
   },
-  getPage: (opts: { cursor?: string | null; limit?: number; refresh?: boolean; mood?: string } = {}) => {
+  getPage: (
+    opts: {
+      cursor?: string | null;
+      limit?: number;
+      refresh?: boolean;
+      mood?: string;
+      artistId?: string | null;
+      genreId?: string | null;
+      era?: 'all' | 'new' | 'old';
+    } = {}
+  ) => {
     const sp = new URLSearchParams();
     if (opts.cursor) sp.set('cursor', opts.cursor);
     if (opts.limit) sp.set('limit', String(opts.limit));
     if (opts.refresh) sp.set('refresh', 'true');
     if (opts.mood) sp.set('mood', opts.mood);
+    if (opts.artistId) sp.set('artistId', opts.artistId);
+    if (opts.genreId) sp.set('genreId', opts.genreId);
+    if (opts.era && opts.era !== 'all') sp.set('era', opts.era);
     const qs = sp.toString();
     return request<FeedPageResponse>(`/feed${qs ? `?${qs}` : ''}`);
   },
@@ -1372,6 +1385,8 @@ export interface FeedItem {
   artist_id: string;
   artist: string;
   duration_sec?: number;
+  release_year?: number | null;
+  mix_bucket?: 'related' | 'different' | null;
   audio_url?: string | null;
   external_id?: string | null;
   source?: string;

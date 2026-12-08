@@ -34,6 +34,9 @@ import {
   RefreshCw,
   Globe,
   ArrowDown,
+  Mic2,
+  Tag,
+  Calendar,
 } from 'lucide-react';
 
 export const BrowsePage: React.FC = () => {
@@ -77,6 +80,14 @@ export const BrowsePage: React.FC = () => {
   const [showEverything, setShowEverything] = useState(false);
   const [toggleBusy, setToggleBusy] = useState(false);
 
+  // Singer-wise, Category-wise & New/Old Release Date selection (50% related / 50% different mix)
+  const [artistsList, setArtistsList] = useState<Array<{ artist_id: string; name: string; song_count?: number }>>([]);
+  const [genresList, setGenresList] = useState<Array<{ genre_id: string; name: string }>>([]);
+  const [selectedArtistId, setSelectedArtistId] = useState<string | null>(null);
+  const [selectedGenreId, setSelectedGenreId] = useState<string | null>(null);
+  const [selectedEra, setSelectedEra] = useState<'all' | 'new' | 'old'>('all');
+  const hasActiveFilter = Boolean(selectedArtistId || selectedGenreId || selectedEra !== 'all');
+
   // Optional search mode (when user types a query)
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
@@ -119,6 +130,9 @@ export const BrowsePage: React.FC = () => {
           limit: 20,
           refresh: reset,
           cursor: reset ? null : cursor,
+          artistId: selectedArtistId,
+          genreId: selectedGenreId,
+          era: selectedEra,
         });
         const fresh = (res.items || []).filter((item) => {
           if (!item?.song_id || shownIdsRef.current.has(item.song_id)) return false;
@@ -136,8 +150,19 @@ export const BrowsePage: React.FC = () => {
         setFeedLoadingMore(false);
       }
     },
-    [isAuthenticated]
+    [isAuthenticated, selectedArtistId, selectedGenreId, selectedEra]
   );
+
+  // Load Singers & Categories lists once for filter chips
+  useEffect(() => {
+    Promise.all([
+      catalogApi.artists().catch(() => []),
+      catalogApi.genres().catch(() => []),
+    ]).then(([arts, gens]) => {
+      if (Array.isArray(arts)) setArtistsList(arts.slice(0, 28));
+      if (Array.isArray(gens)) setGenresList(gens);
+    });
+  }, []);
 
   // Initial load: shelves, endless feed, language profile, and habit consent flag
   useEffect(() => {
@@ -415,6 +440,113 @@ export const BrowsePage: React.FC = () => {
             </button>
           )}
         </div>
+
+        {/* Singer-wise, Category-wise & New/Old Release Date Filters (50% Related / 50% Different) */}
+        <div className="space-y-3 pt-2 border-t border-white/10">
+          {/* Release Date row */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 me-1">
+                <Calendar className="w-3.5 h-3.5 text-sky-300" /> Release:
+              </span>
+              {([
+                { id: 'all', label: 'All Eras' },
+                { id: 'new', label: 'New Releases (2020+)' },
+                { id: 'old', label: 'Classic / Old' },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSelectedEra(opt.id)}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold border transition ${
+                    selectedEra === opt.id ? 'lg-pill-white border-white' : 'lg-icon-btn text-slate-200'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {hasActiveFilter && (
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-0.5 text-emerald-200 font-semibold">
+                  50% Related · 50% Different
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedArtistId(null);
+                    setSelectedGenreId(null);
+                    setSelectedEra('all');
+                  }}
+                  className="text-xs font-semibold text-rose-300 hover:underline"
+                >
+                  Clear filters
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Category / Genre-wise row */}
+          {genresList.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 shrink-0 me-1">
+                <Tag className="w-3.5 h-3.5 text-amber-300" /> Category:
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedGenreId(null)}
+                className={`px-3 py-1 rounded-full text-xs font-semibold border shrink-0 transition ${
+                  selectedGenreId === null ? 'lg-pill-white border-white' : 'lg-icon-btn text-slate-200'
+                }`}
+              >
+                All Categories
+              </button>
+              {genresList.map((g) => (
+                <button
+                  key={g.genre_id}
+                  type="button"
+                  onClick={() => setSelectedGenreId(selectedGenreId === g.genre_id ? null : g.genre_id)}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold border shrink-0 transition ${
+                    selectedGenreId === g.genre_id ? 'lg-pill-white border-white' : 'lg-icon-btn text-slate-200'
+                  }`}
+                >
+                  {g.name}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Singer-wise row */}
+          {artistsList.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 shrink-0 me-1">
+                <Mic2 className="w-3.5 h-3.5 text-teal-300" /> Singer:
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedArtistId(null)}
+                className={`px-3 py-1 rounded-full text-xs font-semibold border shrink-0 transition ${
+                  selectedArtistId === null ? 'lg-pill-white border-white' : 'lg-icon-btn text-slate-200'
+                }`}
+              >
+                All Singers
+              </button>
+              {artistsList.map((a) => (
+                <button
+                  key={a.artist_id}
+                  type="button"
+                  onClick={() => setSelectedArtistId(selectedArtistId === a.artist_id ? null : a.artist_id)}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold border shrink-0 transition ${
+                    selectedArtistId === a.artist_id ? 'lg-pill-white border-white' : 'lg-icon-btn text-slate-200'
+                  }`}
+                >
+                  {a.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Prompt-to-Playlist */}
@@ -607,10 +739,25 @@ export const BrowsePage: React.FC = () => {
                         </button>
 
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 min-w-0">
+                          <div className="flex items-center gap-2 min-w-0 flex-wrap">
                             <h3 className="text-sm font-bold text-white truncate" dir="auto">
                               {item.title}
                             </h3>
+                            {item.mix_bucket === 'related' && (
+                              <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/35 shrink-0">
+                                Related · 50%
+                              </span>
+                            )}
+                            {item.mix_bucket === 'different' && (
+                              <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/35 shrink-0">
+                                Different · 50%
+                              </span>
+                            )}
+                            {item.release_year ? (
+                              <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full text-[10px] font-mono bg-white/10 text-slate-200 border border-white/15 shrink-0">
+                                {item.release_year}
+                              </span>
+                            ) : null}
                             {item.language && (
                               <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full text-[10px] font-medium bg-white/10 text-slate-200 border border-white/15 shrink-0 capitalize">
                                 {item.language}
