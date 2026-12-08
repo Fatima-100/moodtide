@@ -4,7 +4,7 @@ import { useApp } from '../context/AppContext';
 import {
   Waves, User as UserIcon, Shield, ChevronDown, ChevronLeft, ChevronRight, HelpCircle, LogOut, LogIn, Crown,
   Settings, Mic2, Menu, X, Sun, Moon, Wind, History, BarChart3, HeartHandshake, CalendarCheck, ShieldCheck,
-  Users, Mail, Compass, Radio,
+  Users, Mail, Compass, Radio, BookOpen, Route,
 } from 'lucide-react';
 import { inboxApi } from '../lib/api';
 import { useViewMode } from '../lib/viewMode';
@@ -90,16 +90,20 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
   const navLinks = [
     { id: 'player', label: t('nav.home') },
     { id: 'conversation', label: 'Mood Quiz' },
-    { id: 'clips', label: t('nav.clips') },
     { id: 'browse', label: t('nav.browse') },
+    { id: 'clips', label: t('nav.clips') },
     { id: 'playlists', label: t('nav.playlists') },
     ...(isAuthenticated ? [{ id: 'history', label: 'History' }] : []),
+    { id: 'islamic', label: t('nav.islamic') },
+    ...(isAdmin ? [{ id: 'admin', label: t('nav.admin') }, { id: 'admin_debug', label: 'Debug' }] : []),
+  ];
+
+  const mobileLinks = [
+    ...navLinks,
     { id: 'journey', label: t('nav.journey') },
     { id: 'diary', label: t('nav.diary') },
-    { id: 'islamic', label: t('nav.islamic') },
     { id: 'creator', label: t('nav.creator') },
     { id: 'pricing', label: t('nav.pricing') },
-    ...(isAdmin ? [{ id: 'admin', label: t('nav.admin') }, { id: 'admin_debug', label: 'Debug' }] : []),
   ];
 
   return (
@@ -311,6 +315,26 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                       type="button"
                       onClick={() => {
                         setUserDropdownOpen(false);
+                        onTabChange('journey');
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
+                    >
+                      <Route className="w-3.5 h-3.5 text-sky-300" /> {t('nav.journey')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserDropdownOpen(false);
+                        onTabChange('diary');
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
+                    >
+                      <BookOpen className="w-3.5 h-3.5 text-sky-300" /> {t('nav.diary')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserDropdownOpen(false);
                         onTabChange('creator');
                       }}
                       className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
@@ -485,7 +509,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
           className="pointer-events-auto lg:hidden mt-2 max-w-[1400px] mx-auto lg-shell rounded-3xl px-4 py-3 space-y-3"
         >
           <div className="grid grid-cols-2 gap-2">
-            {navLinks.map((link) => (
+            {mobileLinks.map((link) => (
               <button
                 key={link.id}
                 type="button"

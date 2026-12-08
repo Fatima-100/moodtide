@@ -1,24 +1,26 @@
 import React from 'react';
-import { useViewMode } from '../lib/viewMode';
 
 interface FooterProps {
   onNavigateTab?: (tab: string) => void;
 }
 
 export const Footer: React.FC<FooterProps> = ({ onNavigateTab }) => {
-  const { simple } = useViewMode();
-
   return (
     <footer className="w-full border-t border-zinc-800/80 bg-zinc-950/90 py-6 px-6 mt-16 mb-40 sm:mb-24 text-xs text-zinc-500">
       <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
         <p className="text-zinc-400 font-medium">
-          {simple
-            ? 'MoodTide — music recommendations powered by your mood.'
-            : 'MoodTide · Real API + SQL Server · Mood-aware suggestion engine'}
+          MoodTide — music recommendations powered by your mood.
         </p>
         <div className="flex flex-wrap items-center gap-4">
           {onNavigateTab && (
             <>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('pricing')}
+                className="text-zinc-400 hover:text-teal-300 underline-offset-4 hover:underline"
+              >
+                Pricing
+              </button>
               <button
                 type="button"
                 onClick={() => onNavigateTab('ethics')}

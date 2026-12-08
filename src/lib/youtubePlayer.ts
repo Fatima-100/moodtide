@@ -31,7 +31,7 @@ class YouTubePlayer {
   private player: any = null;
   private ready: Promise<void> | null = null;
   private volume = 0.65;
-  private visible = true;
+  private visible = false;
   private box: HTMLDivElement | null = null;
   private handlers: Handlers = {};
 

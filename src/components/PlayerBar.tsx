@@ -44,7 +44,6 @@ export const PlayerBar: React.FC = () => {
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [showNewInput, setShowNewInput] = useState(false);
   const [videoVisible, setVideoVisible] = useState(ytPlayer.isVisible());
-  const [hiddenByStop, setHiddenByStop] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('cannot_play');
   const [reportNote, setReportNote] = useState('');
@@ -66,15 +65,6 @@ export const PlayerBar: React.FC = () => {
     if (!playlistMenuOpen) return;
     playlistsApi.list().then(setPlaylists).catch(() => setPlaylists([]));
   }, [playlistMenuOpen]);
-
-  // the cross hides the video box; bring it back when the next song starts
-  useEffect(() => {
-    if (currentSong && hiddenByStop) {
-      ytPlayer.setVisible(true);
-      setVideoVisible(true);
-      setHiddenByStop(false);
-    }
-  }, [currentSong, hiddenByStop]);
 
   // B42: Keyboard-only playback controls (Space play/pause, Shift+Arrows next/prev, M mute)
   useEffect(() => {
@@ -147,10 +137,10 @@ export const PlayerBar: React.FC = () => {
     resumeSong();
   };
 
-  // cross button: stop the music, close the bar and hide the video box
+  // cross button: stop the music, close the bar and keep the video box collapsed
   const closePlayer = () => {
     setPlaylistMenuOpen(false);
-    setHiddenByStop(true);
+    setVideoVisible(false);
     stopSong();
     ytPlayer.setVisible(false);
   };
