@@ -740,7 +740,9 @@ test.describe('MoodTide core user journeys (B48)', () => {
     await page.getByRole('button', { name: /Calm Slow and soft/i }).click();
     await expect(page.getByRole('heading', { name: 'Calm Track 1', exact: true })).toBeVisible();
 
-    await page.getByRole('button', { name: /Show more songs \(10 left\)/i }).click();
+    await page.getByRole('button', { name: /Show more songs \(11 left\)/i }).click();
+    await expect(page.getByRole('heading', { name: 'Calm Track 18', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: /Show more songs \(2 left\)/i }).click();
     await expect(page.getByRole('heading', { name: 'Calm Track 20', exact: true })).toBeVisible();
   });
 
@@ -748,7 +750,8 @@ test.describe('MoodTide core user journeys (B48)', () => {
     await setupApp(page, { startLoggedIn: true });
     await page.goto('/');
 
-    await page.getByRole('button', { name: /Play my mood mix/i }).click();
+    await expect(page.getByRole('heading', { name: 'Calm Track 1', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Play my mood mix', exact: true }).click();
     await expect(page.getByText('Jamendo', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Calm Track 1', exact: true })).toBeVisible();
 
@@ -760,7 +763,8 @@ test.describe('MoodTide core user journeys (B48)', () => {
     await setupApp(page, { startLoggedIn: true, initialSkips: 10 });
     await page.goto('/');
 
-    await page.getByRole('button', { name: /Play my mood mix/i }).click();
+    await expect(page.getByRole('heading', { name: 'Calm Track 1', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Play my mood mix', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Skip song' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Skip song' }).click();
@@ -814,7 +818,8 @@ test.describe('MoodTide Phase 2 user journeys (B99)', () => {
     await setupApp(page, { startLoggedIn: true, trackDurationSec: 12 });
     await page.goto('/');
 
-    await page.getByRole('button', { name: /Play my mood mix/i }).click();
+    await expect(page.getByRole('heading', { name: 'Calm Track 1', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Play my mood mix', exact: true }).click();
     await expect(page.getByRole('slider', { name: 'Seek track position' })).toBeVisible();
 
     await page.getByRole('slider', { name: 'Seek track position' }).fill('9');

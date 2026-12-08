@@ -34,6 +34,9 @@ import { ALLOWED_ROOM_EMOJIS, estimateDriftCorrectedPos } from '../lib/roomSync'
 import { adminApi } from '../lib/adminApi';
 import { SIGNUP_ABLATION_ROWS, toPercentWithError } from '../lib/adminPhase2Utils';
 import { PrivacyEthicsPage } from '../pages/PrivacyEthicsPage';
+import { CoverArt } from '../components/CoverArt';
+import { Footer } from '../components/Footer';
+import { ytPlayer } from '../lib/youtubePlayer';
 import { AppProvider } from '../context/AppContext';
 import { I18nProvider } from '../i18n';
 import { MoodCheckinStartupModal } from '../components/MoodCheckinStartupModal';
@@ -966,5 +969,41 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
       </I18nProvider>
     );
     expect(screen.getByText(/Admin Debug Only \(403\)/i)).toBeTruthy();
+  });
+
+  it('50. CoverArt falls back to Music2 icon on broken cover URL and resets when src changes', () => {
+    const { container, rerender } = render(<CoverArt src="https://example.com/broken.jpg" />);
+    const img = container.querySelector('img') as HTMLImageElement;
+    expect(img).toBeTruthy();
+    fireEvent.error(img);
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('svg')).toBeTruthy();
+
+    rerender(<CoverArt src="https://example.com/fresh.jpg" />);
+    expect(container.querySelector('img')).toBeTruthy();
+  });
+
+  it('51. Footer shows plain tagline without technical copy and wires Pricing, Ethics, and Safety links', () => {
+    const onNavigate = vi.fn();
+    render(<Footer onNavigateTab={onNavigate} />);
+    expect(screen.getByText('MoodTide — music recommendations powered by your mood.')).toBeTruthy();
+    expect(screen.queryByText(/SQL Server/i)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Pricing' }));
+    fireEvent.click(screen.getByRole('button', { name: /Privacy & Ethics/i }));
+    fireEvent.click(screen.getByRole('button', { name: /I need help now/i }));
+    expect(onNavigate).toHaveBeenNthCalledWith(1, 'pricing');
+    expect(onNavigate).toHaveBeenNthCalledWith(2, 'ethics');
+    expect(onNavigate).toHaveBeenNthCalledWith(3, 'safety');
+  });
+
+  it('52. ytPlayer defaults to collapsed (hidden) and toggles cleanly', () => {
+    expect(ytPlayer.isVisible()).toBe(false);
+    try {
+      ytPlayer.setVisible(true);
+      expect(ytPlayer.isVisible()).toBe(true);
+    } finally {
+      ytPlayer.setVisible(false);
+    }
+    expect(ytPlayer.isVisible()).toBe(false);
   });
 });

@@ -107,7 +107,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
   ];
 
   return (
-    <header className="sticky top-0 z-40 w-full px-3 sm:px-5 pt-3 pb-2 pointer-events-none">
+    <header className="sticky top-0 z-50 w-full px-3 sm:px-5 pt-3 pb-2 pointer-events-none">
       <div className="pointer-events-auto max-w-[1400px] mx-auto lg-nav-bar rounded-full px-3 sm:px-4 py-2 flex items-center justify-between gap-2 sm:gap-3">
         {/* Brand */}
         <button
@@ -291,7 +291,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
               {userDropdownOpen && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setUserDropdownOpen(false)} />
-                  <div className="absolute end-0 mt-3 w-64 lg-shell rounded-3xl p-2 z-50 text-start">
+                  <div className="absolute end-0 mt-3 w-64 max-h-[calc(100vh-5.5rem)] overflow-y-auto lg-shell rounded-3xl p-2 z-50 text-start">
                     <div className="px-3 py-2 border-b border-white/15 text-xs">
                       <p className="font-bold text-white">{currentUser.username}</p>
                       <p className="text-slate-300/80 text-[11px] truncate">{currentUser.email}</p>
