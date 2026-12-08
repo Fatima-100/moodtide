@@ -76,5 +76,6 @@ Share them privately.
 | API (http://localhost:4000) | in `moodtide-backend/server`: copy `.env.example` to `.env`, fill it in, `npm install`, `npm start` |
 | Website (http://localhost:5173) | in the project folder: `npm install`, `npm run dev` |
 | API tests | in `moodtide-backend/server`: `npm test` |
+| SQL migrations (Windows `psql`) | Set `$env:PGCLIENTENCODING='UTF8'` (and `Get-Content -Encoding UTF8` when piping) so Urdu/emoji seed files like `db/init/22_block14_mood_conversation.sql` load cleanly |
 
 Never commit `.env` files, backups or connection strings. Hosting, backups and monitoring: [docs/deploy.md](docs/deploy.md).

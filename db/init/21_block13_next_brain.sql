@@ -186,7 +186,7 @@ RETURNS TABLE (
   focus_sessions     integer,
   computed_at        timestamptz
 )
-LANGUAGE sql STABLE AS $f$
+LANGUAGE sql STABLE SET search_path = public AS $f$
   WITH plays AS (
     SELECT h.user_id, h.history_id, h.song_id, h.played_at, h.listened_sec, h.completed,
            (NOT h.completed AND h.listened_sec < 30) AS skipped,

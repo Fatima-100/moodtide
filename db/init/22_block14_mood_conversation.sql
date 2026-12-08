@@ -5,8 +5,13 @@
    Location: db/init/22_block14_mood_conversation.sql
 
    Safe to run again (idempotent). Run on local Docker or Neon:
-     Get-Content db\init\22_block14_mood_conversation.sql | docker exec -i moodtide-db psql -U moodtide -d moodtide -v ON_ERROR_STOP=1
+     # On Windows PowerShell, set UTF-8 encoding so Urdu/emoji seed text loads cleanly:
+     $env:PGCLIENTENCODING='UTF8'
+     Get-Content -Encoding UTF8 db\init\22_block14_mood_conversation.sql | docker exec -i moodtide-db psql -U moodtide -d moodtide -v ON_ERROR_STOP=1
+     psql "<DATABASE_URL>" -v ON_ERROR_STOP=1 -f db/init/22_block14_mood_conversation.sql
    ===================================================================== */
+
+SET client_encoding = 'UTF8';
 
 -- 1. Track check-in source (manual | conversation | voice)
 ALTER TABLE mood_checkins ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'manual';
