@@ -2,6 +2,16 @@
 
 This document is the shared contract between Person A (Backend) and Person B (Frontend) for Phase 2 tasks (**A51–A100**).
 
+## Enhancement A1 — Feedback ownership
+
+`POST /api/plays` and `POST /api/ratings` accept an optional, nullable `suggestionId`. When supplied, it must identify a suggestion whose batch belongs to the authenticated user and whose song matches `songId`. Invalid, empty, missing or foreign references return HTTP 404 with `{ "error": "Suggestion not found for this song" }` before any feedback is written.
+
+`POST /api/plays` also accepts an optional, nullable `decisionId`. When supplied, the decision must belong to the authenticated user and its chosen song must match `songId`. An invalid reference returns HTTP 404 with `{ "error": "Decision not found for this song" }` before any feedback is written. When both IDs are supplied, both must pass validation.
+
+Requests that omit these IDs or set them to `null` retain their existing behavior. `POST /api/next/:decisionId/outcome` derives the song from the authenticated user's decision. A decision that is unavailable to that user returns HTTP 404.
+
+Person B can verify these rules using two accounts and two songs. Rejected requests must leave history, ratings, implicit signals, taste, usage counters and recommendation outcomes untouched. The focused `test/feedback-ownership.test.js` checks the engine and HTTP routes using a transaction double. Verification against disposable PostgreSQL remains part of B2. A1 requires no database migration.
+
 ---
 
 ## Block 11: Rich Sign-Up, Profile, Password Reset & Fast Home (A51–A55)

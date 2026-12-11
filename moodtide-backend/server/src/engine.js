@@ -10,7 +10,7 @@ import { HttpError, audit, clamp, newId } from './util.js';
 import { userLocalHour, timeOfDayForHour } from './tz.js';
 import { checkAndCount } from './plans.js';
 import { exploreCountFor, isRealPlay, maybeRaiseExploreRate, stepDownExploreRate } from './explore.js';
-import { resolveDecisionOutcome } from './next-brain.js';
+import { getFeedbackDecision, resolveDecisionOutcome } from './next-brain.js';
 
 // A43: a short memory for the two big catalog reads of every check-in (the song list and the tag scores).
 // CATALOG_CACHE_SECONDS=0 (the default, and what the tests use) keeps the old behaviour: read the database every time.
@@ -377,7 +377,21 @@ const insertSignal = (tx, userId, songId, suggestionId, type, value) =>
 const LEGACY_PLAY_SOURCES = new Set(['search', 'playlist', 'suggestion']);
 const RICH_PLAY_SOURCES = new Set(['suggestion', 'search', 'playlist', 'shelf', 'friend_share', 'autoplay', 'clip']);
 
+async function validateFeedbackSuggestion(tx, userId, songId, suggestionId) {
+  if (suggestionId == null) return;
+  const [suggestion] = await query(
+    `SELECT s.suggestion_id FROM suggestions s
+     JOIN suggestion_batches b ON b.batch_id = s.batch_id
+     WHERE s.suggestion_id = @id AND b.user_id = @u AND s.song_id = @s`,
+    { id: suggestionId, u: userId, s: songId }, tx
+  );
+  if (!suggestion) throw new HttpError(404, 'Suggestion not found for this song');
+}
+
 export async function recordPlay(tx, userId, { songId, listenedSec = 0, completed = false, source = 'search', sourceContext = null, suggestionId = null, decisionId = null, isReplay = false }) {
+  // Validate every supplied reference before recording history or learning signals.
+  await validateFeedbackSuggestion(tx, userId, songId, suggestionId);
+  if (decisionId != null) await getFeedbackDecision(tx, userId, decisionId, songId);
   const [prof] = await query('SELECT history_paused FROM user_profile WHERE user_id = @u', { u: userId }, tx);
   const historyPaused = !!prof?.history_paused;
 
@@ -444,6 +458,7 @@ export async function recordPlay(tx, userId, { songId, listenedSec = 0, complete
 /** Trigger: onSongRate */
 export async function recordRating(tx, userId, songId, stars, suggestionId = null) {
   if (!Number.isInteger(stars) || stars < 1 || stars > 5) throw new HttpError(400, 'stars must be an integer between 1 and 5');
+  await validateFeedbackSuggestion(tx, userId, songId, suggestionId);
   const ratingId = newId('rat');
   await query(
     'INSERT INTO Ratings (rating_id, user_id, song_id, suggestion_id, stars, rated_at) VALUES (@id, @u, @s, @sg, @st, now())',

@@ -103,18 +103,26 @@ export function classifyOutcome({ completed = false, listenedSec = 0, durationSe
   return 'skip';
 }
 
+export async function getFeedbackDecision(tx, userId, decisionId, songId = null) {
+  const [row] = await query(
+    `SELECT decision_id, outcome, explore_mode, bandit_arm, intent, time_bucket, chosen_song_id
+     FROM next_decisions WHERE decision_id = @d AND user_id = @u`,
+    { d: decisionId, u: userId }, tx
+  );
+  if (!row || (songId != null && row.chosen_song_id !== songId)) {
+    throw new HttpError(404, 'Decision not found for this song');
+  }
+  return row;
+}
+
 /**
  * Resolves a next_decisions row when a play ends, skips, or is liked, and updates bandit_arms if applicable.
  * Safe to call inside a transaction or standalone.
  */
 export async function resolveDecisionOutcome(tx, { userId, decisionId = null, songId = null, completed = false, listenedSec = 0, durationSec = 0, liked = false }) {
   let row;
-  if (decisionId) {
-    [row] = await query(
-      `SELECT decision_id, outcome, explore_mode, bandit_arm, intent, time_bucket, chosen_song_id
-       FROM next_decisions WHERE decision_id = @d AND user_id = @u`,
-      { d: decisionId, u: userId }, tx
-    );
+  if (decisionId != null) {
+    row = await getFeedbackDecision(tx, userId, decisionId, songId);
   } else if (songId) {
     [row] = await query(
       `SELECT decision_id, outcome, explore_mode, bandit_arm, intent, time_bucket, chosen_song_id
