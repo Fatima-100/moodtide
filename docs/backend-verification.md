@@ -46,3 +46,12 @@ Verified against the live Gemini API using `moodtide-backend/server/scripts/veri
   - `score_text` (timeout > 3,000 ms): aborted cleanly at `3,018 ms` and fell back to deterministic rule-based scoring (`ai_assisted: false`, `safety_triggered: false`).
 - **Retired-model & invalid-key fallback:** Both retired model (`gemini-2.0-flash`) and invalid API key calls returned `null` / rule-based fallback (`ai_assisted: false`) with zero unhandled errors.
 - **Automated resilience suite:** `moodtide-backend/server/test/ai-provider-resilience.test.js` additionally verifies Gemini, Groq, and OpenRouter HTTP 200 JSON, 429 quota, malformed JSON, network abort, unsafe extra keys/URLs, PII stripping, and English + Roman Urdu crisis bypass.
+
+## A20 hosted staging deploy, migration and backup/restore rehearsal on 12 December 2026
+
+- **Hosted API:** `https://moodtide.onrender.com` (Render Singapore, deployed from `main` merge commit `b1642e3` / PR #88 on 2026-12-12 16:17 PKT, deploy duration `49.9s`).
+- **Health verification:** `GET /api/health` returned `{"ok":true,"db":"connected","checked_at":"2026-12-12T11:18:09.139Z"}`; Render `/api/health/live` checks returning HTTP `200` (`1 ms`).
+- **Hosted flags:** `GOAL_RANKING=true`, `SUPPORT_CHAT=false`, `SUPPORT_EXTERNAL=false`, `REPLAY_SNAPSHOTS=false`, `AI_PROVIDER=gemini`, `AI_MODEL=gemini-3.1-flash-lite`.
+- **Hosted Neon migration:** Applied `db/init/28_goals_support.sql` cleanly (`COMMIT`).
+- **Hosted privacy dry-run:** Executed `db/dev/privacy-cleanup.sql` in dry-run (`ROLLBACK`, zero rows modified): `raw_notes = 0`, `sensitive_audits = 4422`.
+- **Hosted Neon backup & restore rehearsal:** Dumped production Neon DB (`pg_dump -Fc`) and restored into temporary `moodtide_restore` database; verified exact row-count parity (`songs = 3006`, `users = 5`) and dropped `moodtide_restore`. Note: on Neon managed Postgres, pass `--no-owner --no-privileges` to `pg_restore` to skip `cloud_admin` default-privilege statements cleanly.
