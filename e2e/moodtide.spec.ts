@@ -81,7 +81,6 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
   await page.addInitScript(
     ({ token }: { token: string | null }) => {
       window.localStorage.setItem('moodtide_guide_seen', '1');
-      window.sessionStorage.setItem('moodtide_startup_quiz_seen_v1', '1');
       if (token) window.localStorage.setItem('moodtide_token', token);
       else window.localStorage.removeItem('moodtide_token');
     },
@@ -698,10 +697,33 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
   });
 }
 
+async function dismissStartupQuiz(page: Page) {
+  const skipBtn = page.getByRole('button', { name: 'Skip questionnaire' });
+  await expect(skipBtn).toBeVisible();
+  await skipBtn.click();
+  await expect(skipBtn).toHaveCount(0);
+}
+
 test.describe('MoodTide core user journeys (B48)', () => {
+  test('0. startup mood quiz opens on load, dismisses cleanly, and reopens on reload', async ({ page }) => {
+    await setupApp(page, { startLoggedIn: true });
+    await page.goto('/');
+
+    const dialog = page.getByRole('dialog', { name: /How are you feeling/i });
+    await expect(dialog).toBeVisible();
+    await dismissStartupQuiz(page);
+    await expect(dialog).toHaveCount(0);
+
+    await page.reload();
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+  });
+
   test('1. register and login', async ({ page }) => {
     await setupApp(page, { startLoggedIn: false });
     await page.goto('/');
+    await dismissStartupQuiz(page);
 
     await page.getByRole('button', { name: 'Sign in' }).first().click();
     const authDialog = page.getByRole('dialog', { name: 'Sign in to MoodTide' });
@@ -711,6 +733,7 @@ test.describe('MoodTide core user journeys (B48)', () => {
     await signUpDialog.getByPlaceholder('you@example.com').fill('zara@example.com');
     await signUpDialog.getByPlaceholder('••••••••').fill('secret123');
     await signUpDialog.getByRole('button', { name: 'Create account' }).click();
+    await dismissStartupQuiz(page);
 
     const accountBtn = page.getByRole('button', { name: 'Account menu' });
     await expect(accountBtn).toContainText('zara_test');
@@ -729,6 +752,7 @@ test.describe('MoodTide core user journeys (B48)', () => {
     await loginDialog.getByPlaceholder('you@example.com').fill('zara@example.com');
     await loginDialog.getByPlaceholder('••••••••').fill('secret123');
     await loginDialog.getByRole('button', { name: 'Sign In', exact: true }).click();
+    await dismissStartupQuiz(page);
 
     await expect(page.getByRole('button', { name: 'Account menu' })).toContainText('zara_test');
   });
@@ -736,6 +760,7 @@ test.describe('MoodTide core user journeys (B48)', () => {
   test('2. check in and get 20 suggestions', async ({ page }) => {
     await setupApp(page, { startLoggedIn: true });
     await page.goto('/');
+    await dismissStartupQuiz(page);
 
     await page.getByRole('button', { name: /Calm Slow and soft/i }).click();
     await expect(page.getByRole('heading', { name: 'Calm Track 1', exact: true })).toBeVisible();
@@ -756,6 +781,7 @@ test.describe('MoodTide core user journeys (B48)', () => {
   test('3. play a legal Jamendo track and skip to next', async ({ page }) => {
     await setupApp(page, { startLoggedIn: true });
     await page.goto('/');
+    await dismissStartupQuiz(page);
 
     await expect(page.getByRole('heading', { name: 'Calm Track 1', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Play my mood mix', exact: true }).click();
@@ -769,6 +795,7 @@ test.describe('MoodTide core user journeys (B48)', () => {
   test('4. hit daily skip limit and open upgrade modal', async ({ page }) => {
     await setupApp(page, { startLoggedIn: true, initialSkips: 10 });
     await page.goto('/');
+    await dismissStartupQuiz(page);
 
     await expect(page.getByRole('heading', { name: 'Calm Track 1', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Play my mood mix', exact: true }).click();
@@ -784,6 +811,7 @@ test.describe('MoodTide core user journeys (B48)', () => {
   test('5. upgrade with test card and see Premium badge', async ({ page }) => {
     await setupApp(page, { startLoggedIn: true });
     await page.goto('/');
+    await dismissStartupQuiz(page);
 
     await page.getByRole('button', { name: 'Pricing' }).first().click();
     await page.getByRole('button', { name: 'Upgrade to Premium' }).click();
@@ -804,6 +832,7 @@ test.describe('MoodTide Phase 2 user journeys (B99)', () => {
   test('6. onboarding taste quiz checks under-18 gate and completes first mix', async ({ page }) => {
     await setupApp(page, { startLoggedIn: true });
     await page.goto('/');
+    await dismissStartupQuiz(page);
 
     await page.getByRole('button', { name: 'Account menu' }).click();
     await page.getByRole('button', { name: 'Taste Quiz' }).click();
@@ -824,6 +853,7 @@ test.describe('MoodTide Phase 2 user journeys (B99)', () => {
   test('7. next song brain up-next appears at 70%+ and Not for me updates queue', async ({ page }) => {
     await setupApp(page, { startLoggedIn: true, trackDurationSec: 12 });
     await page.goto('/');
+    await dismissStartupQuiz(page);
 
     await expect(page.getByRole('heading', { name: 'Calm Track 1', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Play my mood mix', exact: true }).click();
@@ -840,6 +870,7 @@ test.describe('MoodTide Phase 2 user journeys (B99)', () => {
   test('8. mood conversation answers and confirms detected mood', async ({ page }) => {
     await setupApp(page, { startLoggedIn: true });
     await page.goto('/');
+    await dismissStartupQuiz(page);
 
     await page.getByRole('button', { name: /Talk it through/i }).first().click();
     await expect(page.getByText('How is your pace feeling right now?')).toBeVisible();
@@ -852,6 +883,7 @@ test.describe('MoodTide Phase 2 user journeys (B99)', () => {
   test('9. wellbeing Q9 trigger opens Crisis Safety Screen with offline 1122 link', async ({ page }) => {
     await setupApp(page, { startLoggedIn: true });
     await page.goto('/');
+    await dismissStartupQuiz(page);
 
     await page.getByRole('button', { name: 'Account menu' }).click();
     await page.getByRole('button', { name: 'Wellbeing Check' }).click();
@@ -875,6 +907,7 @@ test.describe('MoodTide Phase 2 user journeys (B99)', () => {
   test('10. privacy dashboard pauses listening history and exports JSON', async ({ page }) => {
     await setupApp(page, { startLoggedIn: true });
     await page.goto('/');
+    await dismissStartupQuiz(page);
 
     await page.getByRole('button', { name: 'Account menu' }).click();
     await page.getByRole('button', { name: 'Privacy & Data' }).click();
@@ -895,6 +928,7 @@ test.describe('MoodTide Phase 2 user journeys (B99)', () => {
 
     await setupApp(page, { startLoggedIn: true });
     await page.goto('/');
+    await dismissStartupQuiz(page);
     await page.getByRole('button', { name: 'Account menu' }).click();
     await page.getByRole('button', { name: 'Friends & Buddies' }).click();
 

@@ -79,17 +79,44 @@ async function createFeedSession(userId, moodOverride = null, filters = {}) {
   const { artistId = null, genreId = null, era = 'all' } = filters;
   const hasSelection = Boolean(artistId || genreId || (era && era !== 'all'));
 
-  const [moodRows, langProfile, dislikes, weights, tasteRows] = await Promise.all([
+  const [moodRows, langProfile, dislikes, weights, tasteRows, habitRows] = await Promise.all([
     query('SELECT detected_mood FROM mood_scores WHERE user_id = @u ORDER BY calculated_at DESC LIMIT 1', { u: userId }),
     getUserLanguageProfile(userId),
     getActiveDislikePenalties(userId),
     loadPhase3Weights(),
     query('SELECT genre_id, affinity_score FROM user_taste_profile WHERE user_id = @u', { u: userId }),
+    // Browsing & listening habit signals (recent taps, dwells, likes, and completed plays)
+    query(
+      `SELECT s.artist_id,
+              (SELECT sg.genre_id FROM song_genres sg WHERE sg.song_id = s.song_id ORDER BY sg.genre_id LIMIT 1) AS genre_id,
+              COUNT(*)::int AS cnt
+       FROM (
+         SELECT song_id FROM events
+         WHERE user_id = @u AND event_type IN ('tap', 'dwell', 'like', 'play_end')
+           AND song_id IS NOT NULL AND created_at >= now() - interval '30 days'
+         UNION ALL
+         SELECT song_id FROM listening_history
+         WHERE user_id = @u AND (completed = true OR listened_sec >= 30)
+           AND played_at >= now() - interval '30 days'
+       ) sig
+       JOIN songs s ON s.song_id = sig.song_id
+       GROUP BY s.artist_id, genre_id
+       ORDER BY cnt DESC
+       LIMIT 60`,
+      { u: userId }
+    ).catch(() => []),
   ]);
 
   const mood = moodOverride || moodRows[0]?.detected_mood || 'calm';
   const target = MOOD_TARGETS[mood] || MOOD_TARGETS.calm;
   const genreAff = new Map(tasteRows.map((t) => [t.genre_id, Number(t.affinity_score || 2.5) / 5]));
+  const habitArtistBoost = new Map();
+  const habitGenreBoost = new Map();
+  for (const h of habitRows) {
+    const w = Math.min(0.25, Number(h.cnt || 1) * 0.04);
+    if (h.artist_id) habitArtistBoost.set(h.artist_id, Math.max(habitArtistBoost.get(h.artist_id) || 0, w));
+    if (h.genre_id) habitGenreBoost.set(h.genre_id, Math.max(habitGenreBoost.get(h.genre_id) || 0, w * 0.7));
+  }
   const openRings = new Set(getOpenExplorationRings(langProfile));
 
   // Fetch cached active catalog pool (60s TTL -> 0 DB scan on concurrent users)
@@ -104,6 +131,7 @@ async function createFeedSession(userId, moodOverride = null, filters = {}) {
     const moodMatch = Math.max(0, 1 - moodDist);
     const taste = genreAff.get(c.genre_id) ?? 0.45;
     const pop = Math.min(1, Number(c.popularity || 50) / 100);
+    const habitBoost = (habitArtistBoost.get(c.artist_id) || 0) + (habitGenreBoost.get(c.genre_id) || 0);
     const dislikePen = computeSongDislikePenalty(dislikes, {
       artistId: c.artist_id,
       genreId: c.genre_id,
@@ -118,7 +146,7 @@ async function createFeedSession(userId, moodOverride = null, filters = {}) {
       weights,
     });
 
-    const baseScore = Math.max(0.01, (0.50 * moodMatch + 0.35 * taste + 0.15 * pop) * (1 - dislikePen));
+    const baseScore = Math.max(0.01, (0.42 * moodMatch + 0.30 * taste + 0.13 * pop + 0.15 * Math.min(1, habitBoost * 2.5)) * (1 - dislikePen));
     const { fit } = goalScore(goal, c.missing_energy ? {} : c, target.energy, moodMatch);
     const finalScore = Number((blendGoal(baseScore, goal, fit * (1 - dislikePen)) * langMult).toFixed(5));
     const year = Number(c.release_year) || 0;
@@ -127,6 +155,9 @@ async function createFeedSession(userId, moodOverride = null, filters = {}) {
       artist_id: c.artist_id,
       genre_id: c.genre_id,
       release_year: year,
+      energy: Number(c.energy ?? 0.5),
+      happiness: Number(c.happiness ?? 0.5),
+      tempo: Number(c.tempo ?? 100),
       language: c.language,
       score: finalScore,
     };
@@ -143,7 +174,8 @@ async function createFeedSession(userId, moodOverride = null, filters = {}) {
   const maxPool = Math.min(260, scored.length);
 
   if (hasSelection) {
-    // 50% Related to user's Singer / Category / Release-Date selection, 50% Different for discovery
+    // 50% Related to user's Singer / Category / Release-Date selection (ranked by browsing + listening habits)
+    // 50% Different singers/categories that STILL share a similar musical vibe (energy, happiness, tempo, language)!
     const matchesSelection = (it) => {
       if (artistId && it.artist_id !== artistId) return false;
       if (genreId && it.genre_id !== genreId) return false;
@@ -155,7 +187,16 @@ async function createFeedSession(userId, moodOverride = null, filters = {}) {
     const related = scored.filter(matchesSelection);
     const different = scored.filter((it) => !matchesSelection(it));
 
-    // Sort related by release date when era is chosen, else by score
+    // Compute the selection's average vibe centroid so the 50% Different tracks still feel similar!
+    const vibeAnchor = related.length
+      ? {
+          energy: related.reduce((a, x) => a + x.energy, 0) / related.length,
+          happiness: related.reduce((a, x) => a + x.happiness, 0) / related.length,
+          tempo: related.reduce((a, x) => a + x.tempo, 0) / related.length,
+          langs: new Set(related.slice(0, 20).map((x) => String(x.language || '').toLowerCase())),
+        }
+      : { energy: target.energy, happiness: target.happiness, tempo: 100, langs: new Set() };
+
     if (era === 'new') {
       related.sort((a, b) => (b.release_year - a.release_year) || (b.score - a.score));
     } else if (era === 'old') {
@@ -163,7 +204,19 @@ async function createFeedSession(userId, moodOverride = null, filters = {}) {
     } else {
       related.sort((a, b) => b.score - a.score);
     }
-    different.sort((a, b) => b.score - a.score);
+
+    // Score "different" tracks by vibe similarity to the selection + user's listening & browsing habits
+    different.sort((a, b) => {
+      const simScore = (x) => {
+        const dE = Math.abs(x.energy - vibeAnchor.energy);
+        const dH = Math.abs(x.happiness - vibeAnchor.happiness);
+        const dT = Math.min(1, Math.abs(x.tempo - vibeAnchor.tempo) / 80);
+        const vibeSim = Math.max(0, 1 - (0.45 * dE + 0.4 * dH + 0.15 * dT));
+        const sameLangBonus = vibeAnchor.langs.has(String(x.language || '').toLowerCase()) ? 0.12 : 0;
+        return 0.55 * vibeSim + 0.45 * x.score + sameLangBonus;
+      };
+      return simScore(b) - simScore(a);
+    });
 
     let rIdx = 0;
     let dIdx = 0;
@@ -356,9 +409,9 @@ feedRouter.get('/', wrap(async (req, res) => {
       .map((r) => {
         const bucket = session.bucketById?.get(r.song_id) || null;
         const reason = bucket === 'related'
-          ? 'Matches your selection (50%)'
+          ? 'Matches your selection & habits (50%)'
           : bucket === 'different'
-            ? 'Something different for variety (50%)'
+            ? 'Similar vibe · Different pick (50%)'
             : `For your ${session.mood || 'calm'} vibe`;
         return {
           ...r,

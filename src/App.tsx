@@ -23,7 +23,7 @@ import { parsePublicPlaylistSlug } from './lib/publicLinks';
 import { I18nProvider } from './i18n';
 import { ThemeProvider } from './lib/theme';
 import { InstallPromptBanner } from './components/InstallPromptBanner';
-import { MoodCheckinStartupModal, STARTUP_QUIZ_SESSION_KEY } from './components/MoodCheckinStartupModal';
+import { MoodCheckinStartupModal } from './components/MoodCheckinStartupModal';
 import { HabitConsentBanner } from './components/HabitConsentBanner';
 
 const PlaylistsPage = lazy(() => import('./pages/PlaylistsPage').then((m) => ({ default: m.PlaylistsPage })));
@@ -63,7 +63,7 @@ const RouteFallback: React.FC = () => (
 );
 
 const MainLayout: React.FC = () => {
-  const { currentMood, currentUser } = useApp();
+  const { currentMood, currentUser, isLoading } = useApp();
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.dataset.mood = currentMood;
@@ -90,20 +90,19 @@ const MainLayout: React.FC = () => {
     if (typeof window === 'undefined') return false;
     // Skip auto-popup when opening a deep link (shared playlist, friend invite, or artist page)
     if (initialArtist || initialInviteToken || initialPublicSlug) return false;
-    try {
-      return sessionStorage.getItem(STARTUP_QUIZ_SESSION_KEY) !== '1';
-    } catch {
-      return true;
-    }
+    // Always show on every fresh start / page reload
+    return true;
   });
+
+  // Also show the mood quiz on every sign-in or new account registration
+  useEffect(() => {
+    const onSignedIn = () => setStartupQuizOpen(true);
+    window.addEventListener('moodtide:signed-in', onSignedIn);
+    return () => window.removeEventListener('moodtide:signed-in', onSignedIn);
+  }, []);
 
   const closeStartupQuiz = () => {
     setStartupQuizOpen(false);
-    try {
-      sessionStorage.setItem(STARTUP_QUIZ_SESSION_KEY, '1');
-    } catch {
-      /* ignore storage errors */
-    }
   };
 
   const openPublicPlaylist = (slug: string) => {
@@ -283,7 +282,7 @@ const MainLayout: React.FC = () => {
       <ToastContainer />
       <InstallPromptBanner />
       <MoodCheckinStartupModal
-        isOpen={startupQuizOpen && !authModalOpen && currentTab === 'player'}
+        isOpen={startupQuizOpen && !isLoading && !authModalOpen}
         onClose={closeStartupQuiz}
         onOpenSafety={() => {
           closeStartupQuiz();
