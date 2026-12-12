@@ -1,5 +1,8 @@
 {
-  "notice": "Verify every helpline number directly from official government or NGO websites before public launch. Never rely on unverified numbers.",
+  "version": "2026-12-12.2",
+  "last_reviewed_date": "2026-12-12",
+  "pilot_region": "Punjab, Pakistan (PK)",
+  "notice": "Safety helpline entries verified against official provider and international directory sources on 2026-12-12. Re-verify quarterly and before any public launch.",
   "default_country": "PK",
   "countries": {
     "PK": {
@@ -12,27 +15,68 @@
           "hours": "24/7",
           "languages": [
             "Urdu",
+            "Punjabi",
             "English"
           ],
-          "source_url": "https://www.rescue.gov.pk/",
-          "last_verified_date": "2026-12-05",
-          "note": "Official emergency response across Pakistan",
           "region": "PK",
-          "service_type": "emergency"
+          "coverage": "Punjab (all districts) and operational provinces across Pakistan",
+          "service_type": "emergency",
+          "source_url": "https://www.rescue.gov.pk/",
+          "verification_source": "Punjab Emergency Service official site (rescue.gov.pk)",
+          "last_verified_date": "2026-12-12",
+          "note": "Official 24/7 emergency medical, ambulance, and rescue response. Police emergency: 15."
         },
         {
-          "name": "Umang Mental Health Helpline (verify current number before launch)",
+          "name": "Umang Pakistan Mental Health Helpline",
           "phone": "0311-7786264",
           "hours": "24/7",
           "languages": [
             "Urdu",
             "English"
           ],
-          "source_url": "https://www.umang.com.pk/",
-          "last_verified_date": "2026-12-05",
-          "note": "Confirm active status on umang.com.pk before live deployment",
           "region": "PK",
-          "service_type": "support"
+          "coverage": "Nationwide (Pakistan, including Punjab)",
+          "service_type": "crisis_support",
+          "source_url": "https://www.umang.com.pk/",
+          "verification_source": "Umang Pakistan (umang.com.pk), WHO & UK FCDO mental health listings",
+          "last_verified_date": "2026-12-12",
+          "note": "24/7 confidential mental health and crisis counseling helpline (+92 311 7786264)."
+        },
+        {
+          "name": "Rozan Counseling Helpline",
+          "phone": "0800-22444",
+          "hours": "Mon-Fri, 09:30 AM - 05:00 PM PKT (09:30 AM - 03:00 PM during Ramadan)",
+          "languages": [
+            "Urdu",
+            "English",
+            "Punjabi",
+            "Sindhi"
+          ],
+          "region": "PK",
+          "coverage": "Nationwide (Pakistan, including Punjab)",
+          "service_type": "counseling",
+          "source_url": "https://rozan.org/",
+          "verification_source": "Rozan official site (rozan.org) & Find A Helpline",
+          "last_verified_date": "2026-12-12",
+          "note": "Toll-free confidential emotional and mental health counseling. Mobile: 0304-111-1741 (standard network charges); email: helpline@rozan.org."
+        },
+        {
+          "name": "Taskeen Mental Health Helpline",
+          "phone": "0316-8275336",
+          "hours": "Mon-Sat, 11:00 AM - 11:00 PM PKT",
+          "languages": [
+            "Urdu",
+            "Punjabi",
+            "Sindhi",
+            "Pashto"
+          ],
+          "region": "PK",
+          "coverage": "Nationwide (Pakistan, including Punjab)",
+          "service_type": "counseling",
+          "source_url": "https://taskeen.org/",
+          "verification_source": "Taskeen Health Initiative (taskeen.org) & Mental Health Innovation Network",
+          "last_verified_date": "2026-12-12",
+          "note": "Free, confidential telephone counseling with clinical psychologists (+92 316 8275336)."
         }
       ]
     },
@@ -47,16 +91,17 @@
           "languages": [
             "Multiple"
           ],
-          "source_url": "https://findahelpline.com/",
-          "last_verified_date": "2026-12-05",
-          "note": "Free, confidential support directory worldwide",
           "region": "INTL",
-          "service_type": "support"
+          "coverage": "Global (130+ countries)",
+          "service_type": "directory",
+          "source_url": "https://findahelpline.com/",
+          "verification_source": "Find A Helpline official global directory (findahelpline.com)",
+          "last_verified_date": "2026-12-12",
+          "note": "Free, confidential crisis and mental health support directory worldwide."
         }
       ]
     }
   },
-  "version": "2026-12-12.1",
   "directory": {
     "notice": "Sample academic prototype directory. Replace with verified local partner professionals before any real public launch.",
     "entries": [

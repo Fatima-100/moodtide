@@ -135,10 +135,19 @@ export function parsePlaylistPromptRuleBased(prompt) {
 
 async function callLLMJson(systemPrompt, userPrompt) {
   if (testProvider) {
-    return Promise.race([
-      testProvider({ systemPrompt, userPrompt }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('AI timeout')), AI_TIMEOUT_MS)),
-    ]);
+    let testTimer;
+    try {
+      return await Promise.race([
+        testProvider({ systemPrompt, userPrompt }),
+        new Promise((_, reject) => {
+          testTimer = setTimeout(() => reject(new Error('AI timeout')), AI_TIMEOUT_MS);
+        }),
+      ]);
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(testTimer);
+    }
   }
 
   const provider = (process.env.AI_PROVIDER || 'none').toLowerCase();

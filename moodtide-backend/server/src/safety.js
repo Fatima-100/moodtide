@@ -16,9 +16,14 @@ const registry = JSON.parse(fs.readFileSync(path.join(__dirname, 'resources.json
 const helplinesCache = registry;
 const directoryCache = registry.directory;
 export function getSafetyResources(countryCode = 'PK') {
-
-  const code = String(countryCode || helplinesCache.default_country || 'PK').toUpperCase();
-  const entry = (Object.hasOwn(registry.countries,code) && registry.countries[code]) || helplinesCache.countries?.INTL || {
+  const raw = String(countryCode || helplinesCache.default_country || 'PK').trim().toUpperCase();
+  const baseCode = raw.includes('-') ? raw.split('-')[0] : raw;
+  const matchedCode = Object.hasOwn(registry.countries, raw)
+    ? raw
+    : Object.hasOwn(registry.countries, baseCode)
+      ? baseCode
+      : 'INTL';
+  const entry = registry.countries[matchedCode] || helplinesCache.countries?.INTL || {
     country_name: 'International',
     emergency_number: 'Local emergency number',
     helplines: [],
@@ -26,7 +31,7 @@ export function getSafetyResources(countryCode = 'PK') {
 
   return {
     safety_triggered: true,
-    country: Object.hasOwn(registry.countries,code) ? code : 'INTL',
+    country: matchedCode,
     resource_version: registry.version,
     route: 'URGENT_SUPPORT', reason_code: 'SAFETY_SIGNAL', actions: ['EMERGENCY','TRUSTED_PERSON','RESOURCES'],
     country_name: entry.country_name,
