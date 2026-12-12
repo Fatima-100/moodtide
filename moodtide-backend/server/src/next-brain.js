@@ -1,4 +1,5 @@
-import { goalScore } from './goals.js';
+import { candidateSql } from './candidates.js';
+import { activeGoal, blendGoal, goalScore, goalSchema } from './goals.js';
 // The Next Song Brain (tasks A65 & A66):
 //   POST /api/next                       -> 4-stage next-song predictor with autoplay safeguards & decision log
 //   POST /api/next/:decisionId/outcome   -> records real outcome (completed, quick_skip, skip, liked) & updates bandit
@@ -171,7 +172,7 @@ export async function resolveDecisionOutcome(tx, { userId, decisionId = null, so
 }
 
 const nextRequestSchema = z.object({
-  goal: z.enum(['match','settle','lift','focus']).nullish(),
+  goal: goalSchema,
   support_handoff: z.boolean().optional(),
   current_song_id: z.string().trim().min(1).max(100).optional().nullable(),
   session_id: z.string().trim().min(1).max(64).optional().nullable(),
@@ -195,7 +196,7 @@ nextBrainRouter.post('/', wrap(async (req, res) => {
   const userId = req.user.id;
   const { current_song_id: currentSongId = null, session_id: sessionId = null, exclude_song_ids: excludeIds } = parsed.data;
 
-  const goal = process.env.GOAL_RANKING === 'false' ? null : parsed.data.goal ?? null;
+  const goal = activeGoal(parsed.data.goal);
   if (parsed.data.support_handoff) {
     const [allowed] = await query(`SELECT 1 FROM wellbeing_consent c LEFT JOIN user_profile p USING(user_id)
       WHERE c.user_id=@u AND c.age_18_confirmed AND c.use_for_calmer_music
@@ -207,7 +208,7 @@ nextBrainRouter.post('/', wrap(async (req, res) => {
     loadUserNow(userId),
     songStateOf(currentSongId),
     query(
-      `SELECT age_band, relationship_status, personalise_with_status, autoplay_library_only
+      `SELECT age_band, relationship_status, personalise_with_status, autoplay_library_only, history_paused, habit_learning_enabled
        FROM user_profile WHERE user_id = @u`,
       { u: userId }
     ),
@@ -238,7 +239,7 @@ nextBrainRouter.post('/', wrap(async (req, res) => {
 
   const [trans, exploreState, arms, [{ n: realPlays }], tasteRows, artistAffRows, similarLikedRows] = await Promise.all([
     loadTransitionProbs(userId, currentSong?.state_key ?? null, timeBucket),
-    getExploreState(userId),
+    prof?.habit_learning_enabled && !prof.history_paused ? getExploreState(userId) : { mode: 'fixed', rate: 0.2 },
     loadArms(intentResult.intent, timeBucket),
     query('SELECT count(*)::int AS n FROM listening_history WHERE user_id = @u AND (completed OR listened_sec >= 30)', { u: userId }),
     query('SELECT genre_id, affinity_score FROM user_taste_profile WHERE user_id = @u', { u: userId }),
@@ -269,46 +270,7 @@ nextBrainRouter.post('/', wrap(async (req, res) => {
 
     const libraryOnly = !!prof?.autoplay_library_only;
     const candidatesRaw = await query(
-      `WITH eligible AS MATERIALIZED (
-        SELECT s.song_id,s.artist_id,s.language,s.popularity,f.energy,ss.state_key
-        FROM songs s LEFT JOIN song_features f USING(song_id) LEFT JOIN song_state ss USING(song_id)
-        WHERE s.is_active AND s.content_type=@ct AND s.song_id <> ALL(@excluded::text[])
-        AND (s.source='demo' OR NULLIF(s.audio_url,'') IS NOT NULL OR (s.source='audius' AND NULLIF(s.external_id,'') IS NOT NULL))
-        AND NOT EXISTS (SELECT 1 FROM user_dislikes d WHERE d.user_id=@u AND d.target_type='song'
-          AND d.target_id=s.song_id AND d.expires_at>now())
-        AND COALESCE((SELECT stars FROM ratings r WHERE r.user_id=@u AND r.song_id=s.song_id
-          ORDER BY rated_at DESC,rating_id DESC LIMIT 1),3)>2
-        AND (NOT @libOnly OR EXISTS (SELECT 1 FROM ratings r WHERE r.user_id=@u AND r.song_id=s.song_id AND r.stars>=4)
-          OR EXISTS (SELECT 1 FROM playlist_songs ps JOIN playlists p USING(playlist_id) WHERE p.user_id=@u AND ps.song_id=s.song_id))
-      ), shortlist AS (
-        (SELECT song_id FROM eligible ORDER BY popularity DESC,song_id LIMIT 75)
-        UNION (SELECT e.song_id FROM eligible e JOIN song_genres g USING(song_id) JOIN user_taste_profile t USING(genre_id)
-          WHERE t.user_id=@u ORDER BY t.affinity_score DESC,e.popularity DESC,e.song_id LIMIT 40)
-        UNION (SELECT e.song_id FROM eligible e JOIN user_artist_affinity a USING(artist_id) WHERE a.user_id=@u ORDER BY a.score DESC,e.song_id LIMIT 30)
-        UNION (SELECT e.song_id FROM eligible e JOIN user_language_profile l USING(language) WHERE l.user_id=@u ORDER BY l.weight DESC,e.song_id LIMIT 30)
-        UNION (SELECT song_id FROM eligible WHERE state_key=ANY(@states::text[]) ORDER BY popularity DESC,song_id LIMIT 30)
-        UNION (SELECT song_id FROM eligible ORDER BY abs(energy-@target::numeric),song_id LIMIT 40)
-        UNION (SELECT e.song_id FROM eligible e JOIN song_tags t USING(song_id) JOIN tag_mood_map m USING(tag)
-          WHERE m.mood=@mood ORDER BY t.weight*m.weight DESC,e.song_id LIMIT 25)
-        UNION (SELECT song_id FROM eligible ORDER BY md5(song_id || @u || CURRENT_DATE::text) LIMIT 20)
-      )
-      SELECT s.song_id, s.title, s.duration_sec, s.audio_url, s.source, s.external_id,
-              s.region, s.content_type, s.popularity, s.artist_id,
-              a.name AS artist_name, al.cover_url,
-              f.energy, f.happiness, f.tempo, f.danceability, f.acousticness,
-              gx.genre_id, gx.genre_name, ss.state_key
-       FROM songs s
-       JOIN artists a ON a.artist_id = s.artist_id
-       LEFT JOIN albums al ON al.album_id = s.album_id
-       LEFT JOIN song_features f ON f.song_id = s.song_id
-       LEFT JOIN song_state ss ON ss.song_id = s.song_id
-       LEFT JOIN LATERAL (
-         SELECT g.genre_id, g.name AS genre_name
-         FROM song_genres sg JOIN genres g ON g.genre_id = sg.genre_id
-         WHERE sg.song_id = s.song_id ORDER BY g.genre_id LIMIT 1
-       ) gx ON true
-       JOIN shortlist shortlist_ids ON shortlist_ids.song_id=s.song_id
-       ORDER BY s.popularity DESC,s.song_id LIMIT 290`,
+      candidateSql,
       { ct: contentType, libOnly: libraryOnly, u: userId, excluded: [...excludeIds,currentSongId].filter(Boolean),
         states: [...trans.probs].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([key])=>key),
         target: goal==='focus' ? 0.32 : Number(currentSong?.energy ?? 0.5)+(goal==='lift'?0.12:goal==='settle'?-0.12:0),
@@ -333,7 +295,7 @@ nextBrainRouter.post('/', wrap(async (req, res) => {
 
     const mood = nowInfo.mood ?? 'calm';
     const targetMood = MOOD_COORDINATES[mood] ?? MOOD_COORDINATES.calm;
-    const byTags = await tagScores(mood, tx);
+    const byTags = await tagScores(mood, tx, pool.map(song => song.song_id));
     const regionPref = userRow?.region_pref ?? 'all';
     const allowStatusPrior = prof?.age_band !== 'under_18' && !!prof?.personalise_with_status && prof?.relationship_status !== 'prefer_not_to_say';
 
@@ -374,7 +336,7 @@ nextBrainRouter.post('/', wrap(async (req, res) => {
       };
       const {fit,code} = goalScore(goal,s,currentSong?.energy,moodFit);
       const baseline = scoreCandidate(features);
-      const score = goal ? +(baseline*0.58+fit*0.42).toFixed(4) : baseline;
+      const score = +blendGoal(baseline,goal,fit).toFixed(4);
       features.goal_fit = fit;
       features.reason_code = code;
       return {

@@ -139,7 +139,7 @@ habitsRouter.delete('/habits', wrap(async (req, res) => {
   const [delEv, delDsl, delLang] = await withTx(async tx => {
     await query('UPDATE user_profile SET habit_learning_enabled=false WHERE user_id=@u', {u:userId}, tx);
     const counts = [];
-    for (const table of ['events','user_dislikes','user_language_profile','user_intent_log','next_decisions','user_styles','implicit_signals']) {
+    for (const table of ['events','user_dislikes','user_language_profile','user_intent_log','next_decisions','user_styles','implicit_signals','feed_sessions','user_mood_weights']) {
       counts.push(await query('DELETE FROM '+table+' WHERE user_id=@u RETURNING 1', {u:userId}, tx));
     }
     await query('DELETE FROM transition_counts WHERE scope=@u', {u:userId}, tx);

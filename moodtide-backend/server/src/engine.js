@@ -1,3 +1,4 @@
+import { blendGoal, goalScore } from './goals.js';
 /**
  * MoodTide engine: the stored-procedure / trigger logic from the old db.ts mock,
  * now running against PostgreSQL. Every function takes `tx` so callers decide the transaction.
@@ -146,15 +147,17 @@ export async function detectMood(userId, tx, { preferCheckin = true, now = null 
 // A20: for each tagged song, how strongly its tags point to this mood (0 to 1).
 // It is the weighted share of the song's mapped tags: unmapped tags (country, instrument...) do not count.
 // A song with no mapped tag is not in the result.
-export async function tagScores(mood, tx) {
+export async function tagScores(mood, tx, ids = null) {
+  if (ids) return readTagScores(mood, tx, ids);
   return cachedRead(`tags:${mood}`, () => readTagScores(mood, tx));
 }
-async function readTagScores(mood, tx) {
+async function readTagScores(mood, tx, ids = null) {
   const rows = await query(
     `SELECT st.song_id, (SUM(st.weight * COALESCE(m.weight, 0)) / SUM(st.weight))::float8 AS tag_score
      FROM song_tags st LEFT JOIN tag_mood_map m ON m.tag = st.tag AND m.mood = @mood
      WHERE st.weight > 0 AND EXISTS (SELECT 1 FROM tag_mood_map k WHERE k.tag = st.tag)
-     GROUP BY st.song_id`, { mood }, tx);
+     AND (@ids::text[] IS NULL OR st.song_id = ANY(@ids::text[]))
+     GROUP BY st.song_id`, { mood, ids }, tx);
   return new Map(rows.map((r) => [r.song_id, r.tag_score]));
 }
 
@@ -170,7 +173,7 @@ export function moodMatch(song, target, tagScore, wTag) {
 /* ------------------------------------------------------------------- scoreSongs */
 // Every active music song scored for this user, best first (the user's region ahead). Used by the
 // 20-song batch below and by the skip-aware next picks (A40, next.js).
-export async function scoreSongs(userId, tx) {
+export async function scoreSongs(userId, tx, goal = null) {
   const [user] = await query('SELECT user_id, experiment_group, region_pref, explore_rate FROM Users WHERE user_id = @u', { u: userId }, tx);
   if (!user) throw new HttpError(404, 'User not found');
   // which kind of music the user chose: all / pakistani / punjabi / asian / international ...
@@ -211,7 +214,7 @@ export async function scoreSongs(userId, tx) {
 
   // music only: the Islamic section is kept out of mood suggestions
   const songs = await cachedRead('music-songs', () => query(
-    `SELECT s.song_id, f.energy, s.region, f.happiness, f.tempo, gx.genre_id, gx.genre_name
+    `SELECT s.song_id, f.energy, s.region, f.happiness, f.tempo, f.danceability, gx.genre_id, gx.genre_name
      FROM Songs s JOIN Song_Features f ON f.song_id = s.song_id ${SONG_GENRE_APPLY}
      WHERE s.is_active = true AND s.content_type = 'music'`, {}, tx));
   const byTags = await tagScores(mood, tx);
@@ -224,10 +227,13 @@ export async function scoreSongs(userId, tx) {
     const similar_s = likedSet.has(s.song_id) ? 0.95 : 0.2;
     const fresh_s = listened.has(s.song_id) ? 0.3 : 0.9;
     const penalty = recent.has(s.song_id) ? 0.8 : 0;
-    const total = w_taste * taste_s + w_mood * mood_s + w_similar * similar_s + w_fresh * fresh_s - w_recent * penalty;
+    const baseline = w_taste * taste_s + w_mood * mood_s + w_similar * similar_s + w_fresh * fresh_s - w_recent * penalty;
 
+    const { fit } = goalScore(goal, s, ck?.energy_level == null ? target.energy : ck.energy_level / 5, mood_s);
+    const total = blendGoal(baseline, goal, fit);
     const reasons = [];
-    if (isGroupA) reasons.push(['taste', `Matches your high affinity for ${genre} (Taste-Only Cohort A)`, 0.7]);
+    if (goal) reasons.push(['mood', 'Listening goal: ' + goal, +(0.42 * fit).toFixed(3)]);
+    else if (isGroupA) reasons.push(['taste', `Matches your high affinity for ${genre} (Taste-Only Cohort A)`, 0.7]);
     else {
       if (mood_s > 0.75) reasons.push(['mood', `Harmonizes with your ${target.label} state (${s.tempo} BPM, energy ${s.energy})`, 0.45]);
       if (taste_s > 0.6) reasons.push(['taste', `You frequently enjoy ${genre} tracks`, 0.35]);
@@ -247,9 +253,9 @@ export async function scoreSongs(userId, tx) {
 }
 
 /* ------------------------------------------------------------ generateSuggestions */
-export async function generateSuggestions(userId, tx) {
-  await maybeRaiseExploreRate(tx, userId); // A41: a week of low variety raises the user's explore_rate (at most once a week)
-  const ranking = await scoreSongs(userId, tx);
+export async function generateSuggestions(userId, tx, goal = null) {
+  if ((await learningPolicy(userId, tx)).learning) await maybeRaiseExploreRate(tx, userId); // A41: a week of low variety raises the user's explore_rate (at most once a week)
+  const ranking = await scoreSongs(userId, tx, goal);
   const { scored, byRegionThenScore, user } = ranking;
 
   // exploration share = the user's explore_rate: familiar songs + that many outside the user's top genres, then fill
@@ -501,6 +507,8 @@ export async function computeUserSimilarity(tx) {
   const rows = await query(
     `SELECT a.user_id AS ua, b.user_id AS ub, COUNT(*) AS common, AVG(POWER(CAST(a.stars - b.stars AS FLOAT), 2)) AS mse
      FROM Ratings a JOIN Ratings b ON a.song_id = b.song_id AND a.user_id < b.user_id
+     JOIN user_profile pa ON pa.user_id=a.user_id AND pa.habit_learning_enabled AND NOT pa.history_paused
+     JOIN user_profile pb ON pb.user_id=b.user_id AND pb.habit_learning_enabled AND NOT pb.history_paused
      GROUP BY a.user_id, b.user_id`, {}, tx);
   await query('DELETE FROM User_Similarity', {}, tx);
   for (const r of rows)

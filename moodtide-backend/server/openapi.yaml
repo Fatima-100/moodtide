@@ -865,6 +865,7 @@ paths:
             schema:
               type: object
               properties:
+                goal: {type: string, nullable: true, enum: [match, settle, lift, focus, null]}
                 mood:
                   type: string
                   enum:
@@ -880,6 +881,7 @@ paths:
               required:
                 - mood
             example:
+              goal: settle
               mood: calm
               energy: 2
       responses:
@@ -888,6 +890,7 @@ paths:
           content:
             application/json:
               example:
+                goal: settle
                 checkin_id: chk_27a858a84359
                 detected:
                   score_id: msc_cd1e579d0764
@@ -4184,6 +4187,9 @@ paths:
               type: object
               properties:
                 goal: {type: string, nullable: true, enum: [match, settle, lift, focus, null]}
+                current_song_id: {type: string, nullable: true}
+                session_id: {type: string, nullable: true}
+                exclude_song_ids: {type: array, maxItems: 30, items: {type: string}}
                 support_handoff: {type: boolean}
             example:
               current_song_id: dev_s_01
@@ -5661,6 +5667,21 @@ paths:
         - Suggestions
       summary: Endless personalised For You feed with zero repeats per session (A104)
       operationId: getFeed
+      description: Repeat the same goal with each cursor. A goal change or omission starts a new queue. Goal cursors expire after ten minutes or on server restart.
+      parameters:
+        - in: query
+          name: goal
+          schema: {type: string, enum: [match, settle, lift, focus]}
+          example: focus
+        - in: query
+          name: cursor
+          schema: {type: string}
+        - in: query
+          name: refresh
+          schema: {type: boolean}
+        - in: query
+          name: limit
+          schema: {type: integer, minimum: 1, maximum: 50}
       security:
         - bearerAuth: []
       responses:
@@ -5669,6 +5690,7 @@ paths:
           content:
             application/json:
               example:
+                goal: focus
                 session_id: fds_demo
                 mood: calm
                 items: []

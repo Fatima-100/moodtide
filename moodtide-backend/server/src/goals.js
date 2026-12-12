@@ -1,4 +1,9 @@
+import { z } from 'zod';
 import { clamp } from './util.js';
+
+export const goalSchema = z.enum(['match', 'settle', 'lift', 'focus']).nullish();
+export const activeGoal = goal => process.env.GOAL_RANKING === 'false' ? null : goal ?? null;
+export const blendGoal = (score, goal, fit) => goal ? 0.58 * score + 0.42 * fit : score;
 
 export function goalScore(goal, song, currentEnergy, moodFit) {
   if (!goal) return { fit: 0.5, code: 'WEIGHTED' };

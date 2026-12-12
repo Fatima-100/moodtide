@@ -15,11 +15,18 @@ test('paused account exports all history without secrets and deletes derived rec
     await recordPlay(tx,u,{songId:'dev_s_01',completed:true});
     assert.equal(await insertEvents(u,[{event_type:'play_start',song_id:'dev_s_01'}],tx),0);
     await run("INSERT INTO listening_history(history_id,user_id,song_id,played_at,listened_sec,completed,source) SELECT @u||i,@u,'dev_s_01',now(),90,true,'search' FROM generate_series(1,1001) i");
+    await run("INSERT INTO invites(invite_id,code,created_by) VALUES(@u,'private-invite-'||@u,@u)");
+    await run("INSERT INTO wellbeing_consent(user_id,age_18_confirmed,keep_raw_answers) VALUES(@u,true,true)");
     const data=await exportPersonalData(u,tx);
+    assert.equal(data.invites.length,1);
+    assert.equal(data.invites[0].code,undefined);
+    assert.equal(data.wellbeing_consent[0].keep_raw_answers,true);
     assert.equal(data.listening_history.length,1001);
     assert.equal(data.implicit_signals.length,0);
     assert.equal(JSON.stringify(data).includes('private-hash'),false);
     await deletePersonalData(u,tx);
+    assert.deepEqual(await run('SELECT 1 FROM invites WHERE invite_id=@u'),[]);
+    assert.deepEqual(await run('SELECT 1 FROM wellbeing_consent WHERE user_id=@u'),[]);
     assert.deepEqual(await run('SELECT 1 FROM listening_history WHERE user_id=@u'),[]);
   });
 });

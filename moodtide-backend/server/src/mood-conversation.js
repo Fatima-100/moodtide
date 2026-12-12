@@ -1,3 +1,4 @@
+import { learningPolicy } from './privacy-policy.js';
 import { safetyResponse } from './support-routing.js';
 // Adaptive AI Mood Conversation Engine (tasks A71 & A72):
 //   POST /api/mood/conversation/start        -> starts 3-5 question adaptive session
@@ -375,9 +376,10 @@ moodConversationRouter.post('/:id/confirm', wrap(async (req, res) => {
       social: Number(curW?.social ?? 1),
     };
     const dominantDim = [...DIMENSIONS].sort((a, b) => Math.abs(Number(vec[b] || 0)) - Math.abs(Number(vec[a] || 0)))[0];
-    w[dominantDim] = +clamp(w[dominantDim] + (confirmed ? 0.1 : -0.1), 0.5, 1.5).toFixed(2);
+    const { learning } = await learningPolicy(userId, tx);
+    if (learning) w[dominantDim] = +clamp(w[dominantDim] + (confirmed ? 0.1 : -0.1), 0.5, 1.5).toFixed(2);
 
-    await query(
+    if (learning) await query(
       `INSERT INTO user_mood_weights (user_id, pleasantness, arousal, stress, social, updated_at)
        VALUES (@u, @p, @a, @s, @so, now())
        ON CONFLICT (user_id) DO UPDATE SET

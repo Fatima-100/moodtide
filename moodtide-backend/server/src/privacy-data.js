@@ -1,7 +1,7 @@
 import { query } from './db.js';
 
 // Credentials are never part of a personal-data download.
-const SECRET_COLUMNS = ['password_hash', 'token_hash', 'token', 'secret', 'api_key', 'reset_token'];
+const SECRET_COLUMNS = ['password_hash', 'token_hash', 'token', 'secret', 'api_key', 'reset_token', 'code'];
 export async function exportPersonalData(userId, tx) {
   const tables = await query(`SELECT t.table_name FROM information_schema.tables t
     JOIN information_schema.columns c USING (table_catalog, table_schema, table_name)
@@ -27,6 +27,7 @@ export async function exportPersonalData(userId, tx) {
     social_reports: 'reporter_id=@u',
     uploads: 'creator_id IN (SELECT creator_id FROM creators WHERE user_id=@u)',
     beta_bugs: 'created_by=@u',
+    invites: 'created_by=@u',
   };
   for (const [table, where] of Object.entries(indirect)) {
     data[table] = (await query(`SELECT to_jsonb(t) - @secrets::text[] AS row FROM "${table}" t WHERE ${where}`,

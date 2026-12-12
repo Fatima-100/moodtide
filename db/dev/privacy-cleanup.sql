@@ -7,8 +7,9 @@ AND (old_data IS NOT NULL OR new_data IS NOT NULL);
 \if :{?apply_cleanup}
 \if :apply_cleanup
 UPDATE question_answers a SET answer_value='{}' FROM question_bank b
-WHERE a.question_id=b.question_id AND (b.answer_type='text' OR a.skipped);
-UPDATE audit_log SET old_data=NULL,new_data=NULL WHERE table_name ~* 'mood|wellbeing|question|journal|playlist';
+WHERE a.question_id=b.question_id AND (b.answer_type='text' OR a.skipped) AND a.answer_value <> '{}'::jsonb;
+UPDATE audit_log SET old_data=NULL,new_data=NULL WHERE table_name ~* 'mood|wellbeing|question|journal|playlist'
+AND (old_data IS NOT NULL OR new_data IS NOT NULL);
 COMMIT;
 \else
 ROLLBACK;

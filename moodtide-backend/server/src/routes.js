@@ -1,3 +1,4 @@
+import { activeGoal } from './goals.js';
 import { learningPolicy } from './privacy-policy.js';
 import { Router } from 'express';
 import { query, withTx } from './db.js';
@@ -373,6 +374,7 @@ api.get('/mood/checkins', wrap(async (req, res) => res.json(await query(
 
 /** Manual check-in, then auto-detect mood and refresh suggestions in ONE transaction */
 api.post('/checkins', validateBody(checkinSchema), wrap(async (req, res) => {
+  const goal = activeGoal(req.body.goal);
   const { mood, energy = 3 } = req.body || {};
   if (!engine.MOOD_COORDINATES[mood]) throw new HttpError(400, `mood must be one of ${Object.keys(engine.MOOD_COORDINATES).join(', ')}`);
   if (!Number.isInteger(energy) || energy < 1 || energy > 5) throw new HttpError(400, 'energy must be an integer 1-5');
@@ -383,8 +385,8 @@ api.post('/checkins', validateBody(checkinSchema), wrap(async (req, res) => {
       { id, u: req.user.id, m: mood, e: energy }, tx);
     await audit(tx, req.user.id, 'Mood_Checkins', id, 'INSERT', null, { mood, energy });
     const detected = await engine.detectMood(req.user.id, tx);
-    const batchId = await engine.generateSuggestions(req.user.id, tx);
-    return { checkin_id: id, detected, batch_id: batchId };
+    const batchId = await engine.generateSuggestions(req.user.id, tx, goal);
+    return { checkin_id: id, detected, batch_id: batchId, goal };
   });
   invalidateShelfCache(req.user.id);
   res.status(201).json(out);
