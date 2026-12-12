@@ -199,6 +199,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setToken(token);
       setCurrentUser(user);
       await loadUserData();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('moodtide:signed-in', { detail: { userId: user.user_id } }));
+      }
       addToast({ type: 'success', title: 'Signed in', message: `Welcome back, ${user.username}` });
       return true;
     } catch (e: any) {
@@ -213,6 +216,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setToken(token);
       setCurrentUser(user);
       await loadUserData();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('moodtide:signed-in', { detail: { userId: user.user_id } }));
+      }
       addToast({ type: 'success', title: 'Account created', message: `Welcome, ${user.username}` });
       return true;
     } catch (e: any) {

@@ -20,13 +20,13 @@ import { openArtistPage } from '../lib/creator';
 import { PromptPlaylistBar } from '../components/PromptPlaylistBar';
 import { AddToPlaylistButton } from '../components/AddToPlaylistButton';
 import { CoverArt } from '../components/CoverArt';
+import { BrowseCustomizeView, type BrowseSelection } from '../components/BrowseCustomizeView';
 import { ReasonChip, SkeletonCard } from '../components/ui';
 import {
   Search,
   Play,
   Pause,
   X,
-  Music2,
   Loader2,
   ThumbsUp,
   ThumbsDown,
@@ -34,9 +34,7 @@ import {
   RefreshCw,
   Globe,
   ArrowDown,
-  Mic2,
-  Tag,
-  Calendar,
+  SlidersHorizontal,
 } from 'lucide-react';
 
 export const BrowsePage: React.FC = () => {
@@ -80,12 +78,22 @@ export const BrowsePage: React.FC = () => {
   const [showEverything, setShowEverything] = useState(false);
   const [toggleBusy, setToggleBusy] = useState(false);
 
-  // Singer-wise, Category-wise & New/Old Release Date selection (50% related / 50% different mix)
+  // Customize Selection page state (Category, Old/New, Singer -> 50% habits+selection / 50% similar-vibe different)
+  const [customizeOpen, setCustomizeOpen] = useState(false);
   const [artistsList, setArtistsList] = useState<Array<{ artist_id: string; name: string; song_count?: number }>>([]);
   const [genresList, setGenresList] = useState<Array<{ genre_id: string; name: string }>>([]);
-  const [selectedArtistId, setSelectedArtistId] = useState<string | null>(null);
-  const [selectedGenreId, setSelectedGenreId] = useState<string | null>(null);
-  const [selectedEra, setSelectedEra] = useState<'all' | 'new' | 'old'>('all');
+  const [selection, setSelection] = useState<BrowseSelection>({
+    genreId: null,
+    genreName: null,
+    artistId: null,
+    artistName: null,
+    era: 'all',
+    imageUrl: null,
+    gradient: undefined,
+  });
+  const selectedArtistId = selection.artistId;
+  const selectedGenreId = selection.genreId;
+  const selectedEra = selection.era;
   const hasActiveFilter = Boolean(selectedArtistId || selectedGenreId || selectedEra !== 'all');
 
   // Optional search mode (when user types a query)
@@ -353,6 +361,27 @@ export const BrowsePage: React.FC = () => {
   // Index at 70% of loaded feed list (B107)
   const triggerIndex = Math.max(0, Math.floor(feedItems.length * 0.7) - 1);
 
+  if (customizeOpen) {
+    return (
+      <BrowseCustomizeView
+        selection={selection}
+        genres={genresList}
+        artists={artistsList}
+        onBack={() => setCustomizeOpen(false)}
+        onApply={(next) => {
+          setSelection(next);
+          setCustomizeOpen(false);
+        }}
+      />
+    );
+  }
+
+  const selectionSummaryParts = [
+    selection.genreName,
+    selection.artistName,
+    selection.era === 'new' ? 'New Releases (2020+)' : selection.era === 'old' ? 'Old & Classic Era' : null,
+  ].filter(Boolean);
+
   return (
     <div
       onTouchStart={handleTouchStart}
@@ -381,6 +410,15 @@ export const BrowsePage: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCustomizeOpen(true)}
+              className="lg-pill-white inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold transition"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              Customize Selection
+            </button>
+
             {isAuthenticated && (
               <button
                 type="button"
@@ -440,114 +478,64 @@ export const BrowsePage: React.FC = () => {
             </button>
           )}
         </div>
+      </div>
 
-        {/* Singer-wise, Category-wise & New/Old Release Date Filters (50% Related / 50% Different) */}
-        <div className="space-y-3 pt-2 border-t border-white/10">
-          {/* Release Date row */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 me-1">
-                <Calendar className="w-3.5 h-3.5 text-sky-300" /> Release:
-              </span>
-              {([
-                { id: 'all', label: 'All Eras' },
-                { id: 'new', label: 'New Releases (2020+)' },
-                { id: 'old', label: 'Classic / Old' },
-              ] as const).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setSelectedEra(opt.id)}
-                  className={`px-3 py-1 rounded-full text-xs font-semibold border transition ${
-                    selectedEra === opt.id ? 'lg-pill-white border-white' : 'lg-icon-btn text-slate-200'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+      {/* Active Customize Selection Box on Main Browse Page */}
+      {hasActiveFilter && (
+        <section
+          aria-label="Active browse selection"
+          className="lg-shell rounded-[26px] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-emerald-400/35"
+        >
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="relative w-16 h-16 rounded-2xl overflow-hidden shrink-0 border border-white/20 shadow-md">
+              {selection.imageUrl ? (
+                <img src={selection.imageUrl} alt="" className="w-full h-full object-cover" />
+              ) : (
+                <div className="w-full h-full bg-gradient-to-br from-sky-500/60 to-emerald-500/50" />
+              )}
+              {selection.gradient && <div className={`absolute inset-0 bg-gradient-to-t ${selection.gradient} opacity-65`} />}
             </div>
-
-            {hasActiveFilter && (
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-0.5 text-emerald-200 font-semibold">
-                  50% Related · 50% Different
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedArtistId(null);
-                    setSelectedGenreId(null);
-                    setSelectedEra('all');
-                  }}
-                  className="text-xs font-semibold text-rose-300 hover:underline"
-                >
-                  Clear filters
-                </button>
-              </div>
-            )}
+            <div className="min-w-0">
+              <p className="text-[11px] font-mono uppercase tracking-wider text-emerald-300">
+                Customized Browse Selection
+              </p>
+              <h2 className="text-base sm:text-lg font-extrabold text-white truncate">
+                {selectionSummaryParts.join(' · ')}
+              </h2>
+              <p className="text-xs text-slate-300 mt-0.5">
+                <strong>50%</strong> matched to your selection &amp; listening/browsing habits · <strong>50%</strong> similar-vibe discovery
+              </p>
+            </div>
           </div>
 
-          {/* Category / Genre-wise row */}
-          {genresList.length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 shrink-0 me-1">
-                <Tag className="w-3.5 h-3.5 text-amber-300" /> Category:
-              </span>
-              <button
-                type="button"
-                onClick={() => setSelectedGenreId(null)}
-                className={`px-3 py-1 rounded-full text-xs font-semibold border shrink-0 transition ${
-                  selectedGenreId === null ? 'lg-pill-white border-white' : 'lg-icon-btn text-slate-200'
-                }`}
-              >
-                All Categories
-              </button>
-              {genresList.map((g) => (
-                <button
-                  key={g.genre_id}
-                  type="button"
-                  onClick={() => setSelectedGenreId(selectedGenreId === g.genre_id ? null : g.genre_id)}
-                  className={`px-3 py-1 rounded-full text-xs font-semibold border shrink-0 transition ${
-                    selectedGenreId === g.genre_id ? 'lg-pill-white border-white' : 'lg-icon-btn text-slate-200'
-                  }`}
-                >
-                  {g.name}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Singer-wise row */}
-          {artistsList.length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 shrink-0 me-1">
-                <Mic2 className="w-3.5 h-3.5 text-teal-300" /> Singer:
-              </span>
-              <button
-                type="button"
-                onClick={() => setSelectedArtistId(null)}
-                className={`px-3 py-1 rounded-full text-xs font-semibold border shrink-0 transition ${
-                  selectedArtistId === null ? 'lg-pill-white border-white' : 'lg-icon-btn text-slate-200'
-                }`}
-              >
-                All Singers
-              </button>
-              {artistsList.map((a) => (
-                <button
-                  key={a.artist_id}
-                  type="button"
-                  onClick={() => setSelectedArtistId(selectedArtistId === a.artist_id ? null : a.artist_id)}
-                  className={`px-3 py-1 rounded-full text-xs font-semibold border shrink-0 transition ${
-                    selectedArtistId === a.artist_id ? 'lg-pill-white border-white' : 'lg-icon-btn text-slate-200'
-                  }`}
-                >
-                  {a.name}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setCustomizeOpen(true)}
+              className="lg-pill-white px-4 py-2 rounded-full text-xs font-bold transition"
+            >
+              Change Selection
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setSelection({
+                  genreId: null,
+                  genreName: null,
+                  artistId: null,
+                  artistName: null,
+                  era: 'all',
+                  imageUrl: null,
+                  gradient: undefined,
+                })
+              }
+              className="lg-icon-btn px-3.5 py-2 rounded-full text-xs font-semibold text-rose-300 transition"
+            >
+              Clear
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Prompt-to-Playlist */}
       <PromptPlaylistBar />
