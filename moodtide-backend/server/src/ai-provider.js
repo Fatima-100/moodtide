@@ -158,7 +158,7 @@ async function callLLMJson(systemPrompt, userPrompt) {
   const timer = setTimeout(() => ac.abort(), AI_TIMEOUT_MS);
   try {
     if (provider === 'gemini') {
-      const model = process.env.AI_MODEL || 'gemini-2.0-flash';
+      const model = process.env.AI_MODEL || 'gemini-3.1-flash-lite';
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
       const res = await fetch(url, {
         method: 'POST',

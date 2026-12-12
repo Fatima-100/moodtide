@@ -34,3 +34,15 @@ Use the disposable stack only. For a cleanup rehearsal restore a copy into moodt
 Member B can use test/goals-candidates.test.js and the session rules in api-contract-v2.md. The backend accepts match, settle, lift and focus on check-in, feed and autoplay. When changing goals, keep the playing track and request a new queue. B4 should verify this behavior in the player. The opt-out test permits pagination without persistent feed tracking.
 
 For the autoplay query plan, run node scripts/benchmark-candidates.mjs --fixture from the server folder against a seeded test database. It adds 10,000 temporary tracks and 1,000 ratings, runs EXPLAIN ANALYZE and rolls back. On Docker PostgreSQL 16 with the 234-song seed the original lookup ran 10,232 times (141.131 ms total execution). The revised query scanned ratings once (57.205 ms total). These are single local observations. No new index was needed. The test also checks an artist outside the top 200, explicit exclusions, library-only mode, an empty library, a revised rating, a missing playable source and the 290-track cap.
+
+## A14 live AI provider verification on 12 December 2026
+
+Verified against the live Gemini API using `moodtide-backend/server/scripts/verify-live-ai-provider.mjs` (keys kept strictly in server `.env`, never logged or committed):
+
+- **Default model update:** Updated default Gemini model in `moodtide-backend/server/src/ai-provider.js` from retired `gemini-2.0-flash` to `gemini-3.1-flash-lite`.
+- **Live success (`gemini-3.1-flash-lite`, 2026-12-12T10:41:40Z):**
+  - `normal_activity` (`chooseActivity`): returned schema-validated `"PAUSE"` in `1,577 ms`.
+  - `urgent_bypass` (crisis text): returned `null` in `0 ms` (zero external provider calls).
+  - `score_text` (timeout > 3,000 ms): aborted cleanly at `3,018 ms` and fell back to deterministic rule-based scoring (`ai_assisted: false`, `safety_triggered: false`).
+- **Retired-model & invalid-key fallback:** Both retired model (`gemini-2.0-flash`) and invalid API key calls returned `null` / rule-based fallback (`ai_assisted: false`) with zero unhandled errors.
+- **Automated resilience suite:** `moodtide-backend/server/test/ai-provider-resilience.test.js` additionally verifies Gemini, Groq, and OpenRouter HTTP 200 JSON, 429 quota, malformed JSON, network abort, unsafe extra keys/URLs, PII stripping, and English + Roman Urdu crisis bypass.
