@@ -76,6 +76,55 @@ describe('A78-A79 non-diagnostic wellbeing scoring & kindness cards', () => {
     assert.equal(gad7.disclaimer, DISCLAIMER);
   });
 
+  test('A12 questionnaire scoring boundaries, invalid payloads, and PHQ-9 item 9 priority', () => {
+    // PHQ-2 / GAD-2 boundary: 2 -> low, 3 -> mild + needs_full_check
+    assert.equal(scoreStandardQuestionnaire({ level: 'phq2', answers: [1, 1] }).needs_full_check, false);
+    assert.equal(scoreStandardQuestionnaire({ level: 'phq2', answers: [2, 1] }).needs_full_check, true);
+    assert.equal(scoreStandardQuestionnaire({ level: 'phq2', answers: [2, 1] }).next_level, 'phq9');
+    assert.equal(scoreStandardQuestionnaire({ level: 'gad2', answers: [1, 1] }).needs_full_check, false);
+    assert.equal(scoreStandardQuestionnaire({ level: 'gad2', answers: [2, 1] }).needs_full_check, true);
+    assert.equal(scoreStandardQuestionnaire({ level: 'gad2', answers: [2, 1] }).next_level, 'gad7');
+
+    // PHQ-9 boundaries (with item 9 = 0): 0..4 low, 5..9 mild, 10..14 moderate, 15..24 elevated
+    assert.equal(scoreStandardQuestionnaire({ level: 'phq9', answers: [1, 1, 1, 1, 0, 0, 0, 0, 0] }).band, 'low');
+    assert.equal(scoreStandardQuestionnaire({ level: 'phq9', answers: [1, 1, 1, 1, 1, 0, 0, 0, 0] }).band, 'mild');
+    assert.equal(scoreStandardQuestionnaire({ level: 'phq9', answers: [2, 2, 2, 2, 1, 0, 0, 0, 0] }).band, 'mild');
+    assert.equal(scoreStandardQuestionnaire({ level: 'phq9', answers: [2, 2, 2, 2, 2, 0, 0, 0, 0] }).band, 'moderate');
+    assert.equal(scoreStandardQuestionnaire({ level: 'phq9', answers: [2, 2, 2, 2, 2, 2, 2, 0, 0] }).band, 'moderate');
+    assert.equal(scoreStandardQuestionnaire({ level: 'phq9', answers: [3, 3, 3, 3, 3, 0, 0, 0, 0] }).band, 'elevated');
+
+    // GAD-7 boundaries: 0..4 low, 5..9 mild, 10..14 moderate, 15..21 elevated
+    assert.equal(scoreStandardQuestionnaire({ level: 'gad7', answers: [1, 1, 1, 1, 0, 0, 0] }).band, 'low');
+    assert.equal(scoreStandardQuestionnaire({ level: 'gad7', answers: [1, 1, 1, 1, 1, 0, 0] }).band, 'mild');
+    assert.equal(scoreStandardQuestionnaire({ level: 'gad7', answers: [2, 2, 2, 2, 2, 0, 0] }).band, 'moderate');
+    assert.equal(scoreStandardQuestionnaire({ level: 'gad7', answers: [3, 3, 3, 3, 3, 0, 0] }).band, 'elevated');
+
+    // PHQ-9 Item 9 > 0 ALWAYS overrides scoring regardless of other answers
+    for (const q9 of [1, 2, 3]) {
+      const res = scoreStandardQuestionnaire({ level: 'phq9', answers: [0, 0, 0, 0, 0, 0, 0, 0, q9] });
+      assert.equal(res.safety_triggered, true);
+      assert.equal(res.score, null);
+      assert.equal(res.band, null);
+    }
+
+    // Non-diagnostic wording check across all bands
+    const sampleSummaries = [
+      scoreStandardQuestionnaire({ level: 'phq9', answers: [0, 0, 0, 0, 0, 0, 0, 0, 0] }).summary,
+      scoreStandardQuestionnaire({ level: 'phq9', answers: [1, 1, 1, 1, 1, 0, 0, 0, 0] }).summary,
+      scoreStandardQuestionnaire({ level: 'phq9', answers: [2, 2, 2, 2, 2, 0, 0, 0, 0] }).summary,
+      scoreStandardQuestionnaire({ level: 'phq9', answers: [3, 3, 3, 3, 3, 0, 0, 0, 0] }).summary,
+    ];
+    for (const text of sampleSummaries) {
+      assert.ok(!/\b(diagnos|depression|anxiety disorder|clinical)\b/i.test(text), `diagnostic wording found: ${text}`);
+    }
+
+    // Invalid lengths and out-of-range answers throw 400
+    assert.throws(() => scoreStandardQuestionnaire({ level: 'phq2', answers: [1] }), { status: 400 });
+    assert.throws(() => scoreStandardQuestionnaire({ level: 'phq9', answers: [0, 0, 0, 0, 0, 0, 0, 0] }), { status: 400 });
+    assert.throws(() => scoreStandardQuestionnaire({ level: 'gad7', answers: [0, 0, 0, 0, 0, 0, 4] }), { status: 400 });
+    assert.throws(() => scoreStandardQuestionnaire({ level: 'gad2', answers: [-1, 0] }), { status: 400 });
+  });
+
   test('selectKindnessSuggestions returns at most 2 cards and respects muted/snoozed keys', () => {
     const cards = selectKindnessSuggestions({ wellbeingBand: 'carrying_a_lot' });
     assert.equal(cards.length, 2);
