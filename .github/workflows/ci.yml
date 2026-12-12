@@ -91,14 +91,21 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f ../../db/init/26_phase3_a101_song_language.sql
 
       - name: Rehearse schema upgrade, dry run and restore on fixtures
+        env:
+          PG_SERVICE: ${{ job.services.postgres.id }}
         run: |
           psql -v ON_ERROR_STOP=1 -f ../../db/init/28_goals_support.sql
           psql -v ON_ERROR_STOP=1 -f ../../db/dev/privacy-cleanup.sql
-          pg_dump -Fc -f "$RUNNER_TEMP/fixture.dump"
-          createdb moodtide_restore
-          pg_restore --exit-on-error -d moodtide_restore "$RUNNER_TEMP/fixture.dump"
-          createdb moodtide_cleanup_fixture
-          pg_restore --exit-on-error -d moodtide_cleanup_fixture "$RUNNER_TEMP/fixture.dump"
+          # Use the service's own clients. Newer runner tools can emit settings PG16 rejects.
+          docker exec -e PGUSER -e PGDATABASE -e PGPASSWORD "$PG_SERVICE" sh -ec '
+            pg_dump --version
+            pg_restore --version
+            pg_dump -Fc -f /tmp/fixture.dump
+            for target in moodtide_restore moodtide_cleanup_fixture; do
+              createdb "$target"
+              pg_restore --exit-on-error -d "$target" /tmp/fixture.dump
+            done
+          '
           psql -d moodtide_cleanup_fixture -v ON_ERROR_STOP=1 -f ../../db/dev/verify-privacy-cleanup.sql
           test "$(psql -d moodtide_restore -Atc "SELECT count(*) FROM songs WHERE song_id LIKE 'ci_p3_%'")" = 220
       - name: Check packaged API resources and model
