@@ -14,13 +14,18 @@ export interface HelplineEntry {
   phone: string | null;
   hours: string;
   languages: string[];
+  region?: string;
+  coverage?: string;
+  service_type?: string;
   source_url: string;
+  verification_source?: string;
   last_verified_date: string;
   note: string;
 }
 
 export interface SafetyResourcesCountry {
   country: string;
+  resource_version: string;
   country_name: string;
   emergency_number: string;
   helplines: HelplineEntry[];
@@ -34,10 +39,17 @@ const OFFLINE_COUNTRIES: Record<
 > = registry.countries;
 
 export function getOfflineSafetyResources(countryCode = 'PK'): SafetyResourcesCountry {
-  const code = String(countryCode || 'PK').toUpperCase();
-  const entry = OFFLINE_COUNTRIES[code] || OFFLINE_COUNTRIES.INTL;
+  const raw = String(countryCode || 'PK').trim().toUpperCase();
+  const baseCode = raw.includes('-') ? raw.split('-')[0] : raw;
+  const matchedCode = OFFLINE_COUNTRIES[raw]
+    ? raw
+    : OFFLINE_COUNTRIES[baseCode]
+      ? baseCode
+      : 'INTL';
+  const entry = OFFLINE_COUNTRIES[matchedCode] || OFFLINE_COUNTRIES.INTL;
   return {
-    country: OFFLINE_COUNTRIES[code] ? code : 'INTL',
+    country: matchedCode,
+    resource_version: RESOURCE_VERSION,
     country_name: entry.country_name,
     emergency_number: entry.emergency_number,
     helplines: entry.helplines,

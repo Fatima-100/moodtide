@@ -18,11 +18,31 @@ describe('A77 safety path & verified resources', () => {
     assert.equal(isSafetyTriggered({ text: 'Had a long day at university' }), false);
   });
 
-  test('getSafetyResources returns Pakistan emergency number & helplines', () => {
+  test('getSafetyResources returns Pakistan emergency number & verified helplines', () => {
     const pk = getSafetyResources('PK');
     assert.equal(pk.safety_triggered, true);
+    assert.equal(pk.country, 'PK');
     assert.equal(pk.emergency_number, '1122');
-    assert.ok(pk.helplines.length >= 1);
+    assert.ok(pk.resource_version);
+    assert.ok(pk.helplines.length >= 3);
+
+    for (const h of pk.helplines) {
+      assert.ok(h.name && !/verify current number/i.test(h.name), `unverified placeholder in ${h.name}`);
+      assert.ok(h.hours, `missing hours for ${h.name}`);
+      assert.ok(Array.isArray(h.languages) && h.languages.length >= 1, `missing languages for ${h.name}`);
+      assert.ok(h.region && h.coverage && h.service_type, `missing region/coverage/service_type for ${h.name}`);
+      assert.ok(h.source_url && h.verification_source, `missing source provenance for ${h.name}`);
+      assert.match(h.last_verified_date, /^\d{4}-\d{2}-\d{2}$/, `invalid date for ${h.name}`);
+    }
+
+    const punjab = getSafetyResources('PK-PB');
+    assert.equal(punjab.country, 'PK');
+    assert.equal(punjab.resource_version, pk.resource_version);
+
+    const fallback = getSafetyResources('ZZ');
+    assert.equal(fallback.country, 'INTL');
+    assert.equal(fallback.resource_version, pk.resource_version);
+    assert.ok(fallback.helplines.length >= 1);
   });
 
   test('loadVerifiedDirectory filters by city and language', () => {
