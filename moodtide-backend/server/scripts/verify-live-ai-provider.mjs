@@ -4,6 +4,7 @@
      AI_PROVIDER=groq   AI_API_KEY=... node scripts/verify-live-ai-provider.mjs
      AI_PROVIDER=openrouter AI_API_KEY=... node scripts/verify-live-ai-provider.mjs
    Never logs API keys or user text. Prints latency, schema validity, and fallback checks. */
+import 'dotenv/config';
 import { chooseActivity, scoreFreeText } from '../src/ai-provider.js';
 
 const provider = (process.env.AI_PROVIDER || 'none').toLowerCase();
