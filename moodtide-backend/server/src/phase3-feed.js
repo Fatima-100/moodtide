@@ -1,3 +1,5 @@
+import { activeGoal, blendGoal, goalSchema, goalScore } from './goals.js';
+import { learningPolicy } from './privacy-policy.js';
 // Phase 3 Task A104 & A106: Endless "For You" Feed with cached candidate pool,
 // zero repeats per session, soft English hold-back, concentric exploration rings, and A105 dislike memory.
 import { Router } from 'express';
@@ -33,7 +35,7 @@ async function getCachedCatalog() {
     `SELECT s.song_id, s.title, s.duration_sec, s.release_year, s.audio_url, s.external_id, s.source,
             s.artist_id, ar.name AS artist, al.cover_url,
             s.region, COALESCE(s.language, 'english') AS language, s.popularity,
-            COALESCE(f.tempo, 100) AS tempo, COALESCE(f.energy, 0.5) AS energy, COALESCE(f.happiness, 0.5) AS happiness,
+            f.danceability, f.energy IS NULL AS missing_energy, COALESCE(f.tempo, 100) AS tempo, COALESCE(f.energy, 0.5) AS energy, COALESCE(f.happiness, 0.5) AS happiness,
             gx.genre_id, gx.genre
      FROM songs s
      JOIN artists ar ON ar.artist_id = s.artist_id
@@ -73,6 +75,7 @@ function decodeFeedCursor(raw) {
  * When artistId, genreId, or era ('new' | 'old') is selected, interleaves 50% related + 50% different.
  */
 async function createFeedSession(userId, moodOverride = null, filters = {}) {
+  const { goal, learning } = filters;
   const { artistId = null, genreId = null, era = 'all' } = filters;
   const hasSelection = Boolean(artistId || genreId || (era && era !== 'all'));
 
@@ -116,7 +119,8 @@ async function createFeedSession(userId, moodOverride = null, filters = {}) {
     });
 
     const baseScore = Math.max(0.01, (0.50 * moodMatch + 0.35 * taste + 0.15 * pop) * (1 - dislikePen));
-    const finalScore = Number((baseScore * langMult).toFixed(5));
+    const { fit } = goalScore(goal, c.missing_energy ? {} : c, target.energy, moodMatch);
+    const finalScore = Number((blendGoal(baseScore, goal, fit * (1 - dislikePen)) * langMult).toFixed(5));
     const year = Number(c.release_year) || 0;
     const item = {
       song_id: c.song_id,
@@ -239,14 +243,17 @@ async function createFeedSession(userId, moodOverride = null, filters = {}) {
   }
 
   const sessionId = newId('fds');
-  await query(
+  // Goal queues and private sessions live only in the short-lived cursor cache.
+  if (learning && !goal) await query(
     `INSERT INTO feed_sessions (session_id, user_id, mood, candidate_song_ids, shown_song_ids, created_at, updated_at)
-     VALUES (@sid, @u, @mood, @cands, '{}', now(), now())`,
+     SELECT @sid, @u, @mood, @cands, '{}', now(), now() FROM user_profile
+     WHERE user_id=@u AND habit_learning_enabled AND NOT history_paused`,
     { sid: sessionId, u: userId, mood, cands: orderedIds }
   );
 
   const sessObj = {
     session_id: sessionId,
+    goal, learning,
     user_id: userId,
     mood,
     candidate_song_ids: orderedIds,
@@ -275,6 +282,10 @@ feedRouter.get('/', wrap(async (req, res) => {
   const genreId = req.query.genreId ? String(req.query.genreId).trim() : null;
   const rawEra = req.query.era ? String(req.query.era).trim().toLowerCase() : 'all';
   const era = rawEra === 'new' || rawEra === 'newest' ? 'new' : rawEra === 'old' || rawEra === 'oldest' ? 'old' : 'all';
+  const parsedGoal = goalSchema.safeParse(req.query.goal);
+  if (!parsedGoal.success) throw new HttpError(400, 'Invalid goal');
+  const goal = activeGoal(parsedGoal.data);
+  const { learning } = await learningPolicy(userId);
   const rawCursor = req.query.cursor ? String(req.query.cursor) : null;
 
   let session = null;
@@ -284,18 +295,18 @@ feedRouter.get('/', wrap(async (req, res) => {
     const decoded = decodeFeedCursor(rawCursor);
     if (!decoded) throw new HttpError(400, 'Invalid feed cursor');
     const cachedSess = sessionCache.get(decoded.sessionId);
-    if (cachedSess && cachedSess.user_id === userId && cachedSess.expiresAt > Date.now()) {
+    if (cachedSess && cachedSess.user_id === userId && cachedSess.expiresAt > Date.now() && cachedSess.goal === goal && cachedSess.learning === learning) {
       session = cachedSess;
       offset = decoded.offset;
-    } else {
+    } else if (learning && !goal) {
       const rows = await query(
         `SELECT session_id, user_id, mood, candidate_song_ids, shown_song_ids
          FROM feed_sessions
-         WHERE session_id = @sid AND user_id = @u`,
+         WHERE session_id = @sid AND user_id = @u AND created_at > now() - interval '10 minutes'`,
         { sid: decoded.sessionId, u: userId }
       );
       if (rows.length) {
-        session = { ...rows[0], expiresAt: Date.now() + 10 * 60_000 };
+        session = { ...rows[0], goal, learning, expiresAt: Date.now() + 10 * 60_000 };
         sessionCache.set(decoded.sessionId, session);
         offset = decoded.offset;
       }
@@ -304,7 +315,7 @@ feedRouter.get('/', wrap(async (req, res) => {
 
   let langProfile = null;
   if (!session) {
-    const created = await createFeedSession(userId, moodOverride, { artistId, genreId, era });
+    const created = await createFeedSession(userId, moodOverride, { artistId, genreId, era, goal, learning });
     session = created;
     langProfile = created.langProfile;
     offset = 0;
@@ -327,11 +338,11 @@ feedRouter.get('/', wrap(async (req, res) => {
   // Update shown_song_ids in cache & DB
   if (pageIds.length) {
     session.shown_song_ids = [...shownSet];
-    await query(
+    if (learning && !goal) await query(
       `UPDATE feed_sessions
        SET shown_song_ids = array_cat(shown_song_ids, @added::text[]), updated_at = now()
-       WHERE session_id = @sid`,
-      { sid: session.session_id, added: pageIds }
+       WHERE session_id = @sid AND user_id=@u AND EXISTS (SELECT 1 FROM user_profile WHERE user_id=@u AND habit_learning_enabled AND NOT history_paused)`,
+      { sid: session.session_id, added: pageIds, u:userId }
     );
   }
 
@@ -362,6 +373,7 @@ feedRouter.get('/', wrap(async (req, res) => {
 
   res.json({
     session_id: session.session_id,
+    goal,
     mood: session.mood,
     items,
     next_cursor: nextCursor,

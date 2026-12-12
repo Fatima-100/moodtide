@@ -6,3 +6,4 @@
 !tsconfig.json
 !src
 !docker/nginx.conf
+!moodtide-backend/server/src/resources.json

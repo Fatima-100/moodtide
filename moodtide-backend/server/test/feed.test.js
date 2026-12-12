@@ -39,6 +39,7 @@ describe('GET /api/feed/clips endpoint and feed logic', () => {
       if (reg.status === 201) {
         token = reg.body.token;
         userId = reg.body.user.user_id;
+        await as(request(app).put('/api/me/habits')).send({ enabled: true }).expect(200);
       }
     } catch {
       // If DB is offline in test runner, integration tests will skip or report cleanly

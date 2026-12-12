@@ -178,9 +178,10 @@ export async function adaptiveExploreJob(tx = null) {
             count(d.*)::int AS shown,
             count(d.*) FILTER (WHERE d.outcome IN ('completed', 'liked'))::int AS accepted
      FROM user_explore_rate r
+     JOIN user_profile p ON p.user_id=r.user_id AND p.habit_learning_enabled AND NOT p.history_paused
      LEFT JOIN LATERAL (
        SELECT outcome FROM next_decisions nd
-       WHERE nd.user_id = r.user_id AND nd.is_exploration AND nd.outcome <> 'pending'
+       WHERE nd.user_id = r.user_id AND nd.is_exploration AND NOT nd.playback_failed AND nd.outcome <> 'pending'
        ORDER BY nd.created_at DESC
        LIMIT @window
      ) d ON true

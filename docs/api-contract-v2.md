@@ -2,6 +2,16 @@
 
 This document is the shared contract between Person A (Backend) and Person B (Frontend) for Phase 2 tasks (**A51–A100**).
 
+## Enhancement A1 — Feedback ownership
+
+`POST /api/plays` and `POST /api/ratings` accept an optional, nullable `suggestionId`. When supplied, it must identify a suggestion whose batch belongs to the authenticated user and whose song matches `songId`. Invalid, empty, missing or foreign references return HTTP 404 with `{ "error": "Suggestion not found for this song" }` before any feedback is written.
+
+`POST /api/plays` also accepts an optional, nullable `decisionId`. When supplied, the decision must belong to the authenticated user and its chosen song must match `songId`. An invalid reference returns HTTP 404 with `{ "error": "Decision not found for this song" }` before any feedback is written. When both IDs are supplied, both must pass validation.
+
+Requests that omit these IDs or set them to `null` retain their existing behavior. `POST /api/next/:decisionId/outcome` derives the song from the authenticated user's decision. A decision that is unavailable to that user returns HTTP 404.
+
+Person B can verify these rules using two accounts and two songs. Rejected requests must leave history, ratings, implicit signals, taste, usage counters and recommendation outcomes untouched. The focused `test/feedback-ownership.test.js` checks the engine and HTTP routes using a transaction double. Verification against disposable PostgreSQL remains part of B2. A1 requires no database migration.
+
 ---
 
 ## Block 11: Rich Sign-Up, Profile, Password Reset & Fast Home (A51–A55)
@@ -253,3 +263,21 @@ Full transparency & data control dashboard, JSON archive export, and password-co
 - **A89 Pure-JS ML Ranker:** `POST /api/next` automatically A/B splits users between `brain_v1_weighted` and `ranker_v1` (loaded from `models/ranker_v1.json`, trained via `eval/train_ranker.py`).
 - **A90–A91 Offline Scripts:** `eval/train_item2vec.py` (16-dim session embeddings -> `song_embeddings_seq`) and `eval/run_phase2.py` (Next-State Hit@1/3/5, NDCG@10, Quick-Skip Rate & Sign-Up Ablation Study).
 - **A92 Online A/B Endpoint:** `GET /api/admin/experiments/phase2` (Admin only) returning 95% confidence intervals for Ranker A/B, Exploration A/B (`fixed | adaptive | bandit`), and Mood Conversation confirm rate.
+
+## Music goals and attribution
+
+Member B can use the following request sequence. Keep the current track playing, discard queued tracks and old cursors when the goal changes, then request a fresh queue. The client owns the goal until the user clears it or the session ends. It never changes the reported mood. Each response echoes the applied goal or null. Invalid values return 400 even if the rollout switch is off.
+
+* POST /api/checkins with `{"mood":"calm","energy":3,"goal":"lift"}` builds one batch with a gentle energy increase from the reported energy. Null or omission uses legacy scoring.
+* GET /api/feed?goal=focus&limit=20 starts a queue. Send the same goal on every page. A changed or omitted goal starts a fresh queue even with the old cursor. Goal queues use ten-minute in-memory sessions and restart on cache loss. The feed uses the mood energy as its starting point. Omit the query parameter to clear it.
+* POST /api/next accepts optional goal (match, settle, lift, focus). Send it on each request until playback ends or the listener changes it. Omission or null clears it. Replace upcoming tracks on change and finish the current track. Example body `{"current_song_id":"dev_s_01","goal":"lift","exclude_song_ids":["dev_s_02"]}`. A goal blends 42% goal fit with 58% existing weights. Missing energy gives 0.5. The result includes goal, reason_code and model_version. A small pool relaxes cooldown and artist variety only. No eligible track returns 404.
+
+Learning requires enabled habits and unpaused history. Otherwise decision_id is null and event acceptance is zero. Explicit ratings and playlists remain available. A decision receives one reward. A later like upgrades a skip or completion, and an earlier success cannot regress. Use a unique client_event_id per event and reuse it on retry. Send decision_id, song_id, position (zero-based) and event_type impression when actually displayed. Send playback_error for failed playback instead of a skip or play. The server checks ownership and supplies model_version. A failure excludes the decision from evaluation.
+
+## Support pilot
+
+POST /api/wellbeing/consent accepts age_18_confirmed, keep_raw_answers, use_for_calmer_music and external_processing (optional booleans default false except required age confirmation). DELETE /api/wellbeing/data revokes and removes summaries, preferences and usage. The gentle check remains the first structured check. PHQ-2, PHQ-9, GAD-2 and GAD-7 require exactly 2, 9, 2 and 7 integer answers respectively, each 0 through 3. Invalid forms return 400. Positive PHQ-9 item 9 takes priority over scoring and storage.
+
+POST /api/wellbeing/assess takes safety (safe, unsure, unsafe), optional country, text, preference (self, friend, professional), daily_life_affected and isolated. Unclear safety prompts clarification. Explicit immediate concern returns URGENT_SUPPORT. Other routes are SELF_CARE, TALK_TO_FRIEND and PROFESSIONAL_SUPPORT. This routes user requests without diagnosing. Responses include actions and reason_code. No assessment is stored.
+
+POST /api/support/chat accepts message (1?500 characters), previous (up to three strings from this session only), optional country, safety and preference. Clear previous on exit. Ordinary chat requires adult consent. Missing consent returns 403, invalid input 400, disabled chat 503 and exhausted budgets 429. Safety responses precede these ordinary processing gates for valid authenticated inputs. Only fixed activity IDs select text. No generated links. Decline a music offer by doing nothing. After explicit acceptance POST /api/next with `{"goal":"settle","support_handoff":true}`. Never send history, scores or chat text to ranking.

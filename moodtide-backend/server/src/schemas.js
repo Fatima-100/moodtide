@@ -1,3 +1,4 @@
+import { goalSchema } from './goals.js';
 /* A30: Zod request validation schemas and validate middleware.
    Location: moodtide-backend/server/src/schemas.js */
 import { z } from 'zod';
@@ -37,6 +38,7 @@ export const preferencesSchema = z.object({
 });
 
 export const checkinSchema = z.object({
+  goal: goalSchema,
   mood: z.enum(['happy', 'calm', 'sad', 'energetic', 'stressed'], {
     errorMap: () => ({ message: 'mood must be one of happy, calm, sad, energetic, stressed' }),
   }),

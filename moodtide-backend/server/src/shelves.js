@@ -1,3 +1,4 @@
+import { learningPolicy } from './privacy-policy.js';
 // Smart Browsing Shelves & Instant Taste Feedback (tasks A57 & A58):
 //   GET  /api/browse/shelves   -> 7 personalized shelves with reason chips + 60s per-user LRU cache
 //   POST /api/feedback/taste   -> "More like this" / "Less like this" nudges affinities, clears cache, returns replacements
@@ -271,6 +272,7 @@ tasteFeedbackRouter.post('/taste', wrap(async (req, res) => {
   const eventType = direction === 'more' ? 'taste_more' : 'taste_less';
 
   const result = await withTx(async (tx) => {
+    if (!(await learningPolicy(userId, tx)).learning) return { learning_paused: true, replacements: [] };
     // 1. Log event (event_id is GENERATED ALWAYS AS IDENTITY)
     await query(
       `INSERT INTO events (user_id, session_id, event_type, song_id, value, context, created_at)

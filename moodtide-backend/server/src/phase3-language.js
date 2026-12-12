@@ -57,12 +57,15 @@ export async function loadPhase3Weights(tx = null) {
 export async function rebuildUserLanguageProfile(userId, tx = null) {
   const [userRows, profRows, playRows] = await Promise.all([
     query('SELECT region_pref FROM users WHERE user_id = @u', { u: userId }, tx),
-    query('SELECT languages, show_everything FROM user_profile WHERE user_id = @u', { u: userId }, tx),
+    query('SELECT languages, show_everything, history_paused, habit_learning_enabled FROM user_profile WHERE user_id = @u', { u: userId }, tx),
     query(
       `SELECT COALESCE(s.language, 'english') AS language, COUNT(*)::int AS cnt
        FROM (
          SELECT song_id FROM listening_history
-         WHERE user_id = @u
+         WHERE user_id = @u AND EXISTS (
+           SELECT 1 FROM user_profile p WHERE p.user_id = @u
+           AND p.habit_learning_enabled AND NOT p.history_paused
+         )
          ORDER BY played_at DESC
          LIMIT 50
        ) recent
@@ -113,8 +116,9 @@ export async function rebuildUserLanguageProfile(userId, tx = null) {
     .sort((a, b) => b.weight - a.weight);
 
   // Persist into user_language_profile
-  await query('DELETE FROM user_language_profile WHERE user_id = @u', { u: userId }, tx);
-  for (const e of entries) {
+  const persist = profRows[0]?.habit_learning_enabled && !profRows[0].history_paused;
+  if (persist) await query('DELETE FROM user_language_profile WHERE user_id = @u', { u: userId }, tx);
+  for (const e of persist ? entries : []) {
     await query(
       `INSERT INTO user_language_profile (user_id, language, weight, play_count, updated_at)
        VALUES (@u, @lang, @w, @c, now())

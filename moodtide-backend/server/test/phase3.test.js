@@ -128,6 +128,7 @@ describe('Phase 3 Backend Tasks (A101 - A109, A114)', () => {
 
   it('A105: quick skip at 4s lowers artist for 7 days, decays linearly, recovers after 7d, capped at 0.6', async () => {
     const { token, userId } = await registerUser('p3_a105');
+    await query('INSERT INTO user_profile(user_id,habit_learning_enabled) VALUES(@u,true) ON CONFLICT(user_id) DO UPDATE SET habit_learning_enabled=true',{u:userId});
     const [song] = await query(
       `SELECT s.song_id, s.artist_id,
               (SELECT sg.genre_id FROM song_genres sg WHERE sg.song_id = s.song_id ORDER BY sg.genre_id LIMIT 1) AS genre_id
@@ -157,7 +158,8 @@ describe('Phase 3 Backend Tasks (A101 - A109, A114)', () => {
   });
 
   it('A102 & A106: Punjabi-heavy user sees <10% English in 100 songs, and show_everything toggle persists', async () => {
-    const { token } = await registerUser('p3_a106');
+    const { token, userId } = await registerUser('p3_a106');
+    await query('INSERT INTO user_profile(user_id,habit_learning_enabled) VALUES(@u,true) ON CONFLICT(user_id) DO UPDATE SET habit_learning_enabled=true',{u:userId});
     const punjabiSongs = await query(
       `SELECT song_id FROM songs WHERE is_active = true AND language = 'punjabi' LIMIT 8`
     );

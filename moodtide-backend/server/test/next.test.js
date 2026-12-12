@@ -66,6 +66,7 @@ describe('A40 next picks', () => {
       const user = `a40_${run}`, artist = `a40_a_${run}`;
       await query(`INSERT INTO users (user_id, role_id, username, email, password_hash, experiment_group)
                    VALUES (@u, 'rol_2', 'A40 test', @e, 'x', 'B')`, { u: user, e: `${user}@example.com` }, tx);
+      await query('INSERT INTO user_profile(user_id,habit_learning_enabled) VALUES(@u,true)',{u:user},tx);
       await query("INSERT INTO artists (artist_id, name) VALUES (@a, 'A40 artist')", { a: artist }, tx);
       const add = async (name, energy) => {
         const id = `a40_${name}_${run}`;
@@ -114,6 +115,7 @@ describe('A40 next picks', () => {
     assert.equal((await request(app).get('/api/suggestions/next?session=a')).status, 401);
     const reg = await request(app).post('/api/auth/register').send({ username: 'A40 HTTP', email, password: 'a40-test-password' });
     assert.equal(reg.status, 201, JSON.stringify(reg.body));
+    await request(app).put('/api/me/habits').set('Authorization','Bearer '+reg.body.token).send({enabled:true}).expect(200);
     const get = (url) => request(app).get(url).set('Authorization', `Bearer ${reg.body.token}`);
 
     assert.equal((await get('/api/suggestions/next')).status, 400);

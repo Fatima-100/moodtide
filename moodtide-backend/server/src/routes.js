@@ -1,3 +1,5 @@
+import { activeGoal } from './goals.js';
+import { learningPolicy } from './privacy-policy.js';
 import { Router } from 'express';
 import { query, withTx } from './db.js';
 import { createSignedRead, SIGNED_READ_TTL_SEC } from './storage.js';
@@ -262,6 +264,7 @@ api.post('/plays', validateBody(playSchema), wrap(async (req, res) => {
   if (!req.body?.songId) throw new HttpError(400, 'songId required');
   const out = await withTx(async (tx) => {
     const rec = await engine.recordPlay(tx, req.user.id, req.body);
+    if (rec.ignored || !(await learningPolicy(req.user.id,tx)).learning) return rec;
     // A105: strong dislike on quick skip (< 10s)
     if (!req.body.completed && Number(req.body.listenedSec || 0) < 10) {
       await recordStrongSkipDislike(req.user.id, req.body.songId, tx);
@@ -371,6 +374,7 @@ api.get('/mood/checkins', wrap(async (req, res) => res.json(await query(
 
 /** Manual check-in, then auto-detect mood and refresh suggestions in ONE transaction */
 api.post('/checkins', validateBody(checkinSchema), wrap(async (req, res) => {
+  const goal = activeGoal(req.body.goal);
   const { mood, energy = 3 } = req.body || {};
   if (!engine.MOOD_COORDINATES[mood]) throw new HttpError(400, `mood must be one of ${Object.keys(engine.MOOD_COORDINATES).join(', ')}`);
   if (!Number.isInteger(energy) || energy < 1 || energy > 5) throw new HttpError(400, 'energy must be an integer 1-5');
@@ -381,8 +385,8 @@ api.post('/checkins', validateBody(checkinSchema), wrap(async (req, res) => {
       { id, u: req.user.id, m: mood, e: energy }, tx);
     await audit(tx, req.user.id, 'Mood_Checkins', id, 'INSERT', null, { mood, energy });
     const detected = await engine.detectMood(req.user.id, tx);
-    const batchId = await engine.generateSuggestions(req.user.id, tx);
-    return { checkin_id: id, detected, batch_id: batchId };
+    const batchId = await engine.generateSuggestions(req.user.id, tx, goal);
+    return { checkin_id: id, detected, batch_id: batchId, goal };
   });
   invalidateShelfCache(req.user.id);
   res.status(201).json(out);

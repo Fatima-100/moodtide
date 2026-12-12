@@ -1,3 +1,4 @@
+import { blendGoal, goalScore } from './goals.js';
 /**
  * MoodTide engine: the stored-procedure / trigger logic from the old db.ts mock,
  * now running against PostgreSQL. Every function takes `tx` so callers decide the transaction.
@@ -10,7 +11,8 @@ import { HttpError, audit, clamp, newId } from './util.js';
 import { userLocalHour, timeOfDayForHour } from './tz.js';
 import { checkAndCount } from './plans.js';
 import { exploreCountFor, isRealPlay, maybeRaiseExploreRate, stepDownExploreRate } from './explore.js';
-import { resolveDecisionOutcome } from './next-brain.js';
+import { getFeedbackDecision, resolveDecisionOutcome } from './next-brain.js';
+import { learningPolicy } from './privacy-policy.js';
 
 // A43: a short memory for the two big catalog reads of every check-in (the song list and the tag scores).
 // CATALOG_CACHE_SECONDS=0 (the default, and what the tests use) keeps the old behaviour: read the database every time.
@@ -145,15 +147,17 @@ export async function detectMood(userId, tx, { preferCheckin = true, now = null 
 // A20: for each tagged song, how strongly its tags point to this mood (0 to 1).
 // It is the weighted share of the song's mapped tags: unmapped tags (country, instrument...) do not count.
 // A song with no mapped tag is not in the result.
-export async function tagScores(mood, tx) {
+export async function tagScores(mood, tx, ids = null) {
+  if (ids) return readTagScores(mood, tx, ids);
   return cachedRead(`tags:${mood}`, () => readTagScores(mood, tx));
 }
-async function readTagScores(mood, tx) {
+async function readTagScores(mood, tx, ids = null) {
   const rows = await query(
     `SELECT st.song_id, (SUM(st.weight * COALESCE(m.weight, 0)) / SUM(st.weight))::float8 AS tag_score
      FROM song_tags st LEFT JOIN tag_mood_map m ON m.tag = st.tag AND m.mood = @mood
      WHERE st.weight > 0 AND EXISTS (SELECT 1 FROM tag_mood_map k WHERE k.tag = st.tag)
-     GROUP BY st.song_id`, { mood }, tx);
+     AND (@ids::text[] IS NULL OR st.song_id = ANY(@ids::text[]))
+     GROUP BY st.song_id`, { mood, ids }, tx);
   return new Map(rows.map((r) => [r.song_id, r.tag_score]));
 }
 
@@ -169,7 +173,7 @@ export function moodMatch(song, target, tagScore, wTag) {
 /* ------------------------------------------------------------------- scoreSongs */
 // Every active music song scored for this user, best first (the user's region ahead). Used by the
 // 20-song batch below and by the skip-aware next picks (A40, next.js).
-export async function scoreSongs(userId, tx) {
+export async function scoreSongs(userId, tx, goal = null) {
   const [user] = await query('SELECT user_id, experiment_group, region_pref, explore_rate FROM Users WHERE user_id = @u', { u: userId }, tx);
   if (!user) throw new HttpError(404, 'User not found');
   // which kind of music the user chose: all / pakistani / punjabi / asian / international ...
@@ -192,7 +196,7 @@ export async function scoreSongs(userId, tx) {
     ? { ...base, energy: clamp(0.7 * base.energy + 0.3 * (ck.energy_level / 5), 0, 1) }
     : base;
 
-  const hist = await query('SELECT song_id FROM Listening_History WHERE user_id = @u ORDER BY played_at DESC', { u: userId }, tx);
+  const hist = await query('SELECT song_id FROM Listening_History WHERE user_id = @u ORDER BY played_at DESC LIMIT 500', { u: userId }, tx);
   const listened = new Set(hist.map((h) => h.song_id));
   const recent = new Set(hist.slice(0, 15).map((h) => h.song_id));
 
@@ -210,7 +214,7 @@ export async function scoreSongs(userId, tx) {
 
   // music only: the Islamic section is kept out of mood suggestions
   const songs = await cachedRead('music-songs', () => query(
-    `SELECT s.song_id, f.energy, s.region, f.happiness, f.tempo, gx.genre_id, gx.genre_name
+    `SELECT s.song_id, f.energy, s.region, f.happiness, f.tempo, f.danceability, gx.genre_id, gx.genre_name
      FROM Songs s JOIN Song_Features f ON f.song_id = s.song_id ${SONG_GENRE_APPLY}
      WHERE s.is_active = true AND s.content_type = 'music'`, {}, tx));
   const byTags = await tagScores(mood, tx);
@@ -223,10 +227,13 @@ export async function scoreSongs(userId, tx) {
     const similar_s = likedSet.has(s.song_id) ? 0.95 : 0.2;
     const fresh_s = listened.has(s.song_id) ? 0.3 : 0.9;
     const penalty = recent.has(s.song_id) ? 0.8 : 0;
-    const total = w_taste * taste_s + w_mood * mood_s + w_similar * similar_s + w_fresh * fresh_s - w_recent * penalty;
+    const baseline = w_taste * taste_s + w_mood * mood_s + w_similar * similar_s + w_fresh * fresh_s - w_recent * penalty;
 
+    const { fit } = goalScore(goal, s, ck?.energy_level == null ? target.energy : ck.energy_level / 5, mood_s);
+    const total = blendGoal(baseline, goal, fit);
     const reasons = [];
-    if (isGroupA) reasons.push(['taste', `Matches your high affinity for ${genre} (Taste-Only Cohort A)`, 0.7]);
+    if (goal) reasons.push(['mood', 'Listening goal: ' + goal, +(0.42 * fit).toFixed(3)]);
+    else if (isGroupA) reasons.push(['taste', `Matches your high affinity for ${genre} (Taste-Only Cohort A)`, 0.7]);
     else {
       if (mood_s > 0.75) reasons.push(['mood', `Harmonizes with your ${target.label} state (${s.tempo} BPM, energy ${s.energy})`, 0.45]);
       if (taste_s > 0.6) reasons.push(['taste', `You frequently enjoy ${genre} tracks`, 0.35]);
@@ -246,9 +253,9 @@ export async function scoreSongs(userId, tx) {
 }
 
 /* ------------------------------------------------------------ generateSuggestions */
-export async function generateSuggestions(userId, tx) {
-  await maybeRaiseExploreRate(tx, userId); // A41: a week of low variety raises the user's explore_rate (at most once a week)
-  const ranking = await scoreSongs(userId, tx);
+export async function generateSuggestions(userId, tx, goal = null) {
+  if ((await learningPolicy(userId, tx)).learning) await maybeRaiseExploreRate(tx, userId); // A41: a week of low variety raises the user's explore_rate (at most once a week)
+  const ranking = await scoreSongs(userId, tx, goal);
   const { scored, byRegionThenScore, user } = ranking;
 
   // exploration share = the user's explore_rate: familiar songs + that many outside the user's top genres, then fill
@@ -353,18 +360,14 @@ export async function buildMoodJourney(userId, fromMood, toMood, tx, region = 'a
 async function bumpTaste(tx, userId, songId, delta, plays) {
   const [g] = await query('SELECT genre_id FROM song_genres WHERE song_id = @s ORDER BY genre_id LIMIT 1', { s: songId }, tx);
   if (!g) return;
-  const [row] = await query('SELECT affinity_score FROM User_Taste_Profile WHERE user_id = @u AND genre_id = @g', { u: userId, g: g.genre_id }, tx);
-  if (!row) {
-    await query(
-      `INSERT INTO User_Taste_Profile (user_id, genre_id, affinity_score, play_count, updated_at)
-       VALUES (@u, @g, @a, @p, now())`,
-      { u: userId, g: g.genre_id, a: clamp(3 + delta, 1, 5), p: plays }, tx);
-  } else {
-    await query(
-      `UPDATE User_Taste_Profile SET affinity_score = @a, play_count = play_count + @p, updated_at = now()
-       WHERE user_id = @u AND genre_id = @g`,
-      { u: userId, g: g.genre_id, a: clamp(row.affinity_score + delta, 1, 5), p: plays }, tx);
-  }
+  await query(
+    `INSERT INTO User_Taste_Profile (user_id, genre_id, affinity_score, play_count, updated_at)
+     VALUES (@u, @g, @a, @p, now())
+     ON CONFLICT (user_id, genre_id) DO UPDATE SET
+       affinity_score = GREATEST(1, LEAST(5, user_taste_profile.affinity_score + @delta)),
+       play_count = user_taste_profile.play_count + @p,
+       updated_at = now()`,
+    { u: userId, g: g.genre_id, a: clamp(3 + delta, 1, 5), delta, p: plays }, tx);
 }
 
 const insertSignal = (tx, userId, songId, suggestionId, type, value) =>
@@ -377,9 +380,32 @@ const insertSignal = (tx, userId, songId, suggestionId, type, value) =>
 const LEGACY_PLAY_SOURCES = new Set(['search', 'playlist', 'suggestion']);
 const RICH_PLAY_SOURCES = new Set(['suggestion', 'search', 'playlist', 'shelf', 'friend_share', 'autoplay', 'clip']);
 
+async function validateFeedbackSuggestion(tx, userId, songId, suggestionId) {
+  if (suggestionId == null) return;
+  const [suggestion] = await query(
+    `SELECT s.suggestion_id FROM suggestions s
+     JOIN suggestion_batches b ON b.batch_id = s.batch_id
+     WHERE s.suggestion_id = @id AND b.user_id = @u AND s.song_id = @s`,
+    { id: suggestionId, u: userId, s: songId }, tx
+  );
+  if (!suggestion) throw new HttpError(404, 'Suggestion not found for this song');
+}
+
 export async function recordPlay(tx, userId, { songId, listenedSec = 0, completed = false, source = 'search', sourceContext = null, suggestionId = null, decisionId = null, isReplay = false }) {
-  const [prof] = await query('SELECT history_paused FROM user_profile WHERE user_id = @u', { u: userId }, tx);
-  const historyPaused = !!prof?.history_paused;
+  // Validate every supplied reference before recording history or learning signals.
+  await validateFeedbackSuggestion(tx, userId, songId, suggestionId);
+  if (decisionId != null) {
+    const decision = await getFeedbackDecision(tx,userId,decisionId,songId);
+    if (decision.playback_failed || decision.play_recorded) {
+      return { history_id:null, signal:null, ignored:true };
+    }
+  }
+  const policy = await learningPolicy(userId, tx);
+  const historyPaused = !policy.history;
+  if (decisionId && policy.learning) {
+    await query('UPDATE next_decisions SET play_recorded=true WHERE decision_id=@d AND user_id=@u',
+      {d:decisionId,u:userId},tx);
+  }
 
   const legacySource = LEGACY_PLAY_SOURCES.has(source) ? source : 'search';
   const richSource = RICH_PLAY_SOURCES.has(sourceContext || source) ? (sourceContext || source) : legacySource;
@@ -405,16 +431,18 @@ export async function recordPlay(tx, userId, { songId, listenedSec = 0, complete
   else if (!completed && listenedSec < 30) { type = 'skip'; value = -1; }
   // A25: a skip uses up one of today's skips. Over the limit it throws 402 and this whole transaction is rolled back.
   if (type === 'skip') await checkAndCount(tx, userId, 'skips');
-  await insertSignal(tx, userId, songId, suggestionId, type, value);
-  await bumpTaste(tx, userId, songId, value * 0.1, 1);
+  if (policy.learning) {
+    await insertSignal(tx, userId, songId, suggestionId, type, value);
+    await bumpTaste(tx, userId, songId, value * 0.1, 1);
+  }
   // A41: every 20th real play lowers the user's explore_rate by 0.02 (never below 0.10)
-  if (!historyPaused && isRealPlay({ completed, listenedSec })) await stepDownExploreRate(tx, userId);
+  if (policy.learning && isRealPlay({ completed, listenedSec })) await stepDownExploreRate(tx, userId);
 
-  if (suggestionId)
+  if (suggestionId && policy.learning)
     await query('UPDATE Suggestions SET outcome = @o WHERE suggestion_id = @id', { o: type === 'skip' ? 'skipped' : 'played', id: suggestionId }, tx);
 
   // A66: Resolve Next Song Brain decision outcome (and update bandit if applicable)
-  if (decisionId || sourceContext === 'autoplay') {
+  if (policy.learning && (decisionId || sourceContext === 'autoplay')) {
     const [sRow] = await query('SELECT duration_sec FROM Songs WHERE song_id = @s', { s: songId }, tx);
     await resolveDecisionOutcome(tx, {
       userId,
@@ -428,7 +456,7 @@ export async function recordPlay(tx, userId, { songId, listenedSec = 0, complete
   }
 
   // measureSongImpact: mood before vs after, from the two latest check-ins
-  if (historyId) {
+  if (historyId && policy.learning) {
     const checkins = await query('SELECT mood_label FROM Mood_Checkins WHERE user_id = @u ORDER BY checked_at DESC LIMIT 2', { u: userId }, tx);
     if (checkins.length === 2)
       await query(
@@ -444,13 +472,16 @@ export async function recordPlay(tx, userId, { songId, listenedSec = 0, complete
 /** Trigger: onSongRate */
 export async function recordRating(tx, userId, songId, stars, suggestionId = null) {
   if (!Number.isInteger(stars) || stars < 1 || stars > 5) throw new HttpError(400, 'stars must be an integer between 1 and 5');
+  await validateFeedbackSuggestion(tx, userId, songId, suggestionId);
   const ratingId = newId('rat');
   await query(
     'INSERT INTO Ratings (rating_id, user_id, song_id, suggestion_id, stars, rated_at) VALUES (@id, @u, @s, @sg, @st, now())',
     { id: ratingId, u: userId, s: songId, sg: suggestionId, st: stars }, tx);
-  await insertSignal(tx, userId, songId, suggestionId, 'full_play', stars - 3);
-  await bumpTaste(tx, userId, songId, (stars - 3) * 0.2, 0);
-  if (suggestionId) await query("UPDATE Suggestions SET outcome = 'rated' WHERE suggestion_id = @id", { id: suggestionId }, tx);
+  if ((await learningPolicy(userId, tx)).learning) {
+    await insertSignal(tx, userId, songId, suggestionId, 'full_play', stars - 3);
+    await bumpTaste(tx, userId, songId, (stars - 3) * 0.2, 0);
+    if (suggestionId) await query("UPDATE Suggestions SET outcome = 'rated' WHERE suggestion_id = @id", { id: suggestionId }, tx);
+  }
   await audit(tx, userId, 'Ratings', ratingId, 'INSERT', null, { songId, stars });
   return ratingId;
 }
@@ -466,7 +497,7 @@ export async function addToPlaylist(tx, userId, playlistId, songId) {
   await query(
     'INSERT INTO Playlist_Songs (playlist_id, song_id, "position", added_at) VALUES (@p, @s, @pos, now())',
     { p: playlistId, s: songId, pos: next }, tx);
-  await insertSignal(tx, userId, songId, null, SIGNAL_ADD, 2);
+  if ((await learningPolicy(userId, tx)).learning) await insertSignal(tx, userId, songId, null, SIGNAL_ADD, 2);
   await audit(tx, userId, 'Playlist_Songs', `${playlistId}_${songId}`, 'INSERT', null, { position: next });
   return next;
 }
@@ -476,6 +507,8 @@ export async function computeUserSimilarity(tx) {
   const rows = await query(
     `SELECT a.user_id AS ua, b.user_id AS ub, COUNT(*) AS common, AVG(POWER(CAST(a.stars - b.stars AS FLOAT), 2)) AS mse
      FROM Ratings a JOIN Ratings b ON a.song_id = b.song_id AND a.user_id < b.user_id
+     JOIN user_profile pa ON pa.user_id=a.user_id AND pa.habit_learning_enabled AND NOT pa.history_paused
+     JOIN user_profile pb ON pb.user_id=b.user_id AND pb.habit_learning_enabled AND NOT pb.history_paused
      GROUP BY a.user_id, b.user_id`, {}, tx);
   await query('DELETE FROM User_Similarity', {}, tx);
   for (const r of rows)

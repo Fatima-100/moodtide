@@ -12,26 +12,13 @@ import { fileURLToPath } from 'node:url';
 import { detectCrisisKeywords } from './ai-provider.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const HELPLINES_PATH = path.resolve(__dirname, '../../../docs/verified-helplines.json');
-const DIRECTORY_PATH = path.resolve(__dirname, '../../../docs/verified-directory.json');
-
-let helplinesCache = null;
-let directoryCache = null;
-
-function loadJson(filePath, fallback) {
-  try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  } catch {
-    return fallback;
-  }
-}
-
+const registry = JSON.parse(fs.readFileSync(path.join(__dirname, 'resources.json'), 'utf8'));
+const helplinesCache = registry;
+const directoryCache = registry.directory;
 export function getSafetyResources(countryCode = 'PK') {
-  if (!helplinesCache) {
-    helplinesCache = loadJson(HELPLINES_PATH, { default_country: 'PK', countries: {} });
-  }
+
   const code = String(countryCode || helplinesCache.default_country || 'PK').toUpperCase();
-  const entry = helplinesCache.countries?.[code] || helplinesCache.countries?.INTL || {
+  const entry = (Object.hasOwn(registry.countries,code) && registry.countries[code]) || helplinesCache.countries?.INTL || {
     country_name: 'International',
     emergency_number: 'Local emergency number',
     helplines: [],
@@ -39,7 +26,9 @@ export function getSafetyResources(countryCode = 'PK') {
 
   return {
     safety_triggered: true,
-    country: code,
+    country: Object.hasOwn(registry.countries,code) ? code : 'INTL',
+    resource_version: registry.version,
+    route: 'URGENT_SUPPORT', reason_code: 'SAFETY_SIGNAL', actions: ['EMERGENCY','TRUSTED_PERSON','RESOURCES'],
     country_name: entry.country_name,
     emergency_number: entry.emergency_number,
     helplines: entry.helplines || [],
@@ -55,9 +44,7 @@ export function isSafetyTriggered({ phq9Q9 = 0, text = '' } = {}) {
 }
 
 export function loadVerifiedDirectory({ city = null, language = null } = {}) {
-  if (!directoryCache) {
-    directoryCache = loadJson(DIRECTORY_PATH, { notice: '', entries: [] });
-  }
+
   let entries = directoryCache.entries || [];
   if (city) {
     const c = String(city).trim().toLowerCase();

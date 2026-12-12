@@ -24,6 +24,7 @@ async function newUser(tag) {
   const reg = await request(app).post('/api/auth/register').send({ username: `A41 ${tag}`, email, password: PASSWORD });
   assert.equal(reg.status, 201, JSON.stringify(reg.body));
   users.push(reg.body.user.user_id);
+    await query('INSERT INTO user_profile(user_id,habit_learning_enabled) VALUES(@u,true) ON CONFLICT(user_id) DO UPDATE SET habit_learning_enabled=true',{u:reg.body.user.user_id});
   return { id: reg.body.user.user_id, token: reg.body.token, email };
 }
 async function newAdmin(tag) {

@@ -1,3 +1,4 @@
+import { safetyResponse } from './support-routing.js';
 // Natural-Language Prompt-to-Playlist (task A74) & On-Device Voice Mood Check-In (task A75):
 //   POST /api/playlists/from-prompt   -> "rainy evening in Lahore, calm ghazals" -> 12-song playable mix (Free: 3/day)
 //   POST /api/mood/voice-checkin      -> on-device transcript -> crisis check -> proposed mood + reasons (zero raw audio)
@@ -33,7 +34,9 @@ promptPlaylistRouter.post('/from-prompt', wrap(async (req, res) => {
   const userId = req.user.id;
 
   // Parse intent outside transaction (may call optional free-tier LLM with 3s fallback)
-  const intent = await parsePlaylistPrompt(prompt);
+  const safety = safetyResponse({text:prompt});
+  if (safety) return res.json(safety);
+  const intent = await parsePlaylistPrompt(prompt,false);
   const targetCoord = MOOD_COORDINATES[intent.target_mood] ?? MOOD_COORDINATES.calm;
 
   const out = await withTx(async (tx) => {
@@ -114,7 +117,9 @@ voiceCheckinRouter.post('/voice-checkin', wrap(async (req, res) => {
     throw new HttpError(400, parsedBody.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; '));
   }
   const { transcript } = parsedBody.data;
-  const scored = await scoreFreeText(transcript);
+  const safety = safetyResponse({text:transcript});
+  if (safety) return res.json({...safety,proposed_mood:null});
+  const scored = await scoreFreeText(transcript,false);
 
   if (scored.safety_triggered) {
     // Safety path: never log to analytics

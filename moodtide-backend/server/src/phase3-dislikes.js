@@ -1,13 +1,16 @@
 // Phase 3 Task A105: Dislike memory (strong skip <10s decays over 7d; 3x scroll_past decays over 2d; capped at 0.6).
-import { query } from './db.js';
+import { query, withTx } from './db.js';
 import { newId } from './util.js';
 import { loadPhase3Weights } from './phase3-language.js';
+import { learningPolicy } from './privacy-policy.js';
 
 /**
  * Record a strong dislike when a user skips a song within 10 seconds.
  * Artist drops by 0.5, genre drops by 0.2, linearly decaying to 0 over 7 days.
  */
 export async function recordStrongSkipDislike(userId, songId, tx = null) {
+  if (!tx) return withTx(client => recordStrongSkipDislike(userId, songId, client));
+  if (!(await learningPolicy(userId, tx)).learning) return [];
   const weights = await loadPhase3Weights(tx);
   const [song] = await query(
     `SELECT s.artist_id,
@@ -51,6 +54,8 @@ export async function recordStrongSkipDislike(userId, songId, tx = null) {
  * Artist drops by 0.1, genre drops by 0.05, decaying over 2 days.
  */
 export async function evaluateScrollPastDislikes(userId, tx = null) {
+  if (!tx) return withTx(client => evaluateScrollPastDislikes(userId, client));
+  if (!(await learningPolicy(userId, tx)).learning) return [];
   const weights = await loadPhase3Weights(tx);
   const decayDays = weights.weak_scroll_decay_days ?? 2;
 
