@@ -6,7 +6,8 @@
 import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import { z } from 'zod';
-import { query } from './db.js';
+import { query, withTx } from './db.js';
+import { exportPersonalData, deletePersonalData } from './privacy-data.js';
 import { HttpError, wrap } from './util.js';
 import { PROFILE_VISIBILITIES } from './onboarding-rules.js';
 
@@ -115,27 +116,14 @@ privacyRouter.put('/settings', wrap(async (req, res) => {
 }));
 
 privacyRouter.get('/export', wrap(async (req, res) => {
-  const userId = req.user.id;
-  const [[user], [profile], history, playlists, journal, conversations, wellbeing] = await Promise.all([
-    query('SELECT user_id, username, email, tz, region_pref, created_at FROM users WHERE user_id = @u', { u: userId }),
-    query('SELECT * FROM user_profile WHERE user_id = @u', { u: userId }),
-    query('SELECT history_id, song_id, played_at, listened_sec, completed, source, source_context, mood_at_play FROM listening_history WHERE user_id = @u ORDER BY played_at DESC LIMIT 1000', { u: userId }),
-    query('SELECT playlist_id, name, description, playlist_type, created_at FROM playlists WHERE user_id = @u ORDER BY created_at DESC', { u: userId }),
-    query('SELECT note_id, song_id, note, mood, created_at FROM song_journal WHERE user_id = @u ORDER BY created_at DESC', { u: userId }),
-    query('SELECT session_id, started_at, completed_at, inferred_mood, confidence, confirmed, corrected_mood FROM question_sessions WHERE user_id = @u ORDER BY started_at DESC', { u: userId }),
-    query('SELECT check_id, level, score, band, raw_answers, created_at FROM wellbeing_checks WHERE user_id = @u ORDER BY created_at DESC', { u: userId }),
-  ]);
-
-  res.json({
-    exported_at: new Date().toISOString(),
-    account: user ?? null,
-    profile: profile ?? null,
-    listening_history: history,
-    playlists,
-    song_journal: journal,
-    mood_conversations: conversations,
-    wellbeing_checks: wellbeing,
+  const data = await withTx(async tx => {
+    await query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY', {}, tx);
+    return exportPersonalData(req.user.id, tx);
   });
+  res.set('Cache-Control', 'no-store');
+  res.json({ ...data, exported_at: new Date().toISOString(), schema_version: 2,
+    account: data.users?.[0] ?? null, profile: data.user_profile?.[0] ?? null,
+    mood_conversations: data.question_sessions ?? [] });
 }));
 
 privacyRouter.delete('/account', wrap(async (req, res) => {
@@ -148,6 +136,6 @@ privacyRouter.delete('/account', wrap(async (req, res) => {
   }
 
   // ON DELETE CASCADE cleans up profile, sessions, history, playlists, journal, conversations, wellbeing, etc.
-  await query('DELETE FROM users WHERE user_id = @u', { u: req.user.id });
+  await withTx(tx => deletePersonalData(req.user.id, tx));
   res.json({ ok: true, deleted: true });
 }));

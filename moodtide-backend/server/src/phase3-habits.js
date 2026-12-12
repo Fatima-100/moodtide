@@ -1,7 +1,7 @@
 // Phase 3 Task A108: Learned preferences API (GET/PUT/DELETE /api/me/habits)
 // + 90-day search text cleanup helper for scripts/nightly.mjs.
 import { Router } from 'express';
-import { query } from './db.js';
+import { query, withTx } from './db.js';
 import { HttpError, wrap } from './util.js';
 import { BEHAVIOUR_EVENT_TYPES } from './events.js';
 import { invalidateShelfCache } from './shelves.js';
@@ -136,22 +136,15 @@ habitsRouter.put('/habits', wrap(async (req, res) => {
 
 habitsRouter.delete('/habits', wrap(async (req, res) => {
   const userId = req.user.id;
-  const [delEv, delDsl, delLang] = await Promise.all([
-    query(
-      `DELETE FROM events
-       WHERE user_id = @u AND event_type = ANY(@types::text[])
-       RETURNING event_id`,
-      { u: userId, types: BEHAVIOUR_EVENT_TYPES }
-    ),
-    query(
-      'DELETE FROM user_dislikes WHERE user_id = @u RETURNING dislike_id',
-      { u: userId }
-    ),
-    query(
-      'DELETE FROM user_language_profile WHERE user_id = @u RETURNING language',
-      { u: userId }
-    ),
-  ]);
+  const [delEv, delDsl, delLang] = await withTx(async tx => {
+    await query('UPDATE user_profile SET habit_learning_enabled=false WHERE user_id=@u', {u:userId}, tx);
+    const counts = [];
+    for (const table of ['events','user_dislikes','user_language_profile','user_intent_log','next_decisions','user_styles','implicit_signals']) {
+      counts.push(await query('DELETE FROM '+table+' WHERE user_id=@u RETURNING 1', {u:userId}, tx));
+    }
+    await query('DELETE FROM transition_counts WHERE scope=@u', {u:userId}, tx);
+    return counts;
+  });
   invalidateShelfCache(userId);
   res.json({
     ok: true,

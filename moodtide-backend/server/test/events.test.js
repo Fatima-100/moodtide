@@ -17,7 +17,7 @@ const ev = (type, extra = {}) => ({ event_type: type, song_id: 'dev_s_01', sessi
 describe('parseEvents (validation only)', () => {
   test('accepts an array or { events }, snake_case or camelCase, and fills defaults', () => {
     const a = parseEvents([{ eventType: 'like', songId: 's1', suggestionId: 'sg1', value: 1 }], Date.parse('2026-12-01T14:00:00Z'));
-    assert.deepEqual(a[0], { session_id: null, event_type: 'like', song_id: 's1', suggestion_id: 'sg1', position: null, value: 1, context: '{}', at: null, hour_of_day: 14 });
+    assert.deepEqual(a[0], { client_event_id:null, decision_id:null, session_id: null, event_type: 'like', song_id: 's1', suggestion_id: 'sg1', position: null, value: 1, context: '{}', at: null, hour_of_day: 14 });
     const b = parseEvents({ session_id: 'abc', events: [{ event_type: 'checkin', context: { mood: 'sad' } }] });
     assert.equal(b[0].session_id, 'abc');
     assert.equal(b[0].song_id, null);          // a check-in has no song
@@ -50,7 +50,7 @@ describe('parseEvents (validation only)', () => {
     assert.equal(at('2026-11-01T12:00:00Z'), null);                          // a month old: ignored
   });
 
-  test('all fifteen event types (10 core + 5 Phase 3 behaviour) are allowed', () => assert.equal(EVENT_TYPES.length, 15));
+  test('all sixteen event types including playback errors are allowed', () => assert.equal(EVENT_TYPES.length, 16));
 });
 
 describe('POST /api/events', () => {
@@ -66,9 +66,12 @@ describe('POST /api/events', () => {
     assert.equal(reg.status, 201, JSON.stringify(reg.body));
     token = reg.body.token;
     [{ user_id: userId }] = await query('SELECT user_id FROM users WHERE email = @e', { e: email });
+    await query('INSERT INTO user_profile(user_id,habit_learning_enabled) VALUES(@u,true) ON CONFLICT(user_id) DO UPDATE SET habit_learning_enabled=true',{u:userId});
 
+    await query("INSERT INTO suggestion_batches(batch_id,user_id) VALUES(@u,@u)",{u:userId});
+    await query("INSERT INTO suggestions(suggestion_id,batch_id,song_id,rank_position) VALUES(@u,@u,'dev_s_01',1)",{u:userId});
     const res = await post([
-      ev('impression', { position: 0, suggestion_id: 'sug_x', context: { screen: 'home' } }),
+      ev('impression', { position: 0, suggestion_id: userId, context: { screen: 'home' } }),
       ev('play_start', { position: 0, context: { source: 'suggestion' } }),
       ev('play_end', { value: 187.5, context: { completed: true } }),
       { event_type: 'checkin', session_id: 'sess-a18', value: 2, context: { mood: 'sad' } },
@@ -79,7 +82,7 @@ describe('POST /api/events', () => {
     const rows = await query('SELECT * FROM events WHERE user_id = @u ORDER BY event_id', { u: userId });
     assert.deepEqual(rows.map((r) => r.event_type), ['impression', 'play_start', 'play_end', 'checkin']);
     assert.equal(rows[0].position, 0);
-    assert.equal(rows[0].suggestion_id, 'sug_x');
+    assert.equal(rows[0].suggestion_id, userId);
     assert.deepEqual(rows[0].context, { screen: 'home' });
     assert.equal(rows[2].value, 187.5);
     assert.equal(rows[3].song_id, null);

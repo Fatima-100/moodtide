@@ -11,6 +11,7 @@ import { userLocalHour, timeOfDayForHour } from './tz.js';
 import { checkAndCount } from './plans.js';
 import { exploreCountFor, isRealPlay, maybeRaiseExploreRate, stepDownExploreRate } from './explore.js';
 import { getFeedbackDecision, resolveDecisionOutcome } from './next-brain.js';
+import { learningPolicy } from './privacy-policy.js';
 
 // A43: a short memory for the two big catalog reads of every check-in (the song list and the tag scores).
 // CATALOG_CACHE_SECONDS=0 (the default, and what the tests use) keeps the old behaviour: read the database every time.
@@ -192,7 +193,7 @@ export async function scoreSongs(userId, tx) {
     ? { ...base, energy: clamp(0.7 * base.energy + 0.3 * (ck.energy_level / 5), 0, 1) }
     : base;
 
-  const hist = await query('SELECT song_id FROM Listening_History WHERE user_id = @u ORDER BY played_at DESC', { u: userId }, tx);
+  const hist = await query('SELECT song_id FROM Listening_History WHERE user_id = @u ORDER BY played_at DESC LIMIT 500', { u: userId }, tx);
   const listened = new Set(hist.map((h) => h.song_id));
   const recent = new Set(hist.slice(0, 15).map((h) => h.song_id));
 
@@ -353,18 +354,14 @@ export async function buildMoodJourney(userId, fromMood, toMood, tx, region = 'a
 async function bumpTaste(tx, userId, songId, delta, plays) {
   const [g] = await query('SELECT genre_id FROM song_genres WHERE song_id = @s ORDER BY genre_id LIMIT 1', { s: songId }, tx);
   if (!g) return;
-  const [row] = await query('SELECT affinity_score FROM User_Taste_Profile WHERE user_id = @u AND genre_id = @g', { u: userId, g: g.genre_id }, tx);
-  if (!row) {
-    await query(
-      `INSERT INTO User_Taste_Profile (user_id, genre_id, affinity_score, play_count, updated_at)
-       VALUES (@u, @g, @a, @p, now())`,
-      { u: userId, g: g.genre_id, a: clamp(3 + delta, 1, 5), p: plays }, tx);
-  } else {
-    await query(
-      `UPDATE User_Taste_Profile SET affinity_score = @a, play_count = play_count + @p, updated_at = now()
-       WHERE user_id = @u AND genre_id = @g`,
-      { u: userId, g: g.genre_id, a: clamp(row.affinity_score + delta, 1, 5), p: plays }, tx);
-  }
+  await query(
+    `INSERT INTO User_Taste_Profile (user_id, genre_id, affinity_score, play_count, updated_at)
+     VALUES (@u, @g, @a, @p, now())
+     ON CONFLICT (user_id, genre_id) DO UPDATE SET
+       affinity_score = GREATEST(1, LEAST(5, user_taste_profile.affinity_score + @delta)),
+       play_count = user_taste_profile.play_count + @p,
+       updated_at = now()`,
+    { u: userId, g: g.genre_id, a: clamp(3 + delta, 1, 5), delta, p: plays }, tx);
 }
 
 const insertSignal = (tx, userId, songId, suggestionId, type, value) =>
@@ -391,9 +388,18 @@ async function validateFeedbackSuggestion(tx, userId, songId, suggestionId) {
 export async function recordPlay(tx, userId, { songId, listenedSec = 0, completed = false, source = 'search', sourceContext = null, suggestionId = null, decisionId = null, isReplay = false }) {
   // Validate every supplied reference before recording history or learning signals.
   await validateFeedbackSuggestion(tx, userId, songId, suggestionId);
-  if (decisionId != null) await getFeedbackDecision(tx, userId, decisionId, songId);
-  const [prof] = await query('SELECT history_paused FROM user_profile WHERE user_id = @u', { u: userId }, tx);
-  const historyPaused = !!prof?.history_paused;
+  if (decisionId != null) {
+    const decision = await getFeedbackDecision(tx,userId,decisionId,songId);
+    if (decision.playback_failed || decision.play_recorded) {
+      return { history_id:null, signal:null, ignored:true };
+    }
+  }
+  const policy = await learningPolicy(userId, tx);
+  const historyPaused = !policy.history;
+  if (decisionId && policy.learning) {
+    await query('UPDATE next_decisions SET play_recorded=true WHERE decision_id=@d AND user_id=@u',
+      {d:decisionId,u:userId},tx);
+  }
 
   const legacySource = LEGACY_PLAY_SOURCES.has(source) ? source : 'search';
   const richSource = RICH_PLAY_SOURCES.has(sourceContext || source) ? (sourceContext || source) : legacySource;
@@ -419,16 +425,18 @@ export async function recordPlay(tx, userId, { songId, listenedSec = 0, complete
   else if (!completed && listenedSec < 30) { type = 'skip'; value = -1; }
   // A25: a skip uses up one of today's skips. Over the limit it throws 402 and this whole transaction is rolled back.
   if (type === 'skip') await checkAndCount(tx, userId, 'skips');
-  await insertSignal(tx, userId, songId, suggestionId, type, value);
-  await bumpTaste(tx, userId, songId, value * 0.1, 1);
+  if (policy.learning) {
+    await insertSignal(tx, userId, songId, suggestionId, type, value);
+    await bumpTaste(tx, userId, songId, value * 0.1, 1);
+  }
   // A41: every 20th real play lowers the user's explore_rate by 0.02 (never below 0.10)
-  if (!historyPaused && isRealPlay({ completed, listenedSec })) await stepDownExploreRate(tx, userId);
+  if (policy.learning && isRealPlay({ completed, listenedSec })) await stepDownExploreRate(tx, userId);
 
-  if (suggestionId)
+  if (suggestionId && policy.learning)
     await query('UPDATE Suggestions SET outcome = @o WHERE suggestion_id = @id', { o: type === 'skip' ? 'skipped' : 'played', id: suggestionId }, tx);
 
   // A66: Resolve Next Song Brain decision outcome (and update bandit if applicable)
-  if (decisionId || sourceContext === 'autoplay') {
+  if (policy.learning && (decisionId || sourceContext === 'autoplay')) {
     const [sRow] = await query('SELECT duration_sec FROM Songs WHERE song_id = @s', { s: songId }, tx);
     await resolveDecisionOutcome(tx, {
       userId,
@@ -442,7 +450,7 @@ export async function recordPlay(tx, userId, { songId, listenedSec = 0, complete
   }
 
   // measureSongImpact: mood before vs after, from the two latest check-ins
-  if (historyId) {
+  if (historyId && policy.learning) {
     const checkins = await query('SELECT mood_label FROM Mood_Checkins WHERE user_id = @u ORDER BY checked_at DESC LIMIT 2', { u: userId }, tx);
     if (checkins.length === 2)
       await query(
@@ -463,9 +471,11 @@ export async function recordRating(tx, userId, songId, stars, suggestionId = nul
   await query(
     'INSERT INTO Ratings (rating_id, user_id, song_id, suggestion_id, stars, rated_at) VALUES (@id, @u, @s, @sg, @st, now())',
     { id: ratingId, u: userId, s: songId, sg: suggestionId, st: stars }, tx);
-  await insertSignal(tx, userId, songId, suggestionId, 'full_play', stars - 3);
-  await bumpTaste(tx, userId, songId, (stars - 3) * 0.2, 0);
-  if (suggestionId) await query("UPDATE Suggestions SET outcome = 'rated' WHERE suggestion_id = @id", { id: suggestionId }, tx);
+  if ((await learningPolicy(userId, tx)).learning) {
+    await insertSignal(tx, userId, songId, suggestionId, 'full_play', stars - 3);
+    await bumpTaste(tx, userId, songId, (stars - 3) * 0.2, 0);
+    if (suggestionId) await query("UPDATE Suggestions SET outcome = 'rated' WHERE suggestion_id = @id", { id: suggestionId }, tx);
+  }
   await audit(tx, userId, 'Ratings', ratingId, 'INSERT', null, { songId, stars });
   return ratingId;
 }
@@ -481,7 +491,7 @@ export async function addToPlaylist(tx, userId, playlistId, songId) {
   await query(
     'INSERT INTO Playlist_Songs (playlist_id, song_id, "position", added_at) VALUES (@p, @s, @pos, now())',
     { p: playlistId, s: songId, pos: next }, tx);
-  await insertSignal(tx, userId, songId, null, SIGNAL_ADD, 2);
+  if ((await learningPolicy(userId, tx)).learning) await insertSignal(tx, userId, songId, null, SIGNAL_ADD, 2);
   await audit(tx, userId, 'Playlist_Songs', `${playlistId}_${songId}`, 'INSERT', null, { position: next });
   return next;
 }

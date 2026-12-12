@@ -4,11 +4,12 @@
 //   - Adds 'dwell', 'tap', 'scroll_past', 'search', 'view' to EVENT_TYPES
 //   - Stores hour_of_day (0-23)
 //   - Writes ZERO behaviour rows unless user_profile.habit_learning_enabled = true
-import { query } from './db.js';
+import { query, withTx } from './db.js';
 import { HttpError } from './util.js';
+import { learningPolicy } from './privacy-policy.js';
 
 export const CORE_EVENT_TYPES = [
-  'impression', 'play_start', 'play_end', 'skip', 'replay',
+  'playback_error', 'impression', 'play_start', 'play_end', 'skip', 'replay',
   'like', 'add_to_playlist', 'share', 'checkin', 'not_my_mood',
 ];
 
@@ -56,7 +57,8 @@ export function parseEvents(body, now = Date.now()) {
 
     const context = e.context ?? {};
     if (typeof context !== 'object' || Array.isArray(context)) bad(`${at}: context must be an object`);
-    const contextJson = JSON.stringify(context);
+    const contextJson = JSON.stringify(context, (key,value) =>
+      /^(?:chat|transcript|wellbeing|answers|questionnaire|safety|phq\d*|gad\d*|message|support)$/i.test(key) ? undefined : value);
     if (contextJson.length > MAX_CONTEXT_CHARS) bad(`${at}: context is too large (at most ${MAX_CONTEXT_CHARS} characters as JSON)`);
 
     // the device time is only trusted when it is plausible
@@ -76,6 +78,8 @@ export function parseEvents(body, now = Date.now()) {
       : refDate.getUTCHours();
 
     return {
+      client_event_id: text(pick(e,'client_event_id','clientEventId'),'client_event_id',100),
+      decision_id: text(pick(e,'decision_id','decisionId'),'decision_id',100),
       session_id: sessionId,
       event_type: type,
       song_id: songId,
@@ -95,30 +99,35 @@ export function parseEvents(body, now = Date.now()) {
  * are dropped (0 rows inserted) unless user_profile.habit_learning_enabled = true.
  */
 export async function insertEvents(userId, events, tx = null) {
-  let toInsert = events;
-  const hasBehaviour = events.some((e) => BEHAVIOUR_EVENT_SET.has(e.event_type));
-  if (hasBehaviour) {
-    const prof = await query(
-      'SELECT habit_learning_enabled FROM user_profile WHERE user_id = @u',
-      { u: userId },
-      tx
-    );
-    const allowed = Boolean(prof[0]?.habit_learning_enabled);
-    if (!allowed) {
-      toInsert = events.filter((e) => !BEHAVIOUR_EVENT_SET.has(e.event_type));
+  if (!tx) return withTx(client => insertEvents(userId, events, client));
+  if (!(await learningPolicy(userId, tx)).learning) return 0;
+  const toInsert = events;
+  for (const event of events) {
+    if (event.suggestion_id) {
+      const [owned] = await query(`SELECT 1 FROM suggestions s JOIN suggestion_batches b USING(batch_id)
+        WHERE b.user_id=@u AND s.song_id=@song AND s.suggestion_id=@id`,{u:userId,song:event.song_id,id:event.suggestion_id},tx);
+      if (!owned) throw new HttpError(404,'Suggestion not found');
     }
+    if (!event.decision_id) continue;
+    const [decision] = await query(`SELECT model_version FROM next_decisions
+      WHERE user_id=@u AND chosen_song_id=@song AND decision_id=@id FOR UPDATE`,
+      {u:userId,song:event.song_id,id:event.decision_id},tx);
+    if (!decision) throw new HttpError(404,'Decision not found');
+    event.model_version = decision.model_version;
   }
   if (!toInsert.length) return 0;
 
   const rows = await query(
-    `INSERT INTO events (user_id, session_id, event_type, song_id, suggestion_id, "position", "value", context, hour_of_day, created_at)
-     SELECT @u, t.session_id, t.event_type, t.song_id, t.suggestion_id, t."position", t."value", t.context::jsonb, t.hour_of_day, COALESCE(t.at, now())
-     FROM unnest(@sessions::text[], @types::text[], @songs::text[], @sugs::text[], @positions::int[], @values::float8[], @contexts::text[], @hours::smallint[], @ats::timestamptz[])
-          WITH ORDINALITY AS t(session_id, event_type, song_id, suggestion_id, "position", "value", context, hour_of_day, at, ord)
+    `INSERT INTO events (user_id, session_id, event_type, song_id, suggestion_id, "position", "value", context, hour_of_day, created_at,client_event_id,decision_id,model_version)
+     SELECT @u, t.session_id, t.event_type, t.song_id, t.suggestion_id, t."position", t."value", t.context::jsonb, t.hour_of_day, COALESCE(t.at, now()),t.retry,t.decision,t.model
+     FROM unnest(@sessions::text[], @types::text[], @songs::text[], @sugs::text[], @positions::int[], @values::float8[], @contexts::text[], @hours::smallint[], @ats::timestamptz[],@retry::text[],@decisions::text[],@models::text[])
+          WITH ORDINALITY AS t(session_id, event_type, song_id, suggestion_id, "position", "value", context, hour_of_day, at, retry, decision, model, ord)
      ORDER BY t.ord
-     RETURNING event_id`,
+     ON CONFLICT (user_id,client_event_id) DO NOTHING
+     RETURNING event_id,event_type,decision_id`,
     {
       u: userId,
+      retry: events.map(e=>e.client_event_id), decisions: events.map(e=>e.decision_id), models: events.map(e=>e.model_version),
       sessions: toInsert.map((e) => e.session_id),
       types: toInsert.map((e) => e.event_type),
       songs: toInsert.map((e) => e.song_id),
@@ -131,5 +140,7 @@ export async function insertEvents(userId, events, tx = null) {
     },
     tx
   );
+  const failed = rows.filter(r=>r.event_type==='playback_error' && r.decision_id).map(r=>r.decision_id);
+  if (failed.length) await query("UPDATE next_decisions SET playback_failed=true WHERE user_id=@u AND decision_id=ANY(@ids::text[])",{u:userId,ids:failed},tx);
   return rows.length;
 }

@@ -1,3 +1,5 @@
+import registry from '../../moodtide-backend/server/src/resources.json';
+export const RESOURCE_VERSION = registry.version;
 export const MY_PEOPLE_STORAGE_KEY = 'moodtide_my_people';
 export const MAX_MY_PEOPLE = 3;
 
@@ -29,47 +31,7 @@ export interface SafetyResourcesCountry {
 const OFFLINE_COUNTRIES: Record<
   string,
   { country_name: string; emergency_number: string; helplines: HelplineEntry[] }
-> = {
-  PK: {
-    country_name: 'Pakistan',
-    emergency_number: '1122',
-    helplines: [
-      {
-        name: 'Rescue 1122 Emergency Services',
-        phone: '1122',
-        hours: '24/7',
-        languages: ['Urdu', 'English'],
-        source_url: 'https://www.rescue.gov.pk/',
-        last_verified_date: '2026-12-05',
-        note: 'Official emergency response across Pakistan',
-      },
-      {
-        name: 'Umang Mental Health Helpline (verify current number before launch)',
-        phone: '0311-7786264',
-        hours: '24/7',
-        languages: ['Urdu', 'English'],
-        source_url: 'https://www.umang.com.pk/',
-        last_verified_date: '2026-12-05',
-        note: 'Confirm active status on umang.com.pk before live deployment',
-      },
-    ],
-  },
-  INTL: {
-    country_name: 'International',
-    emergency_number: 'Local emergency number',
-    helplines: [
-      {
-        name: 'Find A Helpline (International Directory)',
-        phone: null,
-        hours: '24/7',
-        languages: ['Multiple'],
-        source_url: 'https://findahelpline.com/',
-        last_verified_date: '2026-12-05',
-        note: 'Free, confidential support directory worldwide',
-      },
-    ],
-  },
-};
+> = registry.countries;
 
 export function getOfflineSafetyResources(countryCode = 'PK'): SafetyResourcesCountry {
   const code = String(countryCode || 'PK').toUpperCase();

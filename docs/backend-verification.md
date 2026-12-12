@@ -1,0 +1,28 @@
+# Member A release and Member B verification
+
+## Disposable API
+
+From the repository root run `docker compose -p moodtide-verify -f docker-compose.verify.yml up --build`. Open http://127.0.0.1:4400/docs and check /api/health. This standalone project uses PostgreSQL 16 with pgvector and temporary storage. Stop with `docker compose -p moodtide-verify -f docker-compose.verify.yml down`. Stopping the database discards its data. No shared staging URL was supplied.
+
+The fixture includes fatima@moodtide.com and marcus@moodtide.com. For known credentials register two disposable accounts via POST /api/auth/register with different example.invalid addresses. The seed includes music dev_s_01, dev_s_02, devotional dev_s_10 and ci_p3_001 through ci_p3_220. Audio is synthetic fixture metadata. For browser testing use a separately verified playable catalog.
+
+CI loads db/init in lexical order, then db/dev/dev_sample_data.sql, db/dev/ci_tracks.sql and the language backfill from 26. The server image includes src/resources.json and models/ranker_v1.json. The web bundle imports that same registry. The old docs JSON files are historical references. Member B should verify regional service details, translated copy and questionnaire fixtures before public use. Unknown regions fall back to INTL. Review the paths in test/enhancements.test.js, feedback-concurrency.test.js and privacy-boundaries.test.js. Run npm test inside moodtide-backend/server only with a disposable database.
+
+## Upgrade and recovery
+
+1. Record the running revision and flags. Take a custom-format pg_dump and restore it into an empty isolated database with pg_restore --exit-on-error. Compare song and user counts and inspect schema versions. CI rehearses the fixture restore.
+2. From version 27 run psql -v ON_ERROR_STOP=1 -f db/init/28_goals_support.sql with the staging connection selected. This is transactional and can be repeated. Check constraints and events_retry. Deploy the API before enabling clients.
+3. Run psql -v ON_ERROR_STOP=1 -f db/dev/privacy-cleanup.sql for counts only. Review the counts and backup scope. Adding -v apply_cleanup=1 clears historical text and sensitive audit payloads irreversibly. This has not been applied to live data.
+4. Exercise the health route, event retries, age and consent changes, account export, deletion and template fallback. Revert the app revision if needed. Keep additive columns in place. For data corruption restore the snapshot to a new database, verify counts and switch the connection during a write pause.
+
+GOAL_RANKING=false clears requested goals. SUPPORT_CHAT=false disables normal chat while retaining urgent responses. SUPPORT_EXTERNAL=false keeps fixed templates. REPLAY_SNAPSHOTS=false stops new candidate snapshots. Restart the API after flag changes. The integration fixture checks both goal and chat rollback. The packaged logistic model stays offline. The support selector uses prompt activity-v1 and accepts gemini, groq or openrouter through AI_PROVIDER. Credentials belong in server environment settings. The session window travels in the request and is discarded. Six ordinary turns per account per minute and 24,000 estimated token units per UTC database day bound usage. Cost estimates use reserved input bytes plus 512 units per provider request, not provider invoices.
+
+Monitor API p95 and 5xx by endpoint, accepted impressions, eligible outcomes, playback failures and daily reserved tokens. Compare provider failures and spend in the provider dashboard. Disable external processing on unexpected spend or provider outages. Avoid collecting message text, questionnaire answers or safety routes in telemetry.
+
+## Evaluation and experiment decision
+
+Run `node eval/replay-goals.mjs eval/goals-fixture.json`. The simulated 8/2 chronological split tests arithmetic only. All three recall scores are 1 on these two-item slates. NDCG@10 is 0.631 for popularity and existing weights and 1 for goals. These invented scores establish no product improvement.
+
+For consenting research traffic enable REPLAY_SNAPSHOTS briefly. Use eval/export-goals.sql to extract actual impressions with position and outcome. Run the same command with the export path. Candidate recall measures inclusion of the observed positive song, not recall for unobserved alternatives. Logged policy bias remains. Train eval/train_ranker.py only on the earlier split after auditing labels and provenance. Use --shadow only with an independently trained artifact that predates the holdout. No real training or experiment has run.
+
+Proposed experiment for review with B: freeze assignment using the low bit of the first eight hexadecimal digits of SHA-256 of goal-v1 plus the account ID. Compare existing weights and goal weights 1:1 for the same eligible requests. Count the first unique impression per account, qualifying at 80% duration or explicit completion within 24 hours. Exclude playback failures from qualification and report them separately per impression. At a planning baseline of 50%, a five-point absolute effect, two-sided 5% significance and 80% power require approximately 1,568 independent accounts per arm by normal approximation. Target 1,600 per arm. Stop after 28 days or the sample cap. Treat an undersized run as inconclusive. Keep the experiment off until verified exposure joins and sufficient traffic exist. Pause on a one-point absolute playback failure increase or a privacy incident. Consider another model only after the logistic baseline shows a reproducible held-out limitation.

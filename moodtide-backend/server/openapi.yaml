@@ -4133,21 +4133,62 @@ paths:
                 enabled: false
                 city: null
                 card: null
+  /api/wellbeing/assess:
+    post:
+      summary: Route an explicit support request without storing it
+      operationId: assessSupport
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example: {safety: safe, preference: friend}
+      responses:
+        "200":
+          description: Support plan or safety follow-up
+          content:
+            application/json:
+              example: {route: TALK_TO_FRIEND, actions: [TRUSTED_PERSON, RESOURCES], safety_triggered: false, reason_code: REQUESTED_CONNECTION}
+  /api/support/chat:
+    post:
+      summary: Suggest a short activity for consenting adult users
+      operationId: supportChat
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example: {message: I need a break, previous: []}
+      responses:
+        "200":
+          description: Template response or shared safety route
+          content:
+            application/json:
+              example: {route: SELF_CARE, activity_id: PAUSE, actions: [PAUSE, GROUNDING], reply: Would you like to pause for a moment?}
+        "429": {description: Account budget reached}
+        "503": {description: Chat disabled}
   /api/next:
     post:
       tags:
         - Suggestions
       summary: 4-stage Next Song Brain autoplay prediction (A65)
       operationId: postNextSongBrain
+      description: Optional goal applies to one request. Changing it replaces future queue entries after the current track. Omit or send null to clear.
       security:
         - bearerAuth: []
       requestBody:
         required: true
         content:
           application/json:
+            schema:
+              type: object
+              properties:
+                goal: {type: string, nullable: true, enum: [match, settle, lift, focus, null]}
+                support_handoff: {type: boolean}
             example:
               current_song_id: dev_s_01
               session_id: sess_demo
+              goal: settle
       responses:
         "200":
           description: OK

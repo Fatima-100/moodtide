@@ -22,6 +22,7 @@ function feedbackTransaction() {
     release() {},
     async query(sql, values = []) {
       statements.push(sql);
+      if (/count\(\*\) AS n FROM Listening_History/i.test(sql)) return {rows:[{n:1}]};
       if (/FROM suggestions s\s+JOIN suggestion_batches b/i.test(sql)) {
         assert.match(sql, /b\.user_id = \$2 AND s\.song_id = \$3/);
         const found = suggestions.find((s) => s.id === values[0] && s.user === values[1] && s.song === values[2]);
@@ -32,7 +33,7 @@ function feedbackTransaction() {
         const found = suggestions.find((s) => s.id === values[0] && s.user === values[1]);
         return { rows: found ? [{ decision_id: found.id, chosen_song_id: found.song, outcome: 'pending', explore_mode: 'fixed' }] : [] };
       }
-      if (/FROM user_profile/i.test(sql)) return { rows: [{ history_paused: true }] };
+      if (/FROM user_profile/i.test(sql)) return { rows: [{ history_paused: false, habit_learning_enabled: true }] };
       if (/SELECT d.decision_id, s.duration_sec/i.test(sql)) {
         const found = suggestions.find((s) => s.id === values[0] && s.user === values[1]);
         return { rows: found ? [{ decision_id: found.id, duration_sec: 200 }] : [] };

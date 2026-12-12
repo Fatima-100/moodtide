@@ -1,0 +1,37 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: moodtide
+      POSTGRES_DB: moodtide
+      POSTGRES_PASSWORD: local-fixture-only
+    tmpfs: [/var/lib/postgresql/data]
+    volumes:
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - ./db/dev:/fixtures:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U moodtide"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+  seed:
+    image: pgvector/pgvector:pg16
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      PGPASSWORD: local-fixture-only
+    volumes:
+      - ./db:/fixtures:ro
+    command: [psql, -h, db, -U, moodtide, -v, ON_ERROR_STOP=1, -f, /fixtures/dev/dev_sample_data.sql, -f, /fixtures/dev/ci_tracks.sql, -f, /fixtures/init/26_phase3_a101_song_language.sql]
+  api:
+    build: ./moodtide-backend/server
+    ports: ["127.0.0.1:4400:4000"]
+    environment:
+      DB_SERVER: db
+      DB_NAME: moodtide
+      DB_USER: moodtide
+      DB_PASSWORD: local-fixture-only
+      SUPPORT_CHAT: "true"
+      SUPPORT_EXTERNAL: "false"
+    depends_on:
+      seed: {condition: service_completed_successfully}

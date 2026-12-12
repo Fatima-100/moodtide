@@ -1,3 +1,4 @@
+import { goalScore } from './goals.js';
 // The Next Song Brain (tasks A65 & A66):
 //   POST /api/next                       -> 4-stage next-song predictor with autoplay safeguards & decision log
 //   POST /api/next/:decisionId/outcome   -> records real outcome (completed, quick_skip, skip, liked) & updates bandit
@@ -18,7 +19,8 @@ import {
   resolveExploreRate,
   updateBandit,
 } from './adaptive-explore.js';
-import { loadRankerModel, pickRankerCohort, scoreLearned } from './ranker.js';
+
+import { learningPolicy } from './privacy-policy.js';
 
 export const MODEL_VERSION = 'brain_v1_weighted';
 export const LOW_CONFIDENCE_THRESHOLD = 0.40;
@@ -105,8 +107,8 @@ export function classifyOutcome({ completed = false, listenedSec = 0, durationSe
 
 export async function getFeedbackDecision(tx, userId, decisionId, songId = null) {
   const [row] = await query(
-    `SELECT decision_id, outcome, explore_mode, bandit_arm, intent, time_bucket, chosen_song_id
-     FROM next_decisions WHERE decision_id = @d AND user_id = @u`,
+    `SELECT decision_id, outcome, playback_failed, play_recorded, explore_mode, bandit_arm, intent, time_bucket, chosen_song_id
+     FROM next_decisions WHERE decision_id = @d AND user_id = @u FOR UPDATE`,
     { d: decisionId, u: userId }, tx
   );
   if (!row || (songId != null && row.chosen_song_id !== songId)) {
@@ -120,23 +122,34 @@ export async function getFeedbackDecision(tx, userId, decisionId, songId = null)
  * Safe to call inside a transaction or standalone.
  */
 export async function resolveDecisionOutcome(tx, { userId, decisionId = null, songId = null, completed = false, listenedSec = 0, durationSec = 0, liked = false }) {
+  if (!tx) {
+    return withTx((client) => resolveDecisionOutcome(client, { userId, decisionId, songId, completed, listenedSec, durationSec, liked }));
+  }
   let row;
   if (decisionId != null) {
     row = await getFeedbackDecision(tx, userId, decisionId, songId);
   } else if (songId) {
     [row] = await query(
-      `SELECT decision_id, outcome, explore_mode, bandit_arm, intent, time_bucket, chosen_song_id
+      `SELECT decision_id, outcome, playback_failed, play_recorded, explore_mode, bandit_arm, intent, time_bucket, chosen_song_id
        FROM next_decisions
        WHERE user_id = @u AND chosen_song_id = @s AND outcome = 'pending'
          AND created_at >= now() - interval '2 hours'
-       ORDER BY created_at DESC LIMIT 1`,
+       ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
       { u: userId, s: songId }, tx
     );
   }
   if (!row) return null;
+  if (!(await learningPolicy(userId, tx)).learning) {
+    return { decision_id: row.decision_id, outcome: row.outcome, learning_paused: true };
+  }
 
+  if (row.playback_failed) return { decision_id: row.decision_id, outcome: row.outcome, playback_failed: true };
   const outcome = classifyOutcome({ completed, listenedSec, durationSec, liked });
   const prevOutcome = row.outcome;
+  // Completed decisions cannot regress. A later like may upgrade any outcome.
+  if (prevOutcome === 'liked' || (prevOutcome === 'completed' && outcome !== 'liked') || prevOutcome === outcome) {
+    return { decision_id: row.decision_id, outcome: prevOutcome };
+  }
   const success = outcome === 'completed' || outcome === 'liked';
 
   await query(
@@ -158,6 +171,8 @@ export async function resolveDecisionOutcome(tx, { userId, decisionId = null, so
 }
 
 const nextRequestSchema = z.object({
+  goal: z.enum(['match','settle','lift','focus']).nullish(),
+  support_handoff: z.boolean().optional(),
   current_song_id: z.string().trim().min(1).max(100).optional().nullable(),
   session_id: z.string().trim().min(1).max(64).optional().nullable(),
   exclude_song_ids: z.array(z.string().trim().min(1).max(100)).max(30).optional().default([]),
@@ -180,6 +195,13 @@ nextBrainRouter.post('/', wrap(async (req, res) => {
   const userId = req.user.id;
   const { current_song_id: currentSongId = null, session_id: sessionId = null, exclude_song_ids: excludeIds } = parsed.data;
 
+  const goal = process.env.GOAL_RANKING === 'false' ? null : parsed.data.goal ?? null;
+  if (parsed.data.support_handoff) {
+    const [allowed] = await query(`SELECT 1 FROM wellbeing_consent c LEFT JOIN user_profile p USING(user_id)
+      WHERE c.user_id=@u AND c.age_18_confirmed AND c.use_for_calmer_music
+      AND p.age_band IS DISTINCT FROM 'under_18'`, {u:userId});
+    if (!allowed || goal !== 'settle') throw new HttpError(403, 'Music handoff unavailable');
+  }
   // 1. Read-only lookups on the pool (parallel across pooled connections, avoiding single-tx pipelining)
   const [nowInfo, currentSong, [prof], [userRow], recentHist, sessionQuickSkips] = await Promise.all([
     loadUserNow(userId),
@@ -247,7 +269,30 @@ nextBrainRouter.post('/', wrap(async (req, res) => {
 
     const libraryOnly = !!prof?.autoplay_library_only;
     const candidatesRaw = await query(
-      `SELECT s.song_id, s.title, s.duration_sec, s.audio_url, s.source, s.external_id,
+      `WITH eligible AS MATERIALIZED (
+        SELECT s.song_id,s.artist_id,s.language,s.popularity,f.energy,ss.state_key
+        FROM songs s LEFT JOIN song_features f USING(song_id) LEFT JOIN song_state ss USING(song_id)
+        WHERE s.is_active AND s.content_type=@ct AND s.song_id <> ALL(@excluded::text[])
+        AND (s.source='demo' OR NULLIF(s.audio_url,'') IS NOT NULL OR (s.source='audius' AND NULLIF(s.external_id,'') IS NOT NULL))
+        AND NOT EXISTS (SELECT 1 FROM user_dislikes d WHERE d.user_id=@u AND d.target_type='song'
+          AND d.target_id=s.song_id AND d.expires_at>now())
+        AND COALESCE((SELECT stars FROM ratings r WHERE r.user_id=@u AND r.song_id=s.song_id
+          ORDER BY rated_at DESC,rating_id DESC LIMIT 1),3)>2
+        AND (NOT @libOnly OR EXISTS (SELECT 1 FROM ratings r WHERE r.user_id=@u AND r.song_id=s.song_id AND r.stars>=4)
+          OR EXISTS (SELECT 1 FROM playlist_songs ps JOIN playlists p USING(playlist_id) WHERE p.user_id=@u AND ps.song_id=s.song_id))
+      ), shortlist AS (
+        (SELECT song_id FROM eligible ORDER BY popularity DESC,song_id LIMIT 75)
+        UNION (SELECT e.song_id FROM eligible e JOIN song_genres g USING(song_id) JOIN user_taste_profile t USING(genre_id)
+          WHERE t.user_id=@u ORDER BY t.affinity_score DESC,e.popularity DESC,e.song_id LIMIT 40)
+        UNION (SELECT e.song_id FROM eligible e JOIN user_artist_affinity a USING(artist_id) WHERE a.user_id=@u ORDER BY a.score DESC,e.song_id LIMIT 30)
+        UNION (SELECT e.song_id FROM eligible e JOIN user_language_profile l USING(language) WHERE l.user_id=@u ORDER BY l.weight DESC,e.song_id LIMIT 30)
+        UNION (SELECT song_id FROM eligible WHERE state_key=ANY(@states::text[]) ORDER BY popularity DESC,song_id LIMIT 30)
+        UNION (SELECT song_id FROM eligible ORDER BY abs(energy-@target::numeric),song_id LIMIT 40)
+        UNION (SELECT e.song_id FROM eligible e JOIN song_tags t USING(song_id) JOIN tag_mood_map m USING(tag)
+          WHERE m.mood=@mood ORDER BY t.weight*m.weight DESC,e.song_id LIMIT 25)
+        UNION (SELECT song_id FROM eligible ORDER BY md5(song_id || @u || CURRENT_DATE::text) LIMIT 20)
+      )
+      SELECT s.song_id, s.title, s.duration_sec, s.audio_url, s.source, s.external_id,
               s.region, s.content_type, s.popularity, s.artist_id,
               a.name AS artist_name, al.cover_url,
               f.energy, f.happiness, f.tempo, f.danceability, f.acousticness,
@@ -262,17 +307,12 @@ nextBrainRouter.post('/', wrap(async (req, res) => {
          FROM song_genres sg JOIN genres g ON g.genre_id = sg.genre_id
          WHERE sg.song_id = s.song_id ORDER BY g.genre_id LIMIT 1
        ) gx ON true
-       WHERE s.is_active = true
-         AND s.content_type = @ct
-         AND (@libOnly = false OR EXISTS (
-           SELECT 1 FROM ratings r WHERE r.user_id = @u AND r.song_id = s.song_id AND r.stars >= 4
-           UNION ALL
-           SELECT 1 FROM playlist_songs ps JOIN playlists pl ON pl.playlist_id = ps.playlist_id
-           WHERE pl.user_id = @u AND ps.song_id = s.song_id
-         ))
-       ORDER BY s.popularity DESC, s.song_id ASC
-       LIMIT 200`,
-      { ct: contentType, libOnly: libraryOnly, u: userId }, tx
+       JOIN shortlist shortlist_ids ON shortlist_ids.song_id=s.song_id
+       ORDER BY s.popularity DESC,s.song_id LIMIT 290`,
+      { ct: contentType, libOnly: libraryOnly, u: userId, excluded: [...excludeIds,currentSongId].filter(Boolean),
+        states: [...trans.probs].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([key])=>key),
+        target: goal==='focus' ? 0.32 : Number(currentSong?.energy ?? 0.5)+(goal==='lift'?0.12:goal==='settle'?-0.12:0),
+        mood: nowInfo.mood ?? 'calm' }, tx
     );
 
     if (!candidatesRaw.length) {
@@ -297,10 +337,7 @@ nextBrainRouter.post('/', wrap(async (req, res) => {
     const regionPref = userRow?.region_pref ?? 'all';
     const allowStatusPrior = prof?.age_band !== 'under_18' && !!prof?.personalise_with_status && prof?.relationship_status !== 'prefer_not_to_say';
 
-    const rankerModel = loadRankerModel();
-    const activeModelVersion = pickRankerCohort(userId, !!rankerModel);
-
-    // 2. Score all candidates on the 8 features (weighted sum vs pure-JS learned ranker A/B)
+    const activeModelVersion = goal ? 'goal_v1' : MODEL_VERSION;
     const scored = pool.map((s) => {
       const gid = s.genre_id ?? 'gen_1';
       const stKey = s.state_key ?? stateKey(gid, s.energy ?? 0.5, s.tempo ?? 100);
@@ -335,13 +372,16 @@ nextBrainRouter.post('/', wrap(async (req, res) => {
         skip_risk: skipRisk,
         signup_prior: +signupPrior.toFixed(3),
       };
-      const score = activeModelVersion === 'ranker_v1'
-        ? scoreLearned(features, rankerModel)
-        : scoreCandidate(features);
+      const {fit,code} = goalScore(goal,s,currentSong?.energy,moodFit);
+      const baseline = scoreCandidate(features);
+      const score = goal ? +(baseline*0.58+fit*0.42).toFixed(4) : baseline;
+      features.goal_fit = fit;
+      features.reason_code = code;
       return {
         ...s,
         state_key: stKey,
         features,
+        baseline,
         score,
         is_exploration: topGenres.size > 0 && !topGenres.has(gid),
       };
@@ -351,14 +391,19 @@ nextBrainRouter.post('/', wrap(async (req, res) => {
     const resolved = resolveExploreRate({ state: exploreState, arms, realPlays });
     const finalExploreRate = applyIntentRule(resolved, intentResult);
     const picked = selectNextSong(scored, { exploreRate: finalExploreRate });
-    const reason = buildNextReason(picked.chosen, {
+    const reason = goal ? ({
+      MOOD_PROXIMITY:'Selected for closeness to your mood', LOW_STIMULATION:'Selected for a steady focus session',
+      ENERGY_UP_TARGET:'Aiming for a gradual lift in energy', ENERGY_DOWN_TARGET:'Aiming for a gradual drop in energy',
+      NEUTRAL_FALLBACK:'Selected using available music preferences'
+    })[picked.chosen.features.reason_code] : buildNextReason(picked.chosen, {
       isExploration: picked.isExploration,
       intent: intentResult.intent,
       timeBucket,
     });
 
     // 4. Persist decision & intent log
-    const decisionId = newId('dec');
+    const policy = await learningPolicy(userId, tx);
+    const decisionId = policy.learning ? newId('dec') : null;
     const top10 = scored.slice(0, 10).map((c) => ({
       song_id: c.song_id,
       score: c.score,
@@ -366,17 +411,20 @@ nextBrainRouter.post('/', wrap(async (req, res) => {
       state_key: c.state_key,
     }));
 
-    await query(
+    if (policy.learning) await query(
       `INSERT INTO next_decisions (
          decision_id, user_id, session_id, current_song_id, chosen_song_id, chosen_state,
          chosen_artist_id, content_type, is_exploration, explore_rate, explore_mode, bandit_arm,
-         intent, time_bucket, confidence, model_version, reason, features, candidates_top10, created_at
+         intent, time_bucket, confidence, model_version, reason, features, candidates_top10, goal, replay_candidates, created_at
        ) VALUES (
          @id, @u, @sid, @cur, @chosen, @st, @art, @ct, @isExp, @er, @mode, @arm,
-         @intent, @tb, @conf, @mv, @reason, @feat::jsonb, @top10::jsonb, now()
+         @intent, @tb, @conf, @mv, @reason, @feat::jsonb, @top10::jsonb, @goal, @replay::jsonb, now()
        )`,
       {
-        id: decisionId,
+        id: decisionId, goal,
+        replay: process.env.REPLAY_SNAPSHOTS === 'true' && goal ? JSON.stringify(scored.map(c => ({
+          id:c.song_id, popularity:Number(c.popularity), baseline:c.baseline, goal_score:c.score, features:c.features
+        }))) : null,
         u: userId,
         sid: sessionId,
         cur: currentSongId,
@@ -398,7 +446,7 @@ nextBrainRouter.post('/', wrap(async (req, res) => {
       },
       tx
     );
-    await logIntent(tx, userId, sessionId, intentResult, intentSignals);
+    if (policy.learning) await logIntent(tx, userId, sessionId, intentResult, intentSignals);
 
     const shapeSong = (s) => ({
       song_id: s.song_id,
@@ -419,6 +467,7 @@ nextBrainRouter.post('/', wrap(async (req, res) => {
 
     return {
       decision_id: decisionId,
+      goal, reason_code: picked.chosen.features.reason_code,
       next_song: shapeSong(picked.chosen),
       alternates: picked.alternates.map(shapeSong),
       reason,

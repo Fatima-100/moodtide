@@ -1,3 +1,4 @@
+import { safetyResponse } from './support-routing.js';
 // Adaptive AI Mood Conversation Engine (tasks A71 & A72):
 //   POST /api/mood/conversation/start        -> starts 3-5 question adaptive session
 //   POST /api/mood/conversation/:id/answer   -> applies 4D delta, checks safety, returns next question or result
@@ -227,7 +228,9 @@ moodConversationRouter.post('/:id/answer', wrap(async (req, res) => {
 
   if (!skipped && answer_value != null && answer_value !== '') {
     if (question.answer_type === 'text') {
-      const scored = await scoreFreeText(String(answer_value));
+      const safety = safetyResponse({text:String(answer_value)});
+      if (safety) return res.json({...safety,done:true});
+      const scored = await scoreFreeText(String(answer_value),false);
       if (scored.safety_triggered) {
         // Safety path: stop immediately, do NOT log to analytics
         return res.json({ safety_triggered: true, done: true });
@@ -256,7 +259,8 @@ moodConversationRouter.post('/:id/answer', wrap(async (req, res) => {
   await query(
     `INSERT INTO question_answers (answer_id, session_id, user_id, question_id, answer_value, skipped, created_at)
      VALUES (@aid, @sid, @u, @q, @val::jsonb, @sk, now())`,
-    { aid: newId('qan'), sid: sessionId, u: userId, q: question_id, val: JSON.stringify({ value: answer_value ?? null }), sk: !!skipped }
+    { aid: newId('qan'), sid: sessionId, u: userId, q: question_id,
+      val: skipped || question.answer_type === 'text' ? '{}' : JSON.stringify({ value: answer_value ?? null }), sk: !!skipped }
   );
 
   const answeredCount = prevAnswers.length + 1;

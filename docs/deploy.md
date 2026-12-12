@@ -1,4 +1,6 @@
-# Deploying MoodTide (Release 1)
+# Deploying MoodTide
+
+See [backend verification and rollback](backend-verification.md) for the goal and support release.
 
 The backend runs on **Render** (Node web service) and the database on **Neon** (Postgres). Both are in the Singapore region. The frontend is deployed separately by Person B and talks to the backend over HTTPS.
 
@@ -12,7 +14,7 @@ The backend runs on **Render** (Node web service) and the database on **Neon** (
 
 ## 2. Load the schema and seed
 
-Run every file in `db/init/` in order against Neon (`01_schema.sql` through `08_plans.sql`). Result: 9 files, 37 tables, no errors.
+On a fresh database, run all db/init SQL files in lexical order through 28_goals_support.sql. On an existing database apply only the missing migrations. Never rerun 01_schema.sql on an existing database. Keep db/dev fixtures out of production.
 
 ```powershell
 $NEON = (Read-Host "Paste the Neon connection string").Trim().Trim("'", '"')

@@ -3,3 +3,4 @@
 !package-lock.json
 !src
 !openapi.yaml
+!models/ranker_v1.json

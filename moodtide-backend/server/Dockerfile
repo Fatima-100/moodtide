@@ -4,6 +4,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 COPY src ./src
+COPY models/ranker_v1.json ./models/ranker_v1.json
+RUN node -e "for (const f of ['./src/resources.json','./models/ranker_v1.json']) require(f)"
 COPY openapi.yaml ./
 USER node
 EXPOSE 4000

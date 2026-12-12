@@ -21,6 +21,7 @@ async function newUser(name) {
     password: 'b13-test-password',
   });
   assert.equal(res.status, 201, JSON.stringify(res.body));
+  await query('INSERT INTO user_profile(user_id,habit_learning_enabled) VALUES(@u,true) ON CONFLICT(user_id) DO UPDATE SET habit_learning_enabled=true',{u:res.body.user.user_id});
   return { token: res.body.token, id: res.body.user.user_id };
 }
 

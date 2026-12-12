@@ -12,7 +12,7 @@
 //   DELETE /api/wellbeing/data                  -> one-tap delete all wellbeing data
 import { Router } from 'express';
 import { z } from 'zod';
-import { query } from './db.js';
+import { query, withTx } from './db.js';
 import { HttpError, newId, wrap } from './util.js';
 import { getSafetyResources, isSafetyTriggered, loadVerifiedDirectory } from './safety.js';
 
@@ -177,6 +177,7 @@ export function selectKindnessSuggestions({ mood = 'calm', wellbeingBand = null,
 }
 
 const consentSchema = z.object({
+  external_processing: z.boolean().optional().default(false),
   age_18_confirmed: z.boolean(),
   keep_raw_answers: z.boolean().optional().default(false),
   use_for_calmer_music: z.boolean().optional().default(false),
@@ -222,15 +223,16 @@ wellbeingRouter.post('/consent', wrap(async (req, res) => {
   const effective18 = prof?.age_band === 'under_18' ? false : parsed.data.age_18_confirmed;
 
   const [row] = await query(
-    `INSERT INTO wellbeing_consent (user_id, age_18_confirmed, keep_raw_answers, use_for_calmer_music, consented_at, updated_at)
-     VALUES (@u, @a18, @raw, @calm, now(), now())
+    `INSERT INTO wellbeing_consent (user_id, age_18_confirmed, keep_raw_answers, use_for_calmer_music, external_processing, consent_version, consented_at, updated_at)
+     VALUES (@u, @a18, @raw, @calm, @external, 2, now(), now())
      ON CONFLICT (user_id) DO UPDATE SET
+       external_processing = EXCLUDED.external_processing, consent_version = 2,
        age_18_confirmed = EXCLUDED.age_18_confirmed,
        keep_raw_answers = EXCLUDED.keep_raw_answers,
        use_for_calmer_music = EXCLUDED.use_for_calmer_music,
        updated_at = now()
      RETURNING *`,
-    { u: req.user.id, a18: effective18, raw: parsed.data.keep_raw_answers, calm: parsed.data.use_for_calmer_music }
+    { u: req.user.id, a18: effective18, external: effective18 && parsed.data.external_processing, raw: parsed.data.keep_raw_answers, calm: parsed.data.use_for_calmer_music }
   );
   res.status(201).json({ consented: true, ...row, disclaimer: DISCLAIMER });
 }));
@@ -277,14 +279,15 @@ wellbeingRouter.post('/questionnaire', wrap(async (req, res) => {
   }
   const userId = req.user.id;
   const [consent] = await query('SELECT * FROM wellbeing_consent WHERE user_id = @u', { u: userId });
-  if (!consent || !consent.age_18_confirmed) {
+  const [currentProfile] = await query('SELECT age_band FROM user_profile WHERE user_id=@u',{u:userId});
+  if (!consent || !consent.age_18_confirmed || currentProfile?.age_band === 'under_18') {
     throw new HttpError(403, 'Level 2 questionnaires require opt-in consent and confirmation that you are 18 or older');
   }
 
   const scored = scoreStandardQuestionnaire(parsed.data);
   if (scored.safety_triggered) {
     // Hard safety path: return calm resources immediately, zero analytics/check logging
-    return res.status(200).json(getSafetyResources(parsed.data.country || 'PK'));
+    return res.status(200).json({ ...getSafetyResources(parsed.data.country || 'INTL'), reason_code:'ITEM_9_FOLLOW_UP', follow_up:'Are you in immediate danger or thinking about hurting yourself right now?' });
   }
 
   const checkId = newId('wbc');
@@ -376,8 +379,12 @@ wellbeingRouter.get('/export', wrap(async (req, res) => {
 
 wellbeingRouter.delete('/data', wrap(async (req, res) => {
   const userId = req.user.id;
-  const deletedChecks = await query('DELETE FROM wellbeing_checks WHERE user_id = @u RETURNING check_id', { u: userId });
-  await query('DELETE FROM wellbeing_suggestion_prefs WHERE user_id = @u', { u: userId });
-  await query('DELETE FROM wellbeing_consent WHERE user_id = @u', { u: userId });
+  const deletedChecks = await withTx(async tx => {
+    await query('DELETE FROM support_usage WHERE user_id=@u',{u:userId},tx);
+    const rows = await query('DELETE FROM wellbeing_checks WHERE user_id = @u RETURNING check_id', { u: userId }, tx);
+    await query('DELETE FROM wellbeing_suggestion_prefs WHERE user_id = @u', { u: userId }, tx);
+    await query('DELETE FROM wellbeing_consent WHERE user_id = @u', { u: userId }, tx);
+    return rows;
+  });
   res.json({ ok: true, deleted_checks: deletedChecks.length });
 }));

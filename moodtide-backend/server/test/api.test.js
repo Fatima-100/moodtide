@@ -45,6 +45,7 @@ describe('MoodTide API', () => {
     // cohort B (mood-aware) makes the check-in test predictable
     await query("UPDATE users SET experiment_group = 'B' WHERE email = @e", { e: email });
     [{ user_id: userId }] = await query('SELECT user_id FROM users WHERE email = @e', { e: email });
+    await query('INSERT INTO user_profile(user_id,habit_learning_enabled) VALUES(@u,true) ON CONFLICT(user_id) DO UPDATE SET habit_learning_enabled=true',{u:userId});
   });
 
   test('2. login with the right password returns a token', async () => {

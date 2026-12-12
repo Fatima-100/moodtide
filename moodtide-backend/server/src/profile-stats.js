@@ -1,3 +1,4 @@
+import { learningPolicy } from './privacy-policy.js';
 // Taste & Behaviour Profile API, Listening Styles, Weekly Insight & Song Journal (task A68):
 //   GET    /api/profile/stats             -> 30-day music metrics, top genres/artists, mood map, 24h curve
 //   GET    /api/profile/styles            -> playful, evidence-based, non-devotional listening style cards
@@ -183,6 +184,7 @@ profileStatsRouter.get('/stats', wrap(async (req, res) => {
 // GET /api/profile/styles -> compute, persist & return non-hidden listening styles
 profileStatsRouter.get('/styles', wrap(async (req, res) => {
   const userId = req.user.id;
+  if (!(await learningPolicy(userId)).learning) return res.json({ styles: [], hidden_count: 0 });
   const [[metrics], existingRows] = await Promise.all([
     query('SELECT * FROM user_music_metrics(@u)', { u: userId }),
     query('SELECT style_key, hidden FROM user_styles WHERE user_id = @u', { u: userId }),

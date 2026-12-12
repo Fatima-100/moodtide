@@ -32,6 +32,7 @@ describe('POST /api/mood/correct', () => {
     assert.equal(reg.status, 201, JSON.stringify(reg.body));
     token = reg.body.token;
     userId = reg.body.user.user_id;
+    await query('INSERT INTO user_profile(user_id,habit_learning_enabled) VALUES(@u,true) ON CONFLICT(user_id) DO UPDATE SET habit_learning_enabled=true',{u:userId});
     await query("UPDATE users SET experiment_group = 'B' WHERE user_id = @u", { u: userId });
 
     const checkin = await as(request(app).post('/api/checkins')).send({ mood: 'energetic', energy: 5 });

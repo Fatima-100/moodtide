@@ -1,3 +1,4 @@
+import { learningPolicy } from './privacy-policy.js';
 import { Router } from 'express';
 import { query, withTx } from './db.js';
 import { createSignedRead, SIGNED_READ_TTL_SEC } from './storage.js';
@@ -262,6 +263,7 @@ api.post('/plays', validateBody(playSchema), wrap(async (req, res) => {
   if (!req.body?.songId) throw new HttpError(400, 'songId required');
   const out = await withTx(async (tx) => {
     const rec = await engine.recordPlay(tx, req.user.id, req.body);
+    if (rec.ignored || !(await learningPolicy(req.user.id,tx)).learning) return rec;
     // A105: strong dislike on quick skip (< 10s)
     if (!req.body.completed && Number(req.body.listenedSec || 0) < 10) {
       await recordStrongSkipDislike(req.user.id, req.body.songId, tx);

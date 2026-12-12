@@ -1,0 +1,116 @@
+{
+  "notice": "Verify every helpline number directly from official government or NGO websites before public launch. Never rely on unverified numbers.",
+  "default_country": "PK",
+  "countries": {
+    "PK": {
+      "country_name": "Pakistan",
+      "emergency_number": "1122",
+      "helplines": [
+        {
+          "name": "Rescue 1122 Emergency Services",
+          "phone": "1122",
+          "hours": "24/7",
+          "languages": [
+            "Urdu",
+            "English"
+          ],
+          "source_url": "https://www.rescue.gov.pk/",
+          "last_verified_date": "2026-12-05",
+          "note": "Official emergency response across Pakistan",
+          "region": "PK",
+          "service_type": "emergency"
+        },
+        {
+          "name": "Umang Mental Health Helpline (verify current number before launch)",
+          "phone": "0311-7786264",
+          "hours": "24/7",
+          "languages": [
+            "Urdu",
+            "English"
+          ],
+          "source_url": "https://www.umang.com.pk/",
+          "last_verified_date": "2026-12-05",
+          "note": "Confirm active status on umang.com.pk before live deployment",
+          "region": "PK",
+          "service_type": "support"
+        }
+      ]
+    },
+    "INTL": {
+      "country_name": "International",
+      "emergency_number": "Local emergency number",
+      "helplines": [
+        {
+          "name": "Find A Helpline (International Directory)",
+          "phone": null,
+          "hours": "24/7",
+          "languages": [
+            "Multiple"
+          ],
+          "source_url": "https://findahelpline.com/",
+          "last_verified_date": "2026-12-05",
+          "note": "Free, confidential support directory worldwide",
+          "region": "INTL",
+          "service_type": "support"
+        }
+      ]
+    }
+  },
+  "version": "2026-12-12.1",
+  "directory": {
+    "notice": "Sample academic prototype directory. Replace with verified local partner professionals before any real public launch.",
+    "entries": [
+      {
+        "id": "dir_sample_1",
+        "name": "Dr. Ayesha Siddiqui (Sample Demo Entry)",
+        "role": "Clinical Psychologist",
+        "city": "Lahore",
+        "languages": [
+          "Urdu",
+          "English"
+        ],
+        "mode": [
+          "In-person",
+          "Online"
+        ],
+        "booking_url": "https://example.org/book-sample-lahore",
+        "contact_email": "demo-counsellor@example.org",
+        "is_sample": true
+      },
+      {
+        "id": "dir_sample_2",
+        "name": "Saad Mahmood, MS Counselling (Sample Demo Entry)",
+        "role": "Student & Young Adult Counsellor",
+        "city": "Karachi",
+        "languages": [
+          "Urdu",
+          "English"
+        ],
+        "mode": [
+          "Online"
+        ],
+        "booking_url": "https://example.org/book-sample-karachi",
+        "contact_email": "demo-karachi@example.org",
+        "is_sample": true
+      },
+      {
+        "id": "dir_sample_3",
+        "name": "Dr. Hina Tariq (Sample Demo Entry)",
+        "role": "Psychiatrist & Wellbeing Specialist",
+        "city": "Islamabad",
+        "languages": [
+          "Urdu",
+          "English",
+          "Punjabi"
+        ],
+        "mode": [
+          "In-person",
+          "Online"
+        ],
+        "booking_url": "https://example.org/book-sample-islamabad",
+        "contact_email": "demo-islamabad@example.org",
+        "is_sample": true
+      }
+    ]
+  }
+}

@@ -15,6 +15,12 @@ export class HttpError extends Error {
 
 /** Append-only audit trail (the "trigger" part of the old mock engine). */
 export function audit(tx, userId, table, recordId, action, oldData = null, newData = null) {
+  // Sensitive content belongs only in its explicit, user-controlled storage.
+  // Keep operational metadata for these operations without copying payloads.
+  if (/mood|wellbeing|question|journal|playlist/i.test(table)) {
+    oldData = null;
+    newData = null;
+  }
   return query(
     `INSERT INTO Audit_Log (log_id, user_id, table_name, record_id, action, old_data, new_data, changed_at)
      VALUES (@id, @u, @t, @r, @a, @o, @n, now())`,

@@ -157,7 +157,7 @@ async function callLLMJson(systemPrompt, userPrompt) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ parts: [{ text: `${systemPrompt}\n\nInput: ${userPrompt}\nRespond with strict JSON only.` }] }],
-          generationConfig: { responseMimeType: 'application/json' },
+          generationConfig: { maxOutputTokens: 256, responseMimeType: 'application/json' },
         }),
       });
       if (!res.ok) return null;
@@ -177,6 +177,7 @@ async function callLLMJson(systemPrompt, userPrompt) {
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model,
+          max_tokens: 256,
           response_format: { type: 'json_object' },
           messages: [
             { role: 'system', content: systemPrompt },
@@ -197,11 +198,12 @@ async function callLLMJson(systemPrompt, userPrompt) {
   }
 }
 
-export async function scoreFreeText(text) {
+export async function scoreFreeText(text, external = true) {
   if (detectCrisisKeywords(text)) {
     return { safety_triggered: true, ai_assisted: false };
   }
   const clean = stripPII(text);
+  if (!external) return {...scoreFreeTextRuleBased(clean),safety_triggered:false};
   const raw = await callLLMJson(
     'Map this short mood sentence to JSON with numeric fields pleasantness, arousal, stress, social each in [-1, 1].',
     clean
@@ -213,8 +215,9 @@ export async function scoreFreeText(text) {
   return { ...scoreFreeTextRuleBased(clean), safety_triggered: false };
 }
 
-export async function parsePlaylistPrompt(prompt) {
+export async function parsePlaylistPrompt(prompt, external = true) {
   const clean = stripPII(prompt);
+  if (!external) return parsePlaylistPromptRuleBased(clean);
   const raw = await callLLMJson(
     'Extract playlist intent as JSON: { target_mood (happy|calm|sad|energetic|stressed), target_energy (0..1), genres (string[]), region (all|pakistani|punjabi|asian|indian|korean|japanese|international), content_type (music|islamic), title (short title) }.',
     clean
@@ -224,4 +227,13 @@ export async function parsePlaylistPrompt(prompt) {
     if (parsed.success) return { ...parsed.data, ai_assisted: true };
   }
   return parsePlaylistPromptRuleBased(clean);
+}
+
+export async function chooseActivity(text) {
+  if (detectCrisisKeywords(text)) return null;
+  try {
+    const raw = await callLLMJson('Choose a pause or grounding activity. Return only {"activity":"PAUSE"} or {"activity":"GROUNDING"}.',stripPII(text));
+    const parsed = z.object({activity:z.enum(['PAUSE','GROUNDING'])}).strict().safeParse(raw);
+    return parsed.success ? parsed.data.activity : null;
+  } catch { return null; }
 }

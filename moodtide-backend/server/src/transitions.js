@@ -151,8 +151,9 @@ export async function computeTransitions(existingTx = null) {
                EXTRACT(HOUR FROM h.played_at AT TIME ZONE COALESCE(NULLIF(u.tz, ''), 'Asia/Karachi'))::int AS local_hour
         FROM listening_history h
         JOIN users u ON u.user_id = h.user_id
+        JOIN user_profile p ON p.user_id = h.user_id AND p.habit_learning_enabled AND NOT p.history_paused
         JOIN song_state ss ON ss.song_id = h.song_id
-        WHERE h.completed OR h.listened_sec >= 30
+        WHERE (h.completed OR h.listened_sec >= 30)
       ),
       pairs AS (
         SELECT user_id, state_key AS to_state, content_type, local_hour, played_at,
