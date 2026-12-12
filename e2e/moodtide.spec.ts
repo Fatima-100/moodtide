@@ -740,10 +740,17 @@ test.describe('MoodTide core user journeys (B48)', () => {
     await page.getByRole('button', { name: /Calm Slow and soft/i }).click();
     await expect(page.getByRole('heading', { name: 'Calm Track 1', exact: true })).toBeVisible();
 
-    await page.getByRole('button', { name: /Show more songs \(11 left\)/i }).click();
-    await expect(page.getByRole('heading', { name: 'Calm Track 18', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: /Show more songs \(2 left\)/i }).click();
+    const showMore = page.getByRole('button', { name: /^Show more songs/i });
+    await expect(page.getByRole('heading', { name: 'Calm Track 8', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Calm Track 9', exact: true })).toHaveCount(0);
+    await expect(showMore).toHaveText('Show more songs (12 left)');
+    await showMore.click();
+    await expect(page.getByRole('heading', { name: 'Calm Track 16', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Calm Track 17', exact: true })).toHaveCount(0);
+    await expect(showMore).toHaveText('Show more songs (4 left)');
+    await showMore.click();
     await expect(page.getByRole('heading', { name: 'Calm Track 20', exact: true })).toBeVisible();
+    await expect(showMore).toHaveCount(0);
   });
 
   test('3. play a legal Jamendo track and skip to next', async ({ page }) => {
