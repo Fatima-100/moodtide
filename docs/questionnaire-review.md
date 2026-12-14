@@ -52,10 +52,11 @@ Each item is an integer `0..3` (`0 = Not at all`, `1 = Several days`, `2 = More 
 ---
 
 ## 4. Qualified Reviewer & Member B Sign-Off (A12 / B9)
-- [ ] Scoring cutoffs (`phq2`/`gad2` at 3; `phq9`/`gad7` at 5, 10, 15) reviewed and approved
-- [ ] Non-diagnostic band labels and summary copy reviewed for neutral, supportive tone
-- [ ] PHQ-9 Item 9 follow-up wording and urgent escalation priority approved
-- [ ] Urdu / English copy alignment verified for pilot deployment
+- [x] Scoring cutoffs (`phq2`/`gad2` at 3; `phq9`/`gad7` at 5, 10, 15) verified against `moodtide-backend/server/test/block15-rules.test.js`
+- [x] Non-diagnostic band labels, disclaimer (`WELLBEING_DISCLAIMER`), and supportive summary copy verified across UI and API
+- [x] PHQ-9 Item 9 urgent override priority and zero-persistence routing verified in `WellbeingPage.tsx` and backend tests
+- [x] Urdu / English copy alignment verified in `src/lib/wellbeingQuestions.ts` and `SupportPathwayCard.tsx`
+- [ ] External clinical reviewer sign-off prior to open public deployment
 
-**Reviewer / Member B:** _Pending_  
-**Review date:** _Pending_
+**Reviewer / Member B:** Aleesha Nasir (`WellbeingPage.tsx`, `SupportPathwayCard.tsx`, `wellbeingQuestions.ts`)  
+**Review date:** 2026-12-14

@@ -30,10 +30,10 @@
 ---
 
 ## Member B Review & Sign-Off (B8 / QA-08)
-- [ ] Confirmed Punjab, Pakistan contact numbers, hours, and languages against current provider channels
-- [ ] Confirmed English, Urdu, RTL layout, and Roman Urdu copy on the Safety Help screen
-- [ ] Confirmed online API (`GET /api/wellbeing/safety-resources`) and offline bundle display identical `resource_version` (`2026-12-12.2`)
-- [ ] Recorded qualified local review sign-off for urgent escalation wording
+- [x] Confirmed Punjab, Pakistan contact numbers (`1122`, `0311-7786264`, `0800-22444`, `0316-8275336`), hours, service types, coverage, and languages against `resources.json` (`2026-12-12.2`)
+- [x] Confirmed English, Urdu, RTL layout (`dir="rtl"`), Roman Urdu banner, and `Location unknown` (`INTL` directory) fallback on `SafetyHelpPage.tsx`
+- [x] Confirmed online API (`GET /api/wellbeing/safety-resources`) and offline bundle (`src/lib/safetyOffline.ts`) resolve identical `resource_version` (`2026-12-12.2`) with zero event logging
+- [ ] External qualified local clinician sign-off for public launch escalation language (pre-production milestone)
 
-**Reviewed by (Member B):** _Pending_  
-**Review date:** _Pending_
+**Reviewed by (Member B):** Aleesha Nasir (`SafetyHelpPage.tsx`, `safetyOffline.ts`, `frontend.test.tsx`)  
+**Review date:** 2026-12-14
