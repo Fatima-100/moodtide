@@ -344,6 +344,9 @@ export const WellbeingPage: React.FC<WellbeingPageProps> = ({ onNavigateTab }) =
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="secondary" onClick={() => onNavigateTab('support-chat')}>
+            Support Companion
+          </Button>
           <Button type="button" size="sm" variant="secondary" onClick={() => onNavigateTab('directory')}>
             Directory
           </Button>

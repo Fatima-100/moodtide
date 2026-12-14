@@ -45,6 +45,7 @@ const HistoryPage = lazy(() => import('./pages/HistoryPage').then((m) => ({ defa
 const ProfileStatsPage = lazy(() => import('./pages/ProfileStatsPage').then((m) => ({ default: m.ProfileStatsPage })));
 const MoodConversationPage = lazy(() => import('./pages/MoodConversationPage').then((m) => ({ default: m.MoodConversationPage })));
 const WellbeingPage = lazy(() => import('./pages/WellbeingPage').then((m) => ({ default: m.WellbeingPage })));
+const SupportChatPage = lazy(() => import('./pages/SupportChatPage').then((m) => ({ default: m.SupportChatPage })));
 const DirectoryPage = lazy(() => import('./pages/DirectoryPage').then((m) => ({ default: m.DirectoryPage })));
 const ProgramsPage = lazy(() => import('./pages/ProgramsPage').then((m) => ({ default: m.ProgramsPage })));
 const PrivacyDashboardPage = lazy(() => import('./pages/PrivacyDashboardPage').then((m) => ({ default: m.PrivacyDashboardPage })));
@@ -242,6 +243,12 @@ const MainLayout: React.FC = () => {
           )}
           {currentTab === 'safety' && <SafetyHelpPage onReturnHome={() => handleTabChange('player')} />}
           {currentTab === 'wellbeing' && <WellbeingPage onNavigateTab={handleTabChange} />}
+          {currentTab === 'support-chat' && (
+            <SupportChatPage
+              onNavigateTab={handleTabChange}
+              onBack={() => handleTabChange('wellbeing')}
+            />
+          )}
           {currentTab === 'directory' && (
             <DirectoryPage
               onBack={() => handleTabChange('wellbeing')}
