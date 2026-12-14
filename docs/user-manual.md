@@ -106,3 +106,31 @@ MoodTide offers **Free** (daily limits on skips, suggestion refreshes, mood jour
 - **Privacy & Data Control Dashboard + Ethics Page:** Pause tracking, edit inferred styles, download your entire JSON export, delete wellbeing records, or delete your account cleanly. Read full plain-language commitments on **Privacy & Ethics** in the footer.
 - **Safe Social Layer:** Connect only with known friends via exact `@handle` lookup or 7-day QR invite links, exchange song requests and playlist shares in the **Sharing Inbox**, collaborate on playlists, send quiet **Mood Buddy** waves, share `/p/:slug` public playlists, and listen together in synced **Listening Rooms** (emoji reactions only).
 - **Admin Intelligence v2:** Authorized admins can inspect live 95% CI A/B comparison charts (`Weighted` vs `Learned`, `Fixed` vs `Adaptive` vs `Bandit`), Mood Conversation confirm rates, Sign-Up Ablation tables, Moderation Reports, and live English/Urdu Word Filters.
+
+---
+
+## 11. Listening Goals, Support Companion & Failure Recovery (v2.1 Updates)
+
+### Choosing or Switching a Listening Goal
+- On **Home**, **Browse**, and inside the **Now Playing** sheet, you can optionally choose a **Listening goal**:
+  - **Match my mood** — stay close to how you feel right now.
+  - **Help me settle** — gradually soften energy into calmer tracks.
+  - **Lift my energy** — gradually build momentum and brightness.
+  - **Help me focus** — steady, low-distraction tracks for concentration.
+- **Switching mid-play:** Changing or clearing a goal while a song is already playing **keeps your current song uninterrupted**, discards stale upcoming picks, and refreshes **Up Next** / **For You** around your new goal.
+- **Why a track appears:** Tap **Why?** on the **Up Next** bar or view reason badges on track cards to see why a song was picked (for example *Selected for closeness to your mood*, *Selected for a steady focus session*, or *Aiming for a gradual drop in energy*). If a stream fails to load, MoodTide skips safely and logs a playback error separately so broken links do not count as dislikes.
+
+### Support Companion, Consented Music Handoff & Privacy Controls
+- Open **Wellbeing Check** or **Support Companion** from the Account menu (adult **18+** confirmation required for Level 2 check-ins and Support Companion):
+  - **Third-party AI opt-out:** Choose **Continue with fixed templates only (No external AI)** to keep every reply local and template-based, or toggle external AI off anytime.
+  - **Session-only chat:** Support Companion keeps at most your last 3 turns in memory only. Tap **End chat & clear session** anytime to wipe the screen immediately with zero history stored.
+  - **Consented settling mix:** When Support Companion offers **Play a settling mix**, you must explicitly confirm **Help me settle** before your player queue updates; clicking **No thanks, keep current queue** leaves your music untouched. No chat text, scores, or wellbeing history ever goes to music ranking.
+  - **Export & revocation:** Inside **Wellbeing Check**, use **Export my wellbeing data (JSON)** or **Revoke consent & delete data** (or visit **Privacy & Data** to pause history/learning and export or delete your account).
+
+### Accessing Help Offline & Recovering from Errors
+- Tap **I need help now** from the top menu, Wellbeing screens, Breathing Break, Directory, or the page Footer at any time (signed in or signed out, online or offline):
+  - Shows verified Pakistan helplines (`Rescue 1122`, `Umang 0311-7786264`, `Rozan 0800-22444`, `Taskeen 0316-8275336`, Registry `v2026-12-12.2`) completely offline with zero activity tracking.
+  - Switch inline between **English** and **اردو** (RTL layout), view the Roman Urdu helper line, or choose **Location unknown** to show the global **Find A Helpline** fallback.
+- If Support Companion times out or returns a paused (`503`) / rate-limit (`429`) notice, tap **Retry last message** or switch directly to **2-Min Breathing** or **Open Safety Help**.
+- **QA & Ops References:** See [`docs/release-test-report-signoff.md`](release-test-report-signoff.md), [`docs/integrated-verification-report.md`](integrated-verification-report.md), and [`docs/staged-deployment-rollback-checklist.md`](staged-deployment-rollback-checklist.md).
+
