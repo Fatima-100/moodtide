@@ -55,3 +55,13 @@ Verified against the live Gemini API using `moodtide-backend/server/scripts/veri
 - **Hosted Neon migration:** Applied `db/init/28_goals_support.sql` cleanly (`COMMIT`).
 - **Hosted privacy dry-run:** Executed `db/dev/privacy-cleanup.sql` in dry-run (`ROLLBACK`, zero rows modified): `raw_notes = 0`, `sensitive_audits = 4422`.
 - **Hosted Neon backup & restore rehearsal:** Dumped production Neon DB (`pg_dump -Fc`) and restored into temporary `moodtide_restore` database; verified exact row-count parity (`songs = 3006`, `users = 5`) and dropped `moodtide_restore`. Note: on Neon managed Postgres, pass `--no-owner --no-privileges` to `pg_restore` to skip `cloud_admin` default-privilege statements cleanly.
+
+## Member A + Member B closeout & hardening on 14 December 2026
+
+- **Crisis-regex hardening (A14/A16):** Widened `CRISIS_PATTERNS` in `moodtide-backend/server/src/ai-provider.js` to match inflected forms (`hurt(?:ing)?\s+myself`, `harm(?:ing)?\s+myself`, `kill(?:ing)?\s+myself`, `end(?:ing)?\s+my\s+life`) per Member B's rubric review, with regression assertions in `moodtide-backend/server/test/ai-provider-resilience.test.js`.
+- **Cross-team sign-offs synced from `main` (PRs #90–#94):**
+  - **A10 / B8:** Member B verified safety resources (`v2026-12-12.2`) in `docs/safety-resources-verification.md` (external clinician sign-off held as pre-public-launch gate).
+  - **A12 / B9:** Member B verified questionnaire boundaries & follow-up copy in `docs/questionnaire-review.md` (external clinician sign-off held as pre-public-launch gate).
+  - **A15 / B10–B12:** `SupportChatPage.tsx` and `docs/provider-comparison-rubric.md` merged; template-only (`SUPPORT_EXTERNAL=false`) approved as default and `gemini-3.1-flash-lite` as single opt-in provider.
+  - **A18 / B13–B15:** Integrated verification (`docs/integrated-verification-report.md`) and staging rollback checklist (`docs/staged-deployment-rollback-checklist.md`) merged.
+  - **A21 / B16:** Experiment design signed off jointly in `docs/pilot-usability-recommendation-review.md`; live A/B remains off until pilot recruitment and sufficient traffic exist.
