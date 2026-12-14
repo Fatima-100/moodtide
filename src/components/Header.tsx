@@ -4,7 +4,7 @@ import { useApp } from '../context/AppContext';
 import {
   Waves, User as UserIcon, Shield, ChevronDown, ChevronLeft, ChevronRight, HelpCircle, LogOut, LogIn, Crown,
   Settings, Mic2, Menu, X, Sun, Moon, Wind, History, BarChart3, HeartHandshake, CalendarCheck, ShieldCheck,
-  Users, Mail, Compass, Radio, BookOpen, Route,
+  Users, Mail, Compass, Radio, BookOpen, Route, Sparkles,
 } from 'lucide-react';
 import { inboxApi } from '../lib/api';
 import { useViewMode } from '../lib/viewMode';
@@ -457,6 +457,16 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                       className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
                     >
                       <HeartHandshake className="w-3.5 h-3.5 text-sky-300" /> Wellbeing Check
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserDropdownOpen(false);
+                        onTabChange('support-chat');
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-teal-300" /> Support Companion
                     </button>
                     <button
                       type="button"

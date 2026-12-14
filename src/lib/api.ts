@@ -965,6 +965,30 @@ export const wellbeingApi = {
   deleteData: () => request<{ ok: boolean; deleted_checks: number }>('/wellbeing/data', { method: 'DELETE' }),
 };
 
+export interface SupportChatRequest {
+  message: string;
+  previous?: string[];
+  country?: string;
+  safety?: 'safe' | 'unsure' | 'unsafe';
+  preference?: 'self' | 'friend' | 'professional';
+}
+
+export interface SupportChatResponse extends WellbeingAssessResponse {
+  reply?: string;
+  activity_id?: 'PAUSE' | 'GROUNDING' | 'TRUSTED_PERSON' | 'DIRECTORY';
+  ai_assisted?: boolean;
+  prompt_version?: string;
+  usage?: { requests: number; reserved_tokens: number };
+}
+
+export const supportChatApi = {
+  send: (payload: SupportChatRequest) =>
+    request<SupportChatResponse>('/support/chat', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+};
+
 export interface GoalProgramDay {
   day: number;
   title: string;

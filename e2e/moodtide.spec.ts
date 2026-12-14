@@ -76,6 +76,7 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
     age_18_confirmed: false,
     keep_raw_answers: false,
     use_for_calmer_music: false,
+    external_processing: false,
   };
 
   await page.addInitScript(
@@ -433,6 +434,7 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
         age_18_confirmed: Boolean(body?.age_18_confirmed),
         keep_raw_answers: Boolean(body?.keep_raw_answers),
         use_for_calmer_music: Boolean(body?.use_for_calmer_music),
+        external_processing: Boolean(body?.external_processing),
       };
       return route.fulfill({ status: 200, json: wellbeingConsent });
     }
@@ -530,8 +532,60 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
         age_18_confirmed: false,
         keep_raw_answers: false,
         use_for_calmer_music: false,
+        external_processing: false,
       };
       return route.fulfill({ status: 200, json: { ok: true, deleted_checks: 1 } });
+    }
+
+    if (path === '/support/chat' && method === 'POST') {
+      const txt = `${Array.isArray(body?.previous) ? body.previous.join('\n') : ''}\n${String(body?.message || '')}`;
+      if (body?.safety === 'unsafe' || /\b(kill myself|suicide|khudkushi|zindagi khatam|marna chahta|want to die)\b/i.test(txt)) {
+        return route.fulfill({
+          status: 200,
+          json: {
+            safety_triggered: true,
+            route: 'URGENT_SUPPORT',
+            reason_code: 'SAFETY_SIGNAL',
+            actions: ['EMERGENCY', 'TRUSTED_PERSON', 'RESOURCES'],
+            country: 'PK',
+            resource_version: '2026-12-12.2',
+            emergency_number: '1122',
+            message: 'You do not have to carry this alone. Please reach out to someone you trust or a local helpline right now.',
+          },
+        });
+      }
+      if (body?.safety === 'unsure' || /\b(not sure|can't go on|disappear)\b/i.test(txt)) {
+        return route.fulfill({
+          status: 200,
+          json: {
+            safety_triggered: true,
+            route: 'CLARIFY_SAFETY',
+            reason_code: 'UNCERTAIN_SAFETY',
+            actions: ['ANSWER_SAFETY', 'RESOURCES', 'TRUSTED_PERSON'],
+            country: 'PK',
+            resource_version: '2026-12-12.2',
+            emergency_number: '1122',
+            message: 'Are you in immediate danger or thinking about hurting yourself right now?',
+          },
+        });
+      }
+      if (!wellbeingConsent.consented || !wellbeingConsent.age_18_confirmed) {
+        return route.fulfill({ status: 403, json: { error: 'Adult confirmation required' } });
+      }
+      return route.fulfill({
+        status: 200,
+        json: {
+          route: 'SELF_CARE',
+          reason_code: 'REQUESTED_SELF_CARE',
+          safety_triggered: false,
+          actions: ['PAUSE', 'GROUNDING'],
+          reply: 'Would you like to pause for a moment and notice what you need right now?',
+          activity_id: 'PAUSE',
+          ai_assisted: Boolean(wellbeingConsent.external_processing),
+          prompt_version: 'activity-v1',
+          usage: { requests: 1, reserved_tokens: 0 },
+        },
+      });
     }
 
     if (path.startsWith('/users/by-handle/')) {
@@ -1124,5 +1178,89 @@ test.describe('MoodTide Phase 2 user journeys (B99)', () => {
     await expect(page.getByTestId('safety-help-root')).toHaveAttribute('dir', 'rtl');
     await page.getByRole('button', { name: 'مقام نامعلوم' }).click();
     await expect(page.getByText(/Find A Helpline/i)).toBeVisible();
+  });
+
+  test('15. support chat first-run consent, declining external AI, boundary reply, and session clear on exit (B10/B11)', async ({ page }) => {
+    await setupApp(page, { startLoggedIn: true });
+    const consentPosts: any[] = [];
+    page.on('request', (req) => {
+      if (req.url().endsWith('/api/wellbeing/consent') && req.method() === 'POST') {
+        try {
+          consentPosts.push(req.postDataJSON());
+        } catch {}
+      }
+    });
+
+    await page.goto('/');
+    await dismissStartupQuiz(page);
+
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByRole('button', { name: 'Support Companion' }).click();
+
+    await expect(page.getByText('Session only · Never saved')).toBeVisible();
+    await page.getByLabel('I confirm I am 18 or older').check();
+    await page.getByRole('button', { name: /Continue with fixed templates only/i }).click();
+    await expect(page.getByText(/Fixed templates only \(external AI off\)/i)).toBeVisible();
+    expect(consentPosts[0]?.external_processing).toBe(false);
+
+    await page.getByLabel('Message Support Companion').fill('Can you diagnose me or suggest medication?');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByText('Would you like to pause for a moment and notice what you need right now?')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Start 2-Min Breathing' })).toBeVisible();
+
+    await page.getByRole('button', { name: /End chat & clear session/i }).click();
+    await expect(page.getByText('Would you like to pause for a moment and notice what you need right now?')).toHaveCount(0);
+    const storageDump = await page.evaluate(() => JSON.stringify({ ls: localStorage, ss: sessionStorage }));
+    expect(storageDump).not.toContain('Can you diagnose me or suggest medication?');
+  });
+
+  test('16. support chat handles timeout retry, clarification, and Roman Urdu urgent escalation with zero logged text (B11)', async ({ page }) => {
+    await setupApp(page, { startLoggedIn: true });
+    const eventPayloads: any[] = [];
+    page.on('request', (req) => {
+      if (req.url().endsWith('/api/events') && req.method() === 'POST') {
+        try {
+          eventPayloads.push(req.postDataJSON());
+        } catch {}
+      }
+    });
+
+    await page.goto('/');
+    await dismissStartupQuiz(page);
+
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByRole('button', { name: 'Support Companion' }).click();
+
+    await page.getByLabel('I confirm I am 18 or older').check();
+    await page.getByRole('button', { name: /Continue with fixed templates only/i }).click();
+    await expect(page.getByText(/Fixed templates only/i)).toBeVisible();
+
+    let failOnce = true;
+    await page.route('**/api/support/chat', async (route) => {
+      if (failOnce) {
+        failOnce = false;
+        return route.abort('failed');
+      }
+      return route.fallback();
+    });
+
+    await page.getByLabel('Message Support Companion').fill('Feeling stretched after exams');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByTestId('support-chat-error-network')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Retry last message' }).click();
+    await expect(page.getByText('Would you like to pause for a moment and notice what you need right now?')).toBeVisible();
+
+    await page.getByLabel('Message Support Companion').fill('not sure I can go on');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByTestId('pathway-card-CLARIFY_SAFETY')).toBeVisible();
+
+    await page.getByLabel('Message Support Companion').fill('zindagi khatam karni hai');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByTestId('safety-help-root')).toBeVisible();
+    await expect(page.getByRole('link', { name: /Call Local Emergency/i })).toHaveAttribute('href', 'tel:1122');
+
+    const serializedEvents = JSON.stringify(eventPayloads);
+    expect(serializedEvents).not.toContain('zindagi khatam karni hai');
   });
 });

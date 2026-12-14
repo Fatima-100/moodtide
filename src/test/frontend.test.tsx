@@ -79,6 +79,14 @@ import { SupportPathwayCard } from '../components/SupportPathwayCard';
 import { DirectoryPage } from '../pages/DirectoryPage';
 import { describeSupportPathway, WELLBEING_PATHWAY_FIXTURES } from '../lib/supportPathways';
 import { RESOURCE_VERSION } from '../lib/safetyOffline';
+import { SupportChatPage } from '../pages/SupportChatPage';
+import { supportChatApi, ApiError } from '../lib/api';
+import {
+  buildPreviousWindow,
+  formatSupportChatError,
+  sanitizeReplyText,
+  SUPPORT_CHAT_FIXTURES,
+} from '../lib/supportChat';
 import { formatCardNumber, isValidLuhn } from '../lib/cardUtils';
 import { buildJourneyStops, interpolateHex } from '../lib/journeyCard';
 import {
@@ -1262,6 +1270,243 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
         'DELETE /api/wellbeing/data',
       ]);
       expect(JSON.parse(calls[0].body || '{}')).toEqual({ safety: 'safe', country: 'PK', preference: 'self' });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('62. supportChat helpers & fixtures enforce 3-turn cap, URL stripping, and error mapping (B10/B11)', () => {
+    expect(buildPreviousWindow(['one', '  ', 'two', 'three', 'four'])).toEqual(['two', 'three', 'four']);
+    expect(sanitizeReplyText('Pause and check [this link](https://evil.example) or https://bad.org now.')).toBe(
+      'Pause and check this link or now.',
+    );
+    expect(formatSupportChatError(new ApiError('Consent needed', 403)).kind).toBe('consent');
+    expect(formatSupportChatError(new ApiError('Disabled', 503)).kind).toBe('disabled');
+    expect(formatSupportChatError(new ApiError('Budget reached', 429)).kind).toBe('rate_limit');
+    expect(formatSupportChatError(new ApiError('Invalid', 400)).kind).toBe('validation');
+    expect(formatSupportChatError(new Error('network abort'))).toMatchObject({ kind: 'network', canRetry: true });
+
+    for (const fixture of Object.values(SUPPORT_CHAT_FIXTURES)) {
+      const joined = `${fixture.reply || ''} ${fixture.message || ''}`;
+      expect(/https?:\/\//i.test(joined)).toBe(false);
+      expect(/\b(diagnos|prescri|antidepressant|disorder)\b/i.test(joined)).toBe(false);
+    }
+  });
+
+  it('63. SupportChatPage handles 18+ opt-out of external AI and clears session on End chat (B10)', async () => {
+    setToken('tok_support_b10');
+    const origFetch = globalThis.fetch;
+    const savedConsents: any[] = [];
+    let consentState = {
+      consented: false,
+      age_18_confirmed: false,
+      keep_raw_answers: false,
+      use_for_calmer_music: false,
+      external_processing: false,
+    };
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return new Response(JSON.stringify({ user_id: 'usr_1', username: 'amna_test' }), { status: 200 });
+      }
+      if (url.endsWith('/wellbeing/consent') && (init?.method || 'GET') === 'POST') {
+        const body = JSON.parse(String(init?.body || '{}'));
+        savedConsents.push(body);
+        consentState = { ...consentState, consented: true, ...body };
+        return new Response(JSON.stringify(consentState), { status: 201 });
+      }
+      if (url.endsWith('/wellbeing/consent')) {
+        return new Response(JSON.stringify(consentState), { status: 200 });
+      }
+      if (url.endsWith('/profile')) {
+        return new Response(JSON.stringify({ age_band: '18_24', is_under_18: false }), { status: 200 });
+      }
+      if (url.endsWith('/support/chat')) {
+        return new Response(JSON.stringify(SUPPORT_CHAT_FIXTURES.normalPause), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      render(
+        <I18nProvider>
+          <AppProvider>
+            <SupportChatPage onNavigateTab={vi.fn()} />
+          </AppProvider>
+        </I18nProvider>
+      );
+
+      await screen.findByTestId('support-chat-consent-card');
+      fireEvent.click(screen.getByLabelText('I confirm I am 18 or older'));
+      fireEvent.click(screen.getByRole('button', { name: /Continue with fixed templates only/i }));
+
+      await screen.findByText(/Fixed templates only \(external AI off\)/i);
+      expect(savedConsents[0]?.external_processing).toBe(false);
+
+      const box = screen.getByLabelText('Message Support Companion');
+      fireEvent.change(box, { target: { value: 'Feeling overwhelmed today' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+      await screen.findByText(SUPPORT_CHAT_FIXTURES.normalPause.reply!);
+      expect(localStorage.getItem('moodtide_support_chat')).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: /End chat & clear session/i }));
+      expect(screen.queryByText(SUPPORT_CHAT_FIXTURES.normalPause.reply!)).toBeNull();
+    } finally {
+      globalThis.fetch = origFetch;
+      setToken(null);
+      localStorage.clear();
+      _resetEventsForTest();
+    }
+  });
+
+  it('64. SupportChatPage handles network retry, 503 disabled, and 429 budget limit gracefully (B11)', async () => {
+    setToken('tok_support_b11_err');
+    const origFetch = globalThis.fetch;
+    let chatMode: 'fail' | 'ok' | 'disabled' | 'budget' = 'fail';
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return new Response(JSON.stringify({ user_id: 'usr_1', username: 'amna_test' }), { status: 200 });
+      }
+      if (url.endsWith('/profile')) {
+        return new Response(JSON.stringify({ age_band: '18_24', is_under_18: false }), { status: 200 });
+      }
+      if (url.endsWith('/wellbeing/consent')) {
+        return new Response(
+          JSON.stringify({
+            consented: true,
+            age_18_confirmed: true,
+            keep_raw_answers: false,
+            use_for_calmer_music: false,
+            external_processing: false,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/support/chat')) {
+        if (chatMode === 'fail') throw new Error('timeout');
+        if (chatMode === 'disabled') return new Response(JSON.stringify({ error: 'Chat disabled' }), { status: 503 });
+        if (chatMode === 'budget') return new Response(JSON.stringify({ error: 'Chat budget reached' }), { status: 429 });
+        return new Response(JSON.stringify(SUPPORT_CHAT_FIXTURES.normalGrounding), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      render(
+        <I18nProvider>
+          <AppProvider>
+            <SupportChatPage onNavigateTab={vi.fn()} />
+          </AppProvider>
+        </I18nProvider>
+      );
+
+      await screen.findByText(/Fixed templates only/i);
+      const box = screen.getByLabelText('Message Support Companion');
+      fireEvent.change(box, { target: { value: 'Need grounding' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+      await screen.findByTestId('support-chat-error-network');
+      chatMode = 'ok';
+      fireEvent.click(screen.getByRole('button', { name: 'Retry last message' }));
+      await screen.findByText(SUPPORT_CHAT_FIXTURES.normalGrounding.reply!);
+
+      chatMode = 'disabled';
+      fireEvent.change(box, { target: { value: 'Still stretched' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      await screen.findByTestId('support-chat-error-disabled');
+
+      chatMode = 'budget';
+      fireEvent.change(box, { target: { value: 'One more check' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      await screen.findByTestId('support-chat-error-rate_limit');
+    } finally {
+      globalThis.fetch = origFetch;
+      setToken(null);
+      localStorage.clear();
+      _resetEventsForTest();
+    }
+  });
+
+  it('65. SupportChatPage clarifies ambiguous input and escalates urgent signals with zero events (B11)', async () => {
+    setToken('tok_support_b11_urgent');
+    _resetEventsForTest();
+    const onNavigate = vi.fn();
+    const origFetch = globalThis.fetch;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return new Response(JSON.stringify({ user_id: 'usr_1', username: 'amna_test' }), { status: 200 });
+      }
+      if (url.endsWith('/profile')) {
+        return new Response(JSON.stringify({ age_band: '18_24', is_under_18: false }), { status: 200 });
+      }
+      if (url.endsWith('/wellbeing/consent')) {
+        return new Response(
+          JSON.stringify({ consented: true, age_18_confirmed: true, keep_raw_answers: false, use_for_calmer_music: false }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/support/chat')) {
+        const body = JSON.parse(String(init?.body || '{}'));
+        if (/khudkushi|zindagi khatam|want to die/i.test(body.message || '')) {
+          return new Response(JSON.stringify(SUPPORT_CHAT_FIXTURES.urgentRomanUrdu), { status: 200 });
+        }
+        return new Response(JSON.stringify(SUPPORT_CHAT_FIXTURES.clarifyAmbiguous), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      render(
+        <I18nProvider>
+          <AppProvider>
+            <SupportChatPage onNavigateTab={onNavigate} />
+          </AppProvider>
+        </I18nProvider>
+      );
+
+      await screen.findByText(/Fixed templates only/i);
+      const box = screen.getByLabelText('Message Support Companion');
+      fireEvent.change(box, { target: { value: 'not sure I can go on' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      await screen.findByTestId('pathway-card-CLARIFY_SAFETY');
+
+      fireEvent.change(box, { target: { value: 'zindagi khatam karni hai' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+      await vi.waitFor(() => expect(onNavigate).toHaveBeenCalledWith('safety'));
+      expect(_getQueueLengthForTest()).toBe(0);
+    } finally {
+      globalThis.fetch = origFetch;
+      setToken(null);
+      localStorage.clear();
+      _resetEventsForTest();
+    }
+  });
+
+  it('66. supportChatApi.send posts expected message, previous window, country, and preference (B10)', async () => {
+    const calls: Array<{ method: string; url: string; body?: string }> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ method: init?.method || 'GET', url: String(input), body: init?.body ? String(init.body) : undefined });
+      return new Response(JSON.stringify(SUPPORT_CHAT_FIXTURES.normalPause), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      await supportChatApi.send({ message: 'Need a pause', previous: ['Earlier note'], country: 'PK', preference: 'self' });
+      expect(calls[0].method).toBe('POST');
+      expect(calls[0].url).toBe('/api/support/chat');
+      expect(JSON.parse(calls[0].body || '{}')).toEqual({
+        message: 'Need a pause',
+        previous: ['Earlier note'],
+        country: 'PK',
+        preference: 'self',
+      });
     } finally {
       globalThis.fetch = origFetch;
     }
