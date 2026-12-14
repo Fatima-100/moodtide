@@ -9,6 +9,7 @@ import { AddToPlaylistButton } from '../components/AddToPlaylistButton';
 import { SimilarTracks } from '../components/SimilarTracks';
 import { PromptPlaylistBar } from '../components/PromptPlaylistBar';
 import { CoverArt } from '../components/CoverArt';
+import { GoalSelector } from '../components/GoalSelector';
 import { trackImpressionOnce } from '../lib/events';
 import { openArtistPage } from '../lib/creator';
 import { useI18n } from '../i18n';
@@ -47,6 +48,7 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
     currentUser, isAuthenticated, currentMood, latestMoodScore, suggestions,
     checkinMood, correctMood, runMoodDetection, refreshSuggestions, regionPref, setRegionPref, playSong, currentSong, isPlaying,
     pauseSong, resumeSong, rateSong, addToast,
+    listeningGoal, goalRefreshing, setListeningGoal,
   } = useApp();
   const { t, language } = useI18n();
 
@@ -228,7 +230,7 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
     setGenre(null);
     setShown(8);
     try {
-      const next = await checkinMood(m, energy);
+      const next = await checkinMood(m, energy, listeningGoal);
       if (next.length > 0) {
         playSong(next[0], 'suggestion', next[0].suggestion_id);
       }
@@ -372,6 +374,16 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
               </button>
             ))}
           </div>
+        </div>
+
+        {/* Listening goal selector (B4) */}
+        <div className="pt-2 border-t border-white/10">
+          <GoalSelector
+            value={listeningGoal}
+            onChange={setListeningGoal}
+            loading={goalRefreshing}
+            compact
+          />
         </div>
 
         {regionPref !== 'all' &&

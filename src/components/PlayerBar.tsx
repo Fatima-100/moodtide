@@ -36,7 +36,7 @@ const REPORT_REASONS = [
 export const PlayerBar: React.FC = () => {
   const {
     currentSong, isPlaying, isBuffering, progressSec, volume, isAuthenticated, planInfo,
-    pauseSong, resumeSong, seekSong, skipSong, previousSong, stopSong, setVolume, addToast,
+    pauseSong, resumeSong, seekSong, skipSong, previousSong, replaySong, stopSong, setVolume, addToast,
     upNext, playUpNextNow, dismissUpNext, stillListeningOpen, confirmStillListening, dismissStillListening,
   } = useApp();
 
@@ -134,8 +134,7 @@ export const PlayerBar: React.FC = () => {
   };
 
   const replay = () => {
-    seekSong(0);
-    resumeSong();
+    replaySong();
   };
 
   // cross button: stop the music, close the bar and keep the video box collapsed

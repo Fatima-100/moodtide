@@ -20,6 +20,7 @@ import { openArtistPage } from '../lib/creator';
 import { PromptPlaylistBar } from '../components/PromptPlaylistBar';
 import { AddToPlaylistButton } from '../components/AddToPlaylistButton';
 import { CoverArt } from '../components/CoverArt';
+import { GoalSelector } from '../components/GoalSelector';
 import { BrowseCustomizeView, type BrowseSelection } from '../components/BrowseCustomizeView';
 import { ReasonChip, SkeletonCard } from '../components/ui';
 import {
@@ -45,6 +46,8 @@ export const BrowsePage: React.FC = () => {
     pauseSong,
     resumeSong,
     currentMood,
+    listeningGoal,
+    setListeningGoal,
     isAuthenticated,
     addToast,
   } = useApp();
@@ -138,6 +141,7 @@ export const BrowsePage: React.FC = () => {
           limit: 20,
           refresh: reset,
           cursor: reset ? null : cursor,
+          goal: listeningGoal,
           artistId: selectedArtistId,
           genreId: selectedGenreId,
           era: selectedEra,
@@ -158,7 +162,7 @@ export const BrowsePage: React.FC = () => {
         setFeedLoadingMore(false);
       }
     },
-    [isAuthenticated, selectedArtistId, selectedGenreId, selectedEra]
+    [isAuthenticated, listeningGoal, selectedArtistId, selectedGenreId, selectedEra]
   );
 
   // Load Singers & Categories lists once for filter chips
@@ -478,6 +482,14 @@ export const BrowsePage: React.FC = () => {
             </button>
           )}
         </div>
+
+        <GoalSelector
+          value={listeningGoal}
+          onChange={setListeningGoal}
+          compact
+          loading={feedLoading}
+          label="Listening goal for For You feed"
+        />
       </div>
 
       {/* Active Customize Selection Box on Main Browse Page */}

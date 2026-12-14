@@ -4,8 +4,9 @@ import {
   profileApi, feedbackApi, nextBrainApi, NextBrainResponse, PlanStateResponse,
 } from '../lib/api';
 import { MOOD_COORDINATES, MoodType } from '../lib/mood';
+import type { ListeningGoal } from '../lib/goals';
 import { player } from '../lib/player';
-import { track } from '../lib/events';
+import { track, trackImpressionOnce } from '../lib/events';
 import { isLimitReachedError } from '../lib/planLimits';
 import { isIdleTimeoutReached, shouldPreloadNext } from '../lib/autoplay';
 import {
@@ -42,6 +43,7 @@ interface AppContextType {
   seekSong: (sec: number) => void;
   skipSong: () => void;
   previousSong: () => void;
+  replaySong: () => void;
   stopSong: () => void;
   setVolume: (v: number) => void;
   // Autoplay & Next Song Brain (B63)
@@ -56,11 +58,14 @@ interface AppContextType {
   setSafetyBlocked: (blocked: boolean) => void;
   // Mood & Suggestions
   currentMood: MoodType;
+  listeningGoal: ListeningGoal | null;
+  goalRefreshing: boolean;
+  setListeningGoal: (goal: ListeningGoal | null) => void;
   accentColor: string;
   latestMoodScore: any | null;
   suggestions: any[];
   batch: any | null;
-  checkinMood: (mood: MoodType, energy?: number) => Promise<any[]>;
+  checkinMood: (mood: MoodType, energy?: number, goal?: ListeningGoal | null) => Promise<any[]>;
   correctMood: (mood: MoodType) => Promise<void>;
   refreshSuggestions: () => Promise<void>;
   reloadMoodAndSuggestions: (overrideMood?: MoodType) => Promise<any[]>;
@@ -92,6 +97,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [currentUser, setCurrentUser] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [currentMood, setCurrentMood] = useState<MoodType>('calm');
+  const [listeningGoal, setListeningGoalState] = useState<ListeningGoal | null>(null);
+  const [goalRefreshing, setGoalRefreshing] = useState(false);
+  const listeningGoalRef = useRef<ListeningGoal | null>(null);
+  const goalSeqRef = useRef(0);
   const [latestMoodScore, setLatestMoodScore] = useState<any | null>(null);
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [batch, setBatch] = useState<any | null>(null);
@@ -239,6 +248,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setBatch(null);
     setLatestMoodScore(null);
     setCurrentMood('calm');
+    listeningGoalRef.current = null;
+    setListeningGoalState(null);
+    setGoalRefreshing(false);
     setRegionPrefState('all');
     setPlanInfo(null);
     setLimitReached(null);
@@ -265,9 +277,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
-  const checkinMood = async (mood: MoodType, energy = 3): Promise<any[]> => {
+  const checkinMood = async (
+    mood: MoodType,
+    energy = 3,
+    goal?: ListeningGoal | null,
+  ): Promise<any[]> => {
     try {
-      const out = await moodApi.createCheckin(mood, energy);
+      const nextGoal = goal !== undefined ? goal : listeningGoalRef.current;
+      if (goal !== undefined) {
+        listeningGoalRef.current = nextGoal ?? null;
+        setListeningGoalState(nextGoal ?? null);
+      }
+      const out = await moodApi.createCheckin(mood, energy, nextGoal);
       setCurrentMood(mood);
       if (out.detected) {
         setLatestMoodScore(out.detected);
@@ -278,7 +299,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const nextList = sug.suggestions || [];
       setBatch(sug.batch);
       setSuggestions(nextList);
-      track('checkin', { value: energy, context: { mood } });
+      track('checkin', { value: energy, context: { mood, goal: nextGoal ?? undefined } });
       addToast({
         type: 'success',
         title: 'Mood checked in',
@@ -382,7 +403,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       await activityApi.rate(songId, stars, suggestionId);
       if (stars >= 4) {
-        track('like', { song_id: songId, suggestion_id: suggestionId, value: stars });
+        track('like', {
+          song_id: songId,
+          suggestion_id: suggestionId,
+          decision_id: currentSongRef.current?.song_id === songId ? currentDecisionIdRef.current : null,
+          value: stars,
+        });
         if (currentSongRef.current?.song_id === songId && currentDecisionIdRef.current) {
           void nextBrainApi.outcome(currentDecisionIdRef.current, { liked: true }).catch(() => {});
         }
@@ -426,7 +452,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void player.play(song);
     tabChannel.current?.postMessage('playing');
     if (song?.song_id) {
-      track('play_start', { song_id: song.song_id, suggestion_id: suggestionId, context: { from: source } });
+      track('play_start', {
+        song_id: song.song_id,
+        suggestion_id: suggestionId,
+        decision_id: currentDecisionIdRef.current,
+        context: { from: source },
+      });
     }
 
     // Preload the next suggestion track when possible
@@ -511,7 +542,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       currentSongRef.current = null;
       progressSecRef.current = 0;
       setIsPlaying(false);
-      track('skip', { song_id: currentSong.song_id, suggestion_id: currentSuggestionId, value: progressSec });
+      track('skip', {
+        song_id: currentSong.song_id,
+        suggestion_id: currentSuggestionId,
+        decision_id: decId,
+        value: progressSec,
+      });
       void refreshPlan();
       if (safetyBlockedRef.current) return;
 
@@ -531,6 +567,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       skipBusy.current = false;
     }
   };
+
+  const replaySong = useCallback(() => {
+    if (!currentSong) return;
+    lastInteractionRef.current = Date.now();
+    progressSecRef.current = 0;
+    setProgressSec(0);
+    setIsPlaying(true);
+    player.seek(0);
+    player.resume(currentSong);
+    if (currentSong.song_id) {
+      track('replay', {
+        song_id: currentSong.song_id,
+        suggestion_id: currentSuggestionId,
+        decision_id: currentDecisionIdRef.current,
+        value: Math.round(progressSecRef.current),
+      });
+    }
+  }, [currentSong, currentSuggestionId]);
 
   const previousSong = () => {
     if (!currentSong) return;
@@ -554,7 +608,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       onEnded: () => {
         if (!currentSong) return;
         const decId = currentDecisionIdRef.current;
-        track('play_end', { song_id: currentSong.song_id, suggestion_id: currentSuggestionId, value: currentSong.duration_sec });
+        track('play_end', {
+          song_id: currentSong.song_id,
+          suggestion_id: currentSuggestionId,
+          decision_id: decId,
+          value: currentSong.duration_sec,
+        });
         activityApi.recordPlay({
           songId: currentSong.song_id,
           listenedSec: currentSong.duration_sec,
@@ -566,7 +625,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           // B110: Notify Home & Browse shelves to refresh immediately and recompute Up Next
           window.dispatchEvent(new CustomEvent('moodtide:play-ended', { detail: { song_id: currentSong.song_id } }));
           nextBrainApi
-            .predict({ current_song_id: currentSong.song_id, session_id: sessionIdRef.current })
+            .predict({
+              current_song_id: currentSong.song_id,
+              session_id: sessionIdRef.current,
+              goal: listeningGoalRef.current,
+            })
             .then((nextRes) => setUpNext(nextRes))
             .catch(() => {});
         }).catch(() => {});
@@ -598,12 +661,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           playSong(suggestions[idx + 1], 'suggestion', suggestions[idx + 1].suggestion_id);
         }
       },
-      onError: (title, message, shouldAdvance) => {
+      onError: (title, message, shouldAdvance, errorCode) => {
+        if (currentSong?.song_id) {
+          track('playback_error', {
+            song_id: currentSong.song_id,
+            suggestion_id: currentSuggestionId,
+            decision_id: currentDecisionIdRef.current,
+            context: {
+              code: errorCode || 'playback_error',
+              message,
+              shouldAdvance: Boolean(shouldAdvance),
+            },
+          });
+        }
         addToast({ type: 'error', title, message });
         if (shouldAdvance) {
+          // Never treat failed streams as a skip/listen in play history
+          progressSecRef.current = 0;
+          currentSongRef.current = null;
           const idx = suggestions.findIndex((s) => s.song_id === currentSong?.song_id);
           if (idx >= 0 && idx < suggestions.length - 1) {
             playSong(suggestions[idx + 1], 'suggestion', suggestions[idx + 1].suggestion_id);
+            return;
+          }
+          if (autoplayEnabled && upNext?.next_song) {
+            playSong(
+              { ...upNext.next_song, artist: upNext.next_song.artist_name },
+              'autoplay',
+              null,
+              upNext.decision_id
+            );
             return;
           }
         }
@@ -628,6 +715,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         current_song_id: targetId,
         session_id: sessionIdRef.current,
         exclude_song_ids: Array.from(excludedUpNextRef.current).slice(0, 30),
+        goal: listeningGoalRef.current,
       })
       .then((res) => {
         if (currentSongRef.current?.song_id !== targetId || !res?.next_song) return;
@@ -636,6 +724,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
       .catch(() => {});
   }, [isPlaying, currentUser, autoplayEnabled, currentSong?.song_id, currentSong?.duration_sec, progressSec]);
+
+  // B5: Emit deduplicated zero-based impression when an Up Next pick becomes visible
+  useEffect(() => {
+    if (!currentUser || !upNext?.next_song?.song_id) return;
+    trackImpressionOnce(upNext.next_song.song_id, null, 0, upNext.decision_id ?? null);
+  }, [currentUser, upNext?.next_song?.song_id, upNext?.decision_id]);
 
   const playUpNextNow = useCallback(() => {
     if (!upNext?.next_song) return;
@@ -679,6 +773,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         current_song_id: currentSongRef.current.song_id,
         session_id: sessionIdRef.current,
         exclude_song_ids: Array.from(excludedUpNextRef.current).slice(0, 30),
+        goal: listeningGoalRef.current,
       });
       if (fresh?.next_song) {
         setUpNext(fresh);
@@ -704,6 +799,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       player.resume(currentSongRef.current);
     }
   }, [autoplayEnabled, upNext, playSong]);
+
+  const setListeningGoal = useCallback(
+    (goal: ListeningGoal | null) => {
+      listeningGoalRef.current = goal;
+      setListeningGoalState(goal);
+      // Preserve active playback while clearing stale queued picks/cursors
+      setUpNext(null);
+      preloadedForSongRef.current = null;
+      excludedUpNextRef.current.clear();
+
+      const targetId = currentSongRef.current?.song_id;
+      if (!targetId || !autoplayEnabled || !currentUser || safetyBlockedRef.current) {
+        setGoalRefreshing(false);
+        return;
+      }
+
+      const seq = ++goalSeqRef.current;
+      preloadedForSongRef.current = targetId;
+      setGoalRefreshing(true);
+      nextBrainApi
+        .predict({
+          current_song_id: targetId,
+          session_id: sessionIdRef.current,
+          exclude_song_ids: [],
+          goal,
+        })
+        .then((res) => {
+          if (goalSeqRef.current !== seq || currentSongRef.current?.song_id !== targetId) return;
+          if (res?.next_song) {
+            setUpNext(res);
+            player.preloadNext(res.next_song);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (goalSeqRef.current === seq) setGoalRefreshing(false);
+        });
+    },
+    [autoplayEnabled, currentUser],
+  );
 
   const dismissStillListening = useCallback(() => {
     lastInteractionRef.current = Date.now();
@@ -855,6 +990,7 @@ useEffect(() => {
         seekSong,
         skipSong,
         previousSong,
+        replaySong,
         stopSong,
         setVolume,
         autoplayEnabled,
@@ -867,6 +1003,9 @@ useEffect(() => {
         dismissUpNext,
         setSafetyBlocked,
         currentMood,
+        listeningGoal,
+        goalRefreshing,
+        setListeningGoal,
         accentColor,
         latestMoodScore,
         suggestions,

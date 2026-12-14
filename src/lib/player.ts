@@ -12,7 +12,7 @@ export interface PlayerHandlers {
   onPlayingChange?: (playing: boolean) => void;
   onBuffering?: (buffering: boolean) => void;
   onEnded?: () => void;
-  onError?: (title: string, message: string, shouldAdvance?: boolean) => void;
+  onError?: (title: string, message: string, shouldAdvance?: boolean, errorCode?: string | number) => void;
 }
 
 export function engineForSong(song: any): PlayerEngine {
@@ -55,7 +55,7 @@ function wireEngines() {
       const msg = code === 101 || code === 150
         ? 'The owner does not allow it outside YouTube. Trying the next song.'
         : 'YouTube could not play it. Trying the next song.';
-      handlers.onError?.("Can't play this video", msg, true);
+      handlers.onError?.("Can't play this video", msg, true, `YT_${code}`);
     },
   });
 
@@ -72,7 +72,7 @@ function wireEngines() {
     onError: (message) => {
       if (activeEngine !== 'html5') return;
       handlers.onBuffering?.(false);
-      handlers.onError?.("Can't play this song", `${message}. Trying the next song.`, true);
+      handlers.onError?.("Can't play this song", `${message}. Trying the next song.`, true, 'AUDIO_ERROR');
     },
   });
 }
@@ -110,7 +110,7 @@ export const player = {
         if (mySeq !== playSeq) return engine;
         handlers.onBuffering?.(false);
         handlers.onPlayingChange?.(false);
-        handlers.onError?.('Player failed', e?.message || 'Could not start the YouTube player', false);
+        handlers.onError?.('Player failed', e?.message || 'Could not start the YouTube player', false, 'YT_INIT_FAILED');
       }
       return engine;
     }
@@ -132,7 +132,7 @@ export const player = {
       if (!url) {
         handlers.onBuffering?.(false);
         handlers.onPlayingChange?.(false);
-        handlers.onError?.("Can't play this song", 'No stream URL available. Trying the next song.', true);
+        handlers.onError?.("Can't play this song", 'No stream URL available. Trying the next song.', true, 'NO_STREAM_URL');
         return engine;
       }
       audioEngine.load(url);
@@ -142,7 +142,7 @@ export const player = {
         if (mySeq !== playSeq) return engine;
         handlers.onBuffering?.(false);
         handlers.onPlayingChange?.(false);
-        handlers.onError?.('Player failed', e?.message || 'Could not play this audio', false);
+        handlers.onError?.('Player failed', e?.message || 'Could not play this audio', false, 'AUDIO_PLAY_FAILED');
       }
       return engine;
     }
