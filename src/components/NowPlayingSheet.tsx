@@ -68,7 +68,7 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
 }) => {
   const {
     currentSong, isPlaying, isBuffering, progressSec, volume, currentMood, suggestions,
-    pauseSong, resumeSong, seekSong, skipSong, previousSong, setVolume, rateSong, addToast,
+    pauseSong, resumeSong, seekSong, skipSong, previousSong, replaySong, setVolume, rateSong, addToast,
     upNext, playUpNextNow, dismissUpNext, listeningGoal, goalRefreshing, setListeningGoal,
   } = useApp();
   const { simple } = useViewMode();
@@ -379,7 +379,7 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
           <div className="flex items-center justify-center gap-5">
             <button
               type="button"
-              onClick={() => { seekSong(0); resumeSong(); }}
+              onClick={replaySong}
               aria-label="Replay song"
               title="Replay"
               className="p-2.5 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-800/80 transition"

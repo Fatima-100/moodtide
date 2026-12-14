@@ -6,7 +6,7 @@ import {
 import { MOOD_COORDINATES, MoodType } from '../lib/mood';
 import type { ListeningGoal } from '../lib/goals';
 import { player } from '../lib/player';
-import { track } from '../lib/events';
+import { track, trackImpressionOnce } from '../lib/events';
 import { isLimitReachedError } from '../lib/planLimits';
 import { isIdleTimeoutReached, shouldPreloadNext } from '../lib/autoplay';
 import {
@@ -43,6 +43,7 @@ interface AppContextType {
   seekSong: (sec: number) => void;
   skipSong: () => void;
   previousSong: () => void;
+  replaySong: () => void;
   stopSong: () => void;
   setVolume: (v: number) => void;
   // Autoplay & Next Song Brain (B63)
@@ -402,7 +403,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       await activityApi.rate(songId, stars, suggestionId);
       if (stars >= 4) {
-        track('like', { song_id: songId, suggestion_id: suggestionId, value: stars });
+        track('like', {
+          song_id: songId,
+          suggestion_id: suggestionId,
+          decision_id: currentSongRef.current?.song_id === songId ? currentDecisionIdRef.current : null,
+          value: stars,
+        });
         if (currentSongRef.current?.song_id === songId && currentDecisionIdRef.current) {
           void nextBrainApi.outcome(currentDecisionIdRef.current, { liked: true }).catch(() => {});
         }
@@ -446,7 +452,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void player.play(song);
     tabChannel.current?.postMessage('playing');
     if (song?.song_id) {
-      track('play_start', { song_id: song.song_id, suggestion_id: suggestionId, context: { from: source } });
+      track('play_start', {
+        song_id: song.song_id,
+        suggestion_id: suggestionId,
+        decision_id: currentDecisionIdRef.current,
+        context: { from: source },
+      });
     }
 
     // Preload the next suggestion track when possible
@@ -531,7 +542,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       currentSongRef.current = null;
       progressSecRef.current = 0;
       setIsPlaying(false);
-      track('skip', { song_id: currentSong.song_id, suggestion_id: currentSuggestionId, value: progressSec });
+      track('skip', {
+        song_id: currentSong.song_id,
+        suggestion_id: currentSuggestionId,
+        decision_id: decId,
+        value: progressSec,
+      });
       void refreshPlan();
       if (safetyBlockedRef.current) return;
 
@@ -551,6 +567,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       skipBusy.current = false;
     }
   };
+
+  const replaySong = useCallback(() => {
+    if (!currentSong) return;
+    lastInteractionRef.current = Date.now();
+    progressSecRef.current = 0;
+    setProgressSec(0);
+    setIsPlaying(true);
+    player.seek(0);
+    player.resume(currentSong);
+    if (currentSong.song_id) {
+      track('replay', {
+        song_id: currentSong.song_id,
+        suggestion_id: currentSuggestionId,
+        decision_id: currentDecisionIdRef.current,
+        value: Math.round(progressSecRef.current),
+      });
+    }
+  }, [currentSong, currentSuggestionId]);
 
   const previousSong = () => {
     if (!currentSong) return;
@@ -574,7 +608,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       onEnded: () => {
         if (!currentSong) return;
         const decId = currentDecisionIdRef.current;
-        track('play_end', { song_id: currentSong.song_id, suggestion_id: currentSuggestionId, value: currentSong.duration_sec });
+        track('play_end', {
+          song_id: currentSong.song_id,
+          suggestion_id: currentSuggestionId,
+          decision_id: decId,
+          value: currentSong.duration_sec,
+        });
         activityApi.recordPlay({
           songId: currentSong.song_id,
           listenedSec: currentSong.duration_sec,
@@ -586,7 +625,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           // B110: Notify Home & Browse shelves to refresh immediately and recompute Up Next
           window.dispatchEvent(new CustomEvent('moodtide:play-ended', { detail: { song_id: currentSong.song_id } }));
           nextBrainApi
-            .predict({ current_song_id: currentSong.song_id, session_id: sessionIdRef.current })
+            .predict({
+              current_song_id: currentSong.song_id,
+              session_id: sessionIdRef.current,
+              goal: listeningGoalRef.current,
+            })
             .then((nextRes) => setUpNext(nextRes))
             .catch(() => {});
         }).catch(() => {});
@@ -618,12 +661,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           playSong(suggestions[idx + 1], 'suggestion', suggestions[idx + 1].suggestion_id);
         }
       },
-      onError: (title, message, shouldAdvance) => {
+      onError: (title, message, shouldAdvance, errorCode) => {
+        if (currentSong?.song_id) {
+          track('playback_error', {
+            song_id: currentSong.song_id,
+            suggestion_id: currentSuggestionId,
+            decision_id: currentDecisionIdRef.current,
+            context: {
+              code: errorCode || 'playback_error',
+              message,
+              shouldAdvance: Boolean(shouldAdvance),
+            },
+          });
+        }
         addToast({ type: 'error', title, message });
         if (shouldAdvance) {
+          // Never treat failed streams as a skip/listen in play history
+          progressSecRef.current = 0;
+          currentSongRef.current = null;
           const idx = suggestions.findIndex((s) => s.song_id === currentSong?.song_id);
           if (idx >= 0 && idx < suggestions.length - 1) {
             playSong(suggestions[idx + 1], 'suggestion', suggestions[idx + 1].suggestion_id);
+            return;
+          }
+          if (autoplayEnabled && upNext?.next_song) {
+            playSong(
+              { ...upNext.next_song, artist: upNext.next_song.artist_name },
+              'autoplay',
+              null,
+              upNext.decision_id
+            );
             return;
           }
         }
@@ -657,6 +724,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
       .catch(() => {});
   }, [isPlaying, currentUser, autoplayEnabled, currentSong?.song_id, currentSong?.duration_sec, progressSec]);
+
+  // B5: Emit deduplicated zero-based impression when an Up Next pick becomes visible
+  useEffect(() => {
+    if (!currentUser || !upNext?.next_song?.song_id) return;
+    trackImpressionOnce(upNext.next_song.song_id, null, 0, upNext.decision_id ?? null);
+  }, [currentUser, upNext?.next_song?.song_id, upNext?.decision_id]);
 
   const playUpNextNow = useCallback(() => {
     if (!upNext?.next_song) return;
@@ -917,6 +990,7 @@ useEffect(() => {
         seekSong,
         skipSong,
         previousSong,
+        replaySong,
         stopSong,
         setVolume,
         autoplayEnabled,
