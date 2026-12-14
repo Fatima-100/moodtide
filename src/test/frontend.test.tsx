@@ -87,6 +87,7 @@ import {
   sanitizeReplyText,
   SUPPORT_CHAT_FIXTURES,
 } from '../lib/supportChat';
+import { BreathingBreakPage } from '../pages/BreathingBreakPage';
 import { formatCardNumber, isValidLuhn } from '../lib/cardUtils';
 import { buildJourneyStops, interpolateHex } from '../lib/journeyCard';
 import {
@@ -1510,5 +1511,85 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  it('67. SupportPathwayCard requires explicit confirmation for Play a settling mix and omits music on urgent routes (B13)', async () => {
+    const onHandoff = vi.fn().mockResolvedValue(true);
+    const { rerender } = render(
+      <SupportPathwayCard
+        result={{
+          ...WELLBEING_PATHWAY_FIXTURES.SELF_CARE,
+          actions: ['PAUSE', 'GROUNDING', 'OFFER_MUSIC'],
+          proposed_goal: 'settle',
+        }}
+        myPeople={[]}
+        onOpenSafety={vi.fn()}
+        onOpenBreathing={vi.fn()}
+        onOpenDirectory={vi.fn()}
+        onPauseMusic={vi.fn()}
+        onAcceptMusicHandoff={onHandoff}
+      />
+    );
+
+    // Decline leaves queue untouched (zero calls)
+    fireEvent.click(screen.getByRole('button', { name: 'Play a settling mix' }));
+    expect(screen.getByTestId('music-handoff-confirm')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /No thanks, keep current queue/i }));
+    expect(onHandoff).toHaveBeenCalledTimes(0);
+
+    // Explicit confirm calls handoff once with 'settle'
+    fireEvent.click(screen.getByRole('button', { name: 'Play a settling mix' }));
+    fireEvent.click(screen.getByRole('button', { name: /Confirm & update queue/i }));
+    await vi.waitFor(() => expect(onHandoff).toHaveBeenCalledWith('settle'));
+
+    // Urgent route overrides music even if actions somehow included OFFER_MUSIC
+    rerender(
+      <SupportPathwayCard
+        result={{
+          ...WELLBEING_PATHWAY_FIXTURES.URGENT_SUPPORT,
+          actions: ['EMERGENCY', 'RESOURCES', 'OFFER_MUSIC'] as any,
+        }}
+        myPeople={[]}
+        onOpenSafety={vi.fn()}
+        onOpenBreathing={vi.fn()}
+        onOpenDirectory={vi.fn()}
+        onPauseMusic={vi.fn()}
+        onAcceptMusicHandoff={onHandoff}
+      />
+    );
+    expect(screen.queryByRole('button', { name: 'Play a settling mix' })).toBeNull();
+  });
+
+  it('68. nextBrainApi.predict sends support_handoff=true and goal=settle with zero chat or score fields (B13)', async () => {
+    const calls: string[] = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push(String(init?.body || '{}'));
+      return new Response(JSON.stringify({ next_song: null, alternates: [] }), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      await nextBrainApi.predict({ current_song_id: 'sng_1', goal: 'settle', support_handoff: true });
+      expect(JSON.parse(calls[0])).toEqual({
+        current_song_id: 'sng_1',
+        goal: 'settle',
+        support_handoff: true,
+      });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('69. BreathingBreakPage provides reduced-motion class, aria-live status, and safety escape (B14)', () => {
+    const onSafety = vi.fn();
+    const { container } = render(
+      <AppProvider>
+        <BreathingBreakPage onBack={vi.fn()} onOpenSafety={onSafety} />
+      </AppProvider>
+    );
+    expect(container.querySelector('.motion-reduce\\:transition-none')).toBeTruthy();
+    expect(container.querySelector('[aria-live="polite"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /I need help now/i }));
+    expect(onSafety).toHaveBeenCalledTimes(1);
   });
 });
