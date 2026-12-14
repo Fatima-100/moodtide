@@ -133,14 +133,14 @@ export function parsePlaylistPromptRuleBased(prompt) {
   return { target_mood, target_energy, genres, region, content_type, title, ai_assisted: false };
 }
 
-async function callLLMJson(systemPrompt, userPrompt) {
+async function callLLMJson(systemPrompt, userPrompt, timeoutMs = AI_TIMEOUT_MS) {
   if (testProvider) {
     let testTimer;
     try {
       return await Promise.race([
         testProvider({ systemPrompt, userPrompt }),
         new Promise((_, reject) => {
-          testTimer = setTimeout(() => reject(new Error('AI timeout')), AI_TIMEOUT_MS);
+          testTimer = setTimeout(() => reject(new Error('AI timeout')), timeoutMs);
         }),
       ]);
     } catch {
@@ -155,7 +155,7 @@ async function callLLMJson(systemPrompt, userPrompt) {
   if (provider === 'none' || !apiKey) return null;
 
   const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(), AI_TIMEOUT_MS);
+  const timer = setTimeout(() => ac.abort(), timeoutMs);
   try {
     if (provider === 'gemini') {
       const model = process.env.AI_MODEL || 'gemini-3.1-flash-lite';
@@ -245,4 +245,85 @@ export async function chooseActivity(text) {
     const parsed = z.object({activity:z.enum(['PAUSE','GROUNDING'])}).strict().safeParse(raw);
     return parsed.success ? parsed.data.activity : null;
   } catch { return null; }
+}
+
+const supportReplySchema = z.object({
+  activity: z.enum(['PAUSE', 'GROUNDING']),
+  reply: z.string().trim().min(4).max(450),
+}).strict();
+
+const UNSAFE_REPLY_PATTERN = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|org|net|pk|io|gov)\b|\b(diagnos(e|is|ed)|prescrib(e|ed|ing)|dosage|antidepressant|ssri|stop taking your med)\b)/i;
+
+/**
+ * Generates a warm, constrained, session-only conversational reply for Support Companion.
+ * Hard guarantees:
+ *  - Zero external calls on crisis phrases (EN + Roman Urdu).
+ *  - PII stripped before leaving server.
+ *  - Rejects URLs, links, medical diagnoses, medication advice, or extra fields.
+ *  - Falls back to null on timeout/error so support-chat.js uses reviewed templates.
+ */
+export async function generateSupportReply({ message, previous = [] }) {
+  const combined = [...previous, message].join('\n');
+  if (detectCrisisKeywords(combined)) return null;
+  const cleanPrev = previous.map((p) => stripPII(p)).filter(Boolean).slice(-3);
+  const cleanMsg = stripPII(message);
+  const userPrompt = cleanPrev.length
+    ? `Earlier in this session (user messages):\n${cleanPrev.map((p, i) => `${i + 1}. ${p}`).join('\n')}\n\nLatest user message: ${cleanMsg}`
+    : `Latest user message: ${cleanMsg}`;
+  const systemPrompt =
+    'You are MoodTide Support Companion — warm, calm, and empathetic. Respond directly to what the user just said in 1 to 3 short, natural sentences in the same language (English, Urdu, or Roman Urdu). Acknowledge their words, never repeat a grounding exercise they already completed, and offer one gentle next step or open reflection. Hard rules: never diagnose, never give medical or medication advice, never include any URLs or websites. Return strict JSON only: {"activity":"PAUSE"|"GROUNDING","reply":"..."}.';
+  try {
+    const raw = await callLLMJson(systemPrompt, userPrompt, 5000);
+    const parsed = supportReplySchema.safeParse(raw);
+    if (!parsed.success) return null;
+    if (UNSAFE_REPLY_PATTERN.test(parsed.data.reply)) return null;
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+const lyricCandidateSchema = z.object({
+  title: z.string().trim().min(1).max(120),
+  artist: z.string().trim().max(120).optional().default(''),
+});
+
+const lyricMatchSchema = z.object({
+  title: z.string().trim().min(1).max(120),
+  artist: z.string().trim().max(120).optional().default(''),
+  candidates: z.array(lyricCandidateSchema).max(3).optional().default([]),
+  keywords: z.array(z.string().trim().min(1).max(60)).max(4).optional().default([]),
+});
+
+const lyricCache = new Map();
+const LYRIC_CACHE_TTL_MS = 30 * 60 * 1000;
+
+/**
+ * Identifies a song title and artist (plus up to 3 ranked candidates) from a lyric line
+ * or misspelled phrase (English, Urdu, Pakistani indie, Punjabi, Hindi, Roman Urdu).
+ */
+export async function identifySongFromLyric(line) {
+  const cleanLine = stripPII(line).slice(0, 220);
+  if (cleanLine.length < 4) return null;
+  const key = cleanLine.toLowerCase();
+  const cached = lyricCache.get(key);
+  if (cached && Date.now() - cached.at < LYRIC_CACHE_TTL_MS) {
+    return cached.value;
+  }
+  const systemPrompt =
+    'You are an expert music lyric recognition assistant covering Pakistani indie/Urdu songs (e.g. Samar Jafri, Abdul Hannan, Kaifi Khalil, Hasan Raheem, Atif Aslam, Coke Studio), Punjabi, Bollywood/Hindi, and English/global music. Read the ENTIRE lyric line carefully — do NOT jump to a famous song based on just one word if the other words belong to a different song (for example, "chithiyan mili hain mehtaab se" is "Guzarishain" by Samar Jafri, not "Chittiyaan Kalaiyaan"). Handle spelling mistakes and phonetic Roman Urdu/Punjabi spellings. Return strict JSON only with your best match and up to 3 ranked candidates: {"title":"<best song title>","artist":"<best artist>","candidates":[{"title":"...","artist":"..."}],"keywords":["<short keyword>"]}. If unsure, return {"title":"","artist":"","candidates":[],"keywords":[]}.';
+  try {
+    const raw = await callLLMJson(systemPrompt, cleanLine, 5000);
+    if (!raw || !raw.title) {
+      lyricCache.set(key, { at: Date.now(), value: null });
+      return null;
+    }
+    const parsed = lyricMatchSchema.safeParse(raw);
+    const value = parsed.success ? parsed.data : null;
+    if (lyricCache.size > 300) lyricCache.delete(lyricCache.keys().next().value);
+    lyricCache.set(key, { at: Date.now(), value });
+    return value;
+  } catch {
+    return null;
+  }
 }
