@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Sparkles, SkipForward, ThumbsDown, HelpCircle, Lock, Play } from 'lucide-react';
 import { NextBrainResponse } from '../lib/api';
 import { contentTypeLockLabel } from '../lib/autoplay';
+import { formatGoalReason, labelForGoal } from '../lib/goals';
 import { Badge } from './ui';
 
 interface UpNextCardProps {
@@ -25,6 +26,8 @@ export const UpNextCard: React.FC<UpNextCardProps> = ({
 
   const lockText = contentTypeLockLabel(upNext.content_type_locked);
   const artistName = song.artist_name || 'Artist';
+  const goalLabel = labelForGoal(upNext.goal);
+  const displayReason = formatGoalReason(upNext.reason_code, upNext.reason);
 
   if (compact) {
     return (
@@ -40,6 +43,11 @@ export const UpNextCard: React.FC<UpNextCardProps> = ({
             <span className="truncate text-zinc-100" dir="auto">{song.title}</span>
             <span className="text-zinc-400 font-normal truncate hidden sm:inline" dir="auto">— {artistName}</span>
           </button>
+          {goalLabel && (
+            <span className="inline-flex items-center text-[10px] text-teal-200 bg-teal-500/15 border border-teal-400/30 rounded-full px-1.5 py-0.5">
+              {goalLabel}
+            </span>
+          )}
           {upNext.is_exploration && (
             <span title="Discovery pick" className="inline-flex items-center gap-0.5 text-[10px] text-amber-300 bg-amber-500/10 border border-amber-400/30 rounded-full px-1.5 py-0.5">
               <Sparkles className="w-2.5 h-2.5" /> New
@@ -51,9 +59,9 @@ export const UpNextCard: React.FC<UpNextCardProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {upNext.reason && (
+          {displayReason && (
             <span className="hidden lg:inline text-[11px] text-zinc-400 truncate max-w-[240px]">
-              {upNext.reason}
+              {displayReason}
             </span>
           )}
           <button
@@ -82,7 +90,7 @@ export const UpNextCard: React.FC<UpNextCardProps> = ({
 
         {whyOpen && (
           <div className="w-full pt-1.5 border-t border-zinc-800/70 text-[11px] text-zinc-300 flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span>{upNext.reason}</span>
+            <span>{displayReason}</span>
             <span className="text-zinc-500">
               Intent: {upNext.intent.replace('_', ' ')} · Confidence {Math.round((upNext.confidence || 0) * 100)}% · Explore {Math.round((upNext.explore_rate || 0) * 100)}% ({upNext.explore_mode})
             </span>
@@ -100,6 +108,7 @@ export const UpNextCard: React.FC<UpNextCardProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
           <span>Up Next</span>
+          {goalLabel && <Badge tone="teal">{goalLabel}</Badge>}
           {upNext.is_exploration && (
             <Badge tone="amber" className="inline-flex items-center gap-1">
               <Sparkles className="w-3 h-3" /> Exploration pick
@@ -147,7 +156,7 @@ export const UpNextCard: React.FC<UpNextCardProps> = ({
         </div>
       </div>
 
-      <p className="text-xs text-zinc-400">{upNext.reason}</p>
+      <p className="text-xs text-zinc-400">{displayReason}</p>
 
       {whyOpen && (
         <div className="rounded-xl bg-zinc-950/70 border border-zinc-800 px-3 py-2 text-[11px] text-zinc-300 space-y-0.5">

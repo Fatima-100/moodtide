@@ -1,3 +1,5 @@
+import type { ListeningGoal } from './goals';
+
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
 export class ApiError extends Error {
@@ -215,10 +217,10 @@ export const moodApi = {
   current: () => request<any | null>('/mood/current'),
   detect: () => request<any>('/mood/detect', { method: 'POST' }),
   checkins: () => request<any[]>('/mood/checkins'),
-  createCheckin: (mood: string, energy: number) =>
+  createCheckin: (mood: string, energy: number, goal?: ListeningGoal | null) =>
     request<any>('/checkins', {
       method: 'POST',
-      body: JSON.stringify({ mood, energy }),
+      body: JSON.stringify(goal ? { mood, energy, goal } : { mood, energy }),
     }),
   correct: (mood: string) =>
     request<{ mood: string; batch: any; suggestions: any[] }>('/mood/correct', {
@@ -477,10 +479,12 @@ export interface NextBrainSong {
 }
 
 export interface NextBrainResponse {
-  decision_id: string;
+  decision_id: string | null;
   next_song: NextBrainSong;
   alternates: NextBrainSong[];
   reason: string;
+  reason_code?: string | null;
+  goal?: ListeningGoal | null;
   confidence: number;
   is_exploration: boolean;
   explore_rate: number;
@@ -495,6 +499,8 @@ export const nextBrainApi = {
     current_song_id?: string | null;
     session_id?: string | null;
     exclude_song_ids?: string[];
+    goal?: ListeningGoal | null;
+    support_handoff?: boolean;
   }) =>
     request<NextBrainResponse>('/next', {
       method: 'POST',
@@ -1015,6 +1021,7 @@ export const feedApi = {
       limit?: number;
       refresh?: boolean;
       mood?: string;
+      goal?: ListeningGoal | null;
       artistId?: string | null;
       genreId?: string | null;
       era?: 'all' | 'new' | 'old';
@@ -1025,6 +1032,7 @@ export const feedApi = {
     if (opts.limit) sp.set('limit', String(opts.limit));
     if (opts.refresh) sp.set('refresh', 'true');
     if (opts.mood) sp.set('mood', opts.mood);
+    if (opts.goal) sp.set('goal', opts.goal);
     if (opts.artistId) sp.set('artistId', opts.artistId);
     if (opts.genreId) sp.set('genreId', opts.genreId);
     if (opts.era && opts.era !== 'all') sp.set('era', opts.era);

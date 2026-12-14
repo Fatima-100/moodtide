@@ -22,6 +22,7 @@ import { UpNextCard } from './UpNextCard';
 import { SongNoteModal } from './SongNoteModal';
 import { ShareWithFriendModal } from './ShareWithFriendModal';
 import { CoverArt } from './CoverArt';
+import { GoalSelector } from './GoalSelector';
 
 interface NowPlayingSheetProps {
   open: boolean;
@@ -68,7 +69,7 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
   const {
     currentSong, isPlaying, isBuffering, progressSec, volume, currentMood, suggestions,
     pauseSong, resumeSong, seekSong, skipSong, previousSong, setVolume, rateSong, addToast,
-    upNext, playUpNextNow, dismissUpNext,
+    upNext, playUpNextNow, dismissUpNext, listeningGoal, goalRefreshing, setListeningGoal,
   } = useApp();
   const { simple } = useViewMode();
   const { t } = useI18n();
@@ -708,6 +709,17 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
             </div>
           </section>
         )}
+
+        {/* Mid-play Listening Goal switcher (B4) */}
+        <section className="rounded-2xl border border-zinc-800/80 bg-zinc-900/60 p-4">
+          <GoalSelector
+            value={listeningGoal}
+            onChange={setListeningGoal}
+            loading={goalRefreshing}
+            compact
+            label="Listening goal (switches upcoming queue without stopping track)"
+          />
+        </section>
 
         {/* Up Next Brain pick (B63) */}
         {upNext?.next_song && (

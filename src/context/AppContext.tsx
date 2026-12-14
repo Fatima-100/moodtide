@@ -4,6 +4,7 @@ import {
   profileApi, feedbackApi, nextBrainApi, NextBrainResponse, PlanStateResponse,
 } from '../lib/api';
 import { MOOD_COORDINATES, MoodType } from '../lib/mood';
+import type { ListeningGoal } from '../lib/goals';
 import { player } from '../lib/player';
 import { track } from '../lib/events';
 import { isLimitReachedError } from '../lib/planLimits';
@@ -56,11 +57,14 @@ interface AppContextType {
   setSafetyBlocked: (blocked: boolean) => void;
   // Mood & Suggestions
   currentMood: MoodType;
+  listeningGoal: ListeningGoal | null;
+  goalRefreshing: boolean;
+  setListeningGoal: (goal: ListeningGoal | null) => void;
   accentColor: string;
   latestMoodScore: any | null;
   suggestions: any[];
   batch: any | null;
-  checkinMood: (mood: MoodType, energy?: number) => Promise<any[]>;
+  checkinMood: (mood: MoodType, energy?: number, goal?: ListeningGoal | null) => Promise<any[]>;
   correctMood: (mood: MoodType) => Promise<void>;
   refreshSuggestions: () => Promise<void>;
   reloadMoodAndSuggestions: (overrideMood?: MoodType) => Promise<any[]>;
@@ -92,6 +96,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [currentUser, setCurrentUser] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [currentMood, setCurrentMood] = useState<MoodType>('calm');
+  const [listeningGoal, setListeningGoalState] = useState<ListeningGoal | null>(null);
+  const [goalRefreshing, setGoalRefreshing] = useState(false);
+  const listeningGoalRef = useRef<ListeningGoal | null>(null);
+  const goalSeqRef = useRef(0);
   const [latestMoodScore, setLatestMoodScore] = useState<any | null>(null);
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [batch, setBatch] = useState<any | null>(null);
@@ -239,6 +247,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setBatch(null);
     setLatestMoodScore(null);
     setCurrentMood('calm');
+    listeningGoalRef.current = null;
+    setListeningGoalState(null);
+    setGoalRefreshing(false);
     setRegionPrefState('all');
     setPlanInfo(null);
     setLimitReached(null);
@@ -265,9 +276,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
-  const checkinMood = async (mood: MoodType, energy = 3): Promise<any[]> => {
+  const checkinMood = async (
+    mood: MoodType,
+    energy = 3,
+    goal?: ListeningGoal | null,
+  ): Promise<any[]> => {
     try {
-      const out = await moodApi.createCheckin(mood, energy);
+      const nextGoal = goal !== undefined ? goal : listeningGoalRef.current;
+      if (goal !== undefined) {
+        listeningGoalRef.current = nextGoal ?? null;
+        setListeningGoalState(nextGoal ?? null);
+      }
+      const out = await moodApi.createCheckin(mood, energy, nextGoal);
       setCurrentMood(mood);
       if (out.detected) {
         setLatestMoodScore(out.detected);
@@ -278,7 +298,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const nextList = sug.suggestions || [];
       setBatch(sug.batch);
       setSuggestions(nextList);
-      track('checkin', { value: energy, context: { mood } });
+      track('checkin', { value: energy, context: { mood, goal: nextGoal ?? undefined } });
       addToast({
         type: 'success',
         title: 'Mood checked in',
@@ -628,6 +648,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         current_song_id: targetId,
         session_id: sessionIdRef.current,
         exclude_song_ids: Array.from(excludedUpNextRef.current).slice(0, 30),
+        goal: listeningGoalRef.current,
       })
       .then((res) => {
         if (currentSongRef.current?.song_id !== targetId || !res?.next_song) return;
@@ -679,6 +700,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         current_song_id: currentSongRef.current.song_id,
         session_id: sessionIdRef.current,
         exclude_song_ids: Array.from(excludedUpNextRef.current).slice(0, 30),
+        goal: listeningGoalRef.current,
       });
       if (fresh?.next_song) {
         setUpNext(fresh);
@@ -704,6 +726,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       player.resume(currentSongRef.current);
     }
   }, [autoplayEnabled, upNext, playSong]);
+
+  const setListeningGoal = useCallback(
+    (goal: ListeningGoal | null) => {
+      listeningGoalRef.current = goal;
+      setListeningGoalState(goal);
+      // Preserve active playback while clearing stale queued picks/cursors
+      setUpNext(null);
+      preloadedForSongRef.current = null;
+      excludedUpNextRef.current.clear();
+
+      const targetId = currentSongRef.current?.song_id;
+      if (!targetId || !autoplayEnabled || !currentUser || safetyBlockedRef.current) {
+        setGoalRefreshing(false);
+        return;
+      }
+
+      const seq = ++goalSeqRef.current;
+      preloadedForSongRef.current = targetId;
+      setGoalRefreshing(true);
+      nextBrainApi
+        .predict({
+          current_song_id: targetId,
+          session_id: sessionIdRef.current,
+          exclude_song_ids: [],
+          goal,
+        })
+        .then((res) => {
+          if (goalSeqRef.current !== seq || currentSongRef.current?.song_id !== targetId) return;
+          if (res?.next_song) {
+            setUpNext(res);
+            player.preloadNext(res.next_song);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (goalSeqRef.current === seq) setGoalRefreshing(false);
+        });
+    },
+    [autoplayEnabled, currentUser],
+  );
 
   const dismissStillListening = useCallback(() => {
     lastInteractionRef.current = Date.now();
@@ -867,6 +929,9 @@ useEffect(() => {
         dismissUpNext,
         setSafetyBlocked,
         currentMood,
+        listeningGoal,
+        goalRefreshing,
+        setListeningGoal,
         accentColor,
         latestMoodScore,
         suggestions,
