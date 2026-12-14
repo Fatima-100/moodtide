@@ -1,5 +1,8 @@
 import { activeGoal } from './goals.js';
 import { learningPolicy } from './privacy-policy.js';
+import { autoImportFromAudius, autoImportFromYouTube } from './auto-import.js';
+import { fuzzySongScore, normalizePhonetic } from './fuzzy-search.js';
+import { identifySongFromLyric } from './ai-provider.js';
 import { Router } from 'express';
 import { query, withTx } from './db.js';
 import { createSignedRead, SIGNED_READ_TTL_SEC } from './storage.js';
@@ -61,8 +64,14 @@ api.get('/songs', wrap(async (req, res) => {
     title:   's.title ASC',
     artist:  'ar.name ASC, s.title ASC',
   }[sort] ?? 's.popularity DESC, s.title';
-  res.json(await query(
-    `SELECT ${SONG_COLS} ${SONG_FROM}
+  const params = {
+    q: String(q), g: genre, a: artist, y: year ? +year : null,
+    t: type === 'islamic' ? 'islamic' : 'music',
+    r: region && region !== 'all' ? String(region) : null,
+    off: Math.max(0, +offset || 0),
+    lim: Math.min(200, Math.max(1, +limit || 50)),
+  };
+  const sql = `SELECT ${SONG_COLS} ${SONG_FROM}
      WHERE s.is_active = true
        AND s.content_type = @t
        AND (@q::text = '' OR s.title ILIKE '%' || @q || '%' OR ar.name ILIKE '%' || @q || '%'
@@ -72,14 +81,193 @@ api.get('/songs', wrap(async (req, res) => {
        AND (@y::int IS NULL OR s.release_year = @y)
        AND (@r::text IS NULL OR s.region = @r OR (@r = 'asian' AND s.region IN ('indian', 'korean', 'japanese')))
      ORDER BY ${ORDER}
-     LIMIT @lim OFFSET @off`,
-    {
-      q: String(q), g: genre, a: artist, y: year ? +year : null,
-      t: type === 'islamic' ? 'islamic' : 'music',
-      r: region && region !== 'all' ? String(region) : null,
-      off: Math.max(0, +offset || 0),
-      lim: Math.min(200, Math.max(1, +limit || 50)),
-    }));
+     LIMIT @lim OFFSET @off`;
+  let rows = await query(sql, params);
+
+  // On-demand keyless Audius auto-import when a search returns fewer than 3 local songs
+  if (
+    process.env.NODE_ENV !== 'test' &&
+    params.t === 'music' &&
+    params.off === 0 &&
+    !params.g &&
+    !params.a &&
+    !params.y &&
+    params.q.trim().length >= 3 &&
+    rows.length < 3
+  ) {
+    const imported = await autoImportFromAudius(params.q.trim(), { maxInsert: 5 });
+    if (imported.imported > 0) {
+      rows = await query(sql, params);
+    }
+  }
+  res.json(rows);
+}));
+
+/** Explicit on-demand discovery from Audius (free, keyless) for a search query */
+api.post('/songs/auto-import', requireAuth, wrap(async (req, res) => {
+  const q = String(req.body?.query || '').trim();
+  if (q.length < 3 || q.length > 100) {
+    throw new HttpError(400, 'query must be between 3 and 100 characters');
+  }
+  const maxInsert = Math.min(10, Math.max(1, Number(req.body?.limit) || 5));
+  const result = await autoImportFromAudius(q, { maxInsert, force: true });
+  res.json({ ok: true, query: q, ...result });
+}));
+
+/**
+ * YouTube-style smart search: matches title, artist, album, genre, multi-word tokens,
+ * and if needed recognizes a song from a lyric line via AI + auto-imports from Audius.
+ */
+api.get('/songs/smart-search', wrap(async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 30));
+  if (!q) {
+    return res.json({ query: '', recognized: null, auto_imported: 0, songs: [] });
+  }
+
+  const searchLocal = async (term, max = limit) => {
+    const cleanTerm = String(term || '').trim();
+    if (!cleanTerm) return [];
+    const tokens = cleanTerm.split(/\s+/).filter((t) => t.length >= 2).slice(0, 5);
+    const baseSql = `SELECT ${SONG_COLS} ${SONG_FROM}
+       WHERE s.is_active = true AND s.content_type = 'music'
+         AND (
+           s.title ILIKE '%' || @q || '%'
+           OR ar.name ILIKE '%' || @q || '%'
+           OR al.title ILIKE '%' || @q || '%'
+           OR gx.genre ILIKE '%' || @q || '%'
+           OR (s.title || ' ' || ar.name) ILIKE '%' || @q || '%'
+         )
+       ORDER BY
+         CASE WHEN lower(s.title) = lower(@q) THEN 0
+              WHEN s.title ILIKE @q || '%' THEN 1
+              WHEN ar.name ILIKE @q || '%' THEN 2
+              ELSE 3 END,
+         s.popularity DESC, s.title
+       LIMIT @lim`;
+    let found = await query(baseSql, { q: cleanTerm, lim: max });
+    if (found.length < 3 && tokens.length >= 2) {
+      // Token-based match (e.g. "excuses ap dhillon" or partial phrase)
+      const clauses = tokens.map((_, i) => `(s.title || ' ' || ar.name || ' ' || COALESCE(al.title,'')) ILIKE '%' || @t${i} || '%'`);
+      const tParams = { lim: max };
+      tokens.forEach((tok, i) => { tParams[`t${i}`] = tok; });
+      const tokRows = await query(
+        `SELECT ${SONG_COLS} ${SONG_FROM}
+         WHERE s.is_active = true AND s.content_type = 'music' AND ${clauses.join(' AND ')}
+         ORDER BY s.popularity DESC, s.title LIMIT @lim`,
+        tParams
+      );
+      const seen = new Set(found.map((r) => r.song_id));
+      for (const r of tokRows) {
+        if (!seen.has(r.song_id)) { found.push(r); seen.add(r.song_id); }
+      }
+    }
+    // Typo-tolerant fuzzy & phonetic fallback across active music catalog
+    if (found.length < 5 && cleanTerm.length >= 3) {
+      const catalog = await query(
+        `SELECT s.song_id, s.title, ar.name AS artist, s.popularity
+         FROM Songs s JOIN Artists ar ON ar.artist_id = s.artist_id
+         WHERE s.is_active = true AND s.content_type = 'music'
+         ORDER BY s.popularity DESC LIMIT 4000`
+      );
+      const seen = new Set(found.map((r) => r.song_id));
+      const scored = [];
+      for (const row of catalog) {
+        if (seen.has(row.song_id)) continue;
+        const score = fuzzySongScore(cleanTerm, row.title, row.artist);
+        if (score > 0) scored.push({ song_id: row.song_id, score, popularity: row.popularity || 0 });
+      }
+      scored.sort((a, b) => b.score - a.score || b.popularity - a.popularity);
+      const topIds = scored.slice(0, Math.max(0, max - found.length)).map((x) => x.song_id);
+      if (topIds.length > 0) {
+        const fuzzyRows = await query(
+          `SELECT ${SONG_COLS} ${SONG_FROM} WHERE s.song_id = ANY(@ids)`,
+          { ids: topIds }
+        );
+        const byId = new Map(fuzzyRows.map((r) => [r.song_id, r]));
+        for (const id of topIds) {
+          const r = byId.get(id);
+          if (r) found.push(r);
+        }
+      }
+    }
+    return found.slice(0, max);
+  };
+
+  let songs = await searchLocal(q);
+  let recognized = null;
+  let autoImported = 0;
+
+  if (process.env.NODE_ENV !== 'test' && songs.length < 3 && q.length >= 4) {
+    // Recognize song title + artist (and alternate candidates) from a lyric line or misspelled phrase
+    const match = await identifySongFromLyric(q);
+    if (match?.title) {
+      recognized = { title: match.title, artist: match.artist || '' };
+      const allCandidates = [
+        { title: match.title, artist: match.artist || '' },
+        ...(match.candidates || []).filter((c) => c.title.toLowerCase() !== match.title.toLowerCase()),
+      ].slice(0, 3);
+      const merged = [];
+      const seen = new Set();
+      for (const cand of allCandidates) {
+        const byCombo = cand.artist ? await searchLocal(`${cand.title} ${cand.artist}`, 8) : [];
+        const byTitle = await searchLocal(cand.title, 8);
+        for (const list of [byCombo, byTitle]) {
+          for (const r of list) {
+            if (!seen.has(r.song_id)) { merged.push(r); seen.add(r.song_id); }
+          }
+        }
+      }
+      for (const r of songs) {
+        if (!seen.has(r.song_id)) { merged.push(r); seen.add(r.song_id); }
+      }
+      if (merged.length < 5 && match.artist) {
+        for (const r of await searchLocal(match.artist, 8)) {
+          if (!seen.has(r.song_id)) { merged.push(r); seen.add(r.song_id); }
+        }
+      }
+      songs = merged.slice(0, limit);
+    }
+
+    // Check whether the exact recognized song is actually in our results (not just a loose fuzzy match)
+    const hasExactRecognized = recognized
+      ? songs.some((s) => {
+          const t = normalizePhonetic(s.title);
+          const target = normalizePhonetic(recognized.title);
+          return t === target || (target.length >= 4 && t.includes(target));
+        })
+      : false;
+
+    // If the recognized song is missing from local DB (or < 2 matches overall), auto-import from YouTube first, then Audius
+    if ((recognized && !hasExactRecognized) || songs.length < 2) {
+      const importQuery = recognized ? `${recognized.title} ${recognized.artist}`.trim() : q;
+      const ytImp = await autoImportFromYouTube(importQuery, {
+        titleHint: recognized?.title || '',
+        artistHint: recognized?.artist || '',
+        maxInsert: 3,
+      });
+      autoImported += ytImp.imported || 0;
+
+      if (autoImported === 0) {
+        const audImp = await autoImportFromAudius(importQuery, { maxInsert: 5 });
+        autoImported += audImp.imported || 0;
+      }
+
+      if (autoImported > 0) {
+        const refreshed = await searchLocal(recognized ? recognized.title : q);
+        const seen = new Set();
+        const combined = [];
+        for (const list of [refreshed, songs]) {
+          for (const r of list) {
+            if (!seen.has(r.song_id)) { combined.push(r); seen.add(r.song_id); }
+          }
+        }
+        songs = combined.slice(0, limit);
+      }
+    }
+  }
+
+  res.json({ query: q, recognized, auto_imported: autoImported, songs });
 }));
 
 /** A14: "Trending on Last.fm in Pakistan" (filled by scripts/enrich-lastfm.mjs). See docs/charts-api.md. */

@@ -290,8 +290,8 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
 
               {userDropdownOpen && (
                 <>
-                  <div className="fixed inset-0 z-40" onClick={() => setUserDropdownOpen(false)} />
-                  <div className="absolute end-0 mt-3 w-64 max-h-[calc(100vh-5.5rem)] overflow-y-auto lg-shell rounded-3xl p-2 z-50 text-start">
+                  <div className="fixed inset-0 z-[60]" onClick={() => setUserDropdownOpen(false)} />
+                  <div className="absolute end-0 mt-3 w-64 max-h-[min(78vh,calc(100vh-6rem))] overflow-y-auto lg-dropdown rounded-3xl p-2 z-[70] text-start">
                     <div className="px-3 py-2 border-b border-white/15 text-xs">
                       <p className="font-bold text-white">{currentUser.username}</p>
                       <p className="text-slate-300/80 text-[11px] truncate">{currentUser.email}</p>
@@ -516,7 +516,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
       {mobileNavOpen && (
         <nav
           aria-label="Mobile navigation"
-          className="pointer-events-auto lg:hidden mt-2 max-w-[1400px] mx-auto lg-shell rounded-3xl px-4 py-3 space-y-3"
+          className="pointer-events-auto lg:hidden mt-2 max-w-[1400px] mx-auto lg-dropdown rounded-3xl px-4 py-3 space-y-3"
         >
           <div className="grid grid-cols-2 gap-2">
             {mobileLinks.map((link) => (

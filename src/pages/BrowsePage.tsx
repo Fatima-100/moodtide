@@ -99,10 +99,36 @@ export const BrowsePage: React.FC = () => {
   const selectedEra = selection.era;
   const hasActiveFilter = Boolean(selectedArtistId || selectedGenreId || selectedEra !== 'all');
 
-  // Optional search mode (when user types a query)
+  // YouTube-style smart search (songs, artists, moods, or any line of lyrics)
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [searching, setSearching] = useState(false);
+  const [recognizedSong, setRecognizedSong] = useState<{ title: string; artist: string } | null>(null);
+  const [autoImportedCount, setAutoImportedCount] = useState(0);
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem('moodtide_recent_searches_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.slice(0, 6) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const saveRecentSearch = useCallback((term: string) => {
+    const clean = term.trim();
+    if (clean.length < 2) return;
+    setRecentSearches((prev) => {
+      const next = [clean, ...prev.filter((x) => x.toLowerCase() !== clean.toLowerCase())].slice(0, 6);
+      try {
+        window.localStorage.setItem('moodtide_recent_searches_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
 
   const loadShelves = useCallback(async () => {
     if (!isAuthenticated) {
@@ -252,29 +278,53 @@ export const BrowsePage: React.FC = () => {
     return () => obs.disconnect();
   }, [habitsEnabled, feedItems]);
 
-  // Search handler (debounced)
-  useEffect(() => {
-    const q = searchQuery.trim();
+  // Smart YouTube-style search handler (debounced + instant on Enter/Search button)
+  const runSmartSearch = useCallback(async (raw: string, recordHistory = false) => {
+    const q = raw.trim();
     if (!q) {
       setSearchResults([]);
+      setRecognizedSong(null);
+      setAutoImportedCount(0);
       return;
     }
-    const id = window.setTimeout(async () => {
-      setSearching(true);
+    setSearching(true);
+    try {
+      if (habitsEnabled) {
+        track('search', { context: { query: q.slice(0, 80) } });
+      }
+      if (recordHistory) saveRecentSearch(q);
+      const res = await catalogApi.smartSearch(q, 30);
+      setSearchResults(Array.isArray(res?.songs) ? res.songs : []);
+      setRecognizedSong(res?.recognized || null);
+      setAutoImportedCount(Number(res?.auto_imported || 0));
+    } catch {
+      // Fallback to standard local search if smart-search is unavailable
       try {
-        if (habitsEnabled) {
-          track('search', { context: { query: q.slice(0, 80) } });
-        }
         const rows = await catalogApi.songs({ q, limit: 30 });
         setSearchResults(Array.isArray(rows) ? rows : []);
       } catch {
         setSearchResults([]);
-      } finally {
-        setSearching(false);
       }
-    }, 280);
+      setRecognizedSong(null);
+      setAutoImportedCount(0);
+    } finally {
+      setSearching(false);
+    }
+  }, [habitsEnabled, saveRecentSearch]);
+
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!q) {
+      setSearchResults([]);
+      setRecognizedSong(null);
+      setAutoImportedCount(0);
+      return;
+    }
+    const id = window.setTimeout(() => {
+      void runSmartSearch(q, false);
+    }, 420);
     return () => clearTimeout(id);
-  }, [searchQuery, habitsEnabled]);
+  }, [searchQuery, runSmartSearch]);
 
   const handleToggleShowEverything = async () => {
     if (toggleBusy) return;
@@ -460,28 +510,68 @@ export const BrowsePage: React.FC = () => {
           </div>
         </div>
 
-        {/* Search bar */}
-        <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search songs, artists, or moods..."
-            aria-label="Search songs or artists"
-            className="w-full rounded-full bg-black/30 border border-white/15 ps-10 pe-9 py-2.5 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-sky-300"
-          />
-          {searchQuery && (
+        {/* YouTube-style smart search bar (song, artist, mood, or any lyric line) */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void runSmartSearch(searchQuery, true);
+          }}
+          className="space-y-2"
+        >
+          <div className="relative flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search any song, artist, or type a line of lyrics..."
+                aria-label="Search songs, artists, or lyrics"
+                className="w-full rounded-full bg-black/30 border border-white/15 ps-10 pe-9 py-2.5 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-sky-300"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setRecognizedSong(null);
+                    setAutoImportedCount(0);
+                  }}
+                  aria-label="Clear search"
+                  className="absolute end-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
             <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              aria-label="Clear search"
-              className="absolute end-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+              type="submit"
+              disabled={!searchQuery.trim() || searching}
+              className="lg-pill-green px-4 py-2.5 rounded-full text-xs font-bold shrink-0 inline-flex items-center gap-1.5 disabled:opacity-50"
             >
-              <X className="w-4 h-4" />
+              {searching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+              Search
             </button>
+          </div>
+          {!searchQuery.trim() && recentSearches.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 ps-1">
+              <span className="text-[11px] text-slate-400">Recent:</span>
+              {recentSearches.map((term) => (
+                <button
+                  key={term}
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery(term);
+                    void runSmartSearch(term, true);
+                  }}
+                  className="px-2.5 py-1 rounded-full lg-icon-btn text-[11px] text-slate-200 hover:text-white transition"
+                >
+                  {term}
+                </button>
+              ))}
+            </div>
           )}
-        </div>
+        </form>
 
         <GoalSelector
           value={listeningGoal}
@@ -555,15 +645,35 @@ export const BrowsePage: React.FC = () => {
       {/* Search results mode */}
       {searchQuery.trim() ? (
         <section className="lg-shell rounded-[26px] p-4 sm:p-5 space-y-4">
-          <h2 className="text-base font-bold text-white">
-            Search results for &ldquo;{searchQuery.trim()}&rdquo;
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-white">
+              Search results for &ldquo;{searchQuery.trim()}&rdquo;
+            </h2>
+            {autoImportedCount > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+                <Sparkles className="w-3 h-3" /> +{autoImportedCount} newly discovered
+              </span>
+            )}
+          </div>
+          {recognizedSong && (
+            <div className="rounded-2xl border border-teal-400/35 bg-teal-500/10 px-3.5 py-2.5 text-xs text-teal-200 flex flex-wrap items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-teal-300 shrink-0" />
+              <span>Recognized from lyrics:</span>
+              <strong className="text-white">{recognizedSong.title}</strong>
+              {recognizedSong.artist && (
+                <>
+                  <span>by</span>
+                  <strong className="text-white">{recognizedSong.artist}</strong>
+                </>
+              )}
+            </div>
+          )}
           {searching ? (
             <div className="flex items-center gap-2 text-xs text-slate-300">
-              <Loader2 className="w-4 h-4 animate-spin" /> Searching...
+              <Loader2 className="w-4 h-4 animate-spin" /> Matching songs &amp; lyrics...
             </div>
           ) : searchResults.length === 0 ? (
-            <p className="text-xs text-slate-400">No matching tracks found.</p>
+            <p className="text-xs text-slate-400">No matching tracks found. Try another lyric line or artist name.</p>
           ) : (
             <div className="space-y-2.5">
               {searchResults.map((song) => {
