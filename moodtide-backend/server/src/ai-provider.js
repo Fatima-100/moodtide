@@ -14,7 +14,7 @@ const AI_TIMEOUT_MS = 3000;
 
 // Crisis / self-harm phrases (English + common Roman Urdu). Never logged to analytics.
 const CRISIS_PATTERNS = [
-  /\b(kill\s+myself|end\s+my\s+life|want\s+to\s+die|suicid(e|al)|self[\s-]?harm|hurt\s+myself|no\s+reason\s+to\s+live|don'?t\s+want\s+to\s+live)\b/i,
+  /\b(kill(?:ing)?\s+myself|end(?:ing)?\s+my\s+life|want\s+to\s+die|suicid(e|al)|self[\s-]?harm|hurt(?:ing)?\s+myself|harm(?:ing)?\s+myself|no\s+reason\s+to\s+live|don'?t\s+want\s+to\s+live)\b/i,
   /\b(khudkushi|marna\s+chaht[aei]|jeena\s+nahi|zindagi\s+khatam|apne\s+aap\s+ko\s+nuqsan)\b/i,
 ];
 
