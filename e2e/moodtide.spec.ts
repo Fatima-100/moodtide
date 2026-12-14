@@ -289,22 +289,33 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
     }
 
     if (path === '/next') {
-      const next = makeSuggestions('calm')[1];
-      const alt = makeSuggestions('calm')[2];
+      const activeGoal = body?.goal || null;
+      const reasonByGoal: Record<string, { code: string; text: string; idx: number }> = {
+        focus: { code: 'LOW_STIMULATION', text: 'Selected for a steady focus session', idx: 2 },
+        settle: { code: 'ENERGY_DOWN_TARGET', text: 'Aiming for a gradual drop in energy', idx: 1 },
+        lift: { code: 'ENERGY_UP_TARGET', text: 'Aiming for a gradual lift in energy', idx: 2 },
+        match: { code: 'MOOD_PROXIMITY', text: 'Selected for closeness to your mood', idx: 1 },
+      };
+      const pick = activeGoal && reasonByGoal[activeGoal] ? reasonByGoal[activeGoal] : null;
+      const list = makeSuggestions('calm');
+      const next = pick ? list[pick.idx] : list[1];
+      const alt = pick ? list[pick.idx === 1 ? 2 : 1] : list[2];
       return route.fulfill({
         status: 200,
         json: {
-          decision_id: 'dec_e2e_1',
+          decision_id: activeGoal ? `dec_e2e_${activeGoal}` : 'dec_e2e_1',
+          goal: activeGoal,
+          reason_code: pick ? pick.code : 'WEIGHTED',
           next_song: next,
           alternates: [alt],
-          reason: 'Usually flows well next at this hour',
+          reason: pick ? pick.text : 'Usually flows well next at this hour',
           confidence: 0.75,
           is_exploration: false,
           explore_rate: 0.2,
           explore_mode: 'adaptive',
           intent: 'wind_down',
           content_type_locked: 'music',
-          model_version: 'brain_v1_weighted',
+          model_version: activeGoal ? 'goal_v1' : 'brain_v1_weighted',
         },
       });
     }
@@ -936,5 +947,34 @@ test.describe('MoodTide Phase 2 user journeys (B99)', () => {
     await page.getByRole('button', { name: /Find exact @handle/i }).click();
     await expect(page.getByText('Amna Khan')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Send request' })).toBeVisible();
+  });
+
+  test('12. switching listening goal mid-play preserves active track and refreshes upcoming queue', async ({ page }) => {
+    await setupApp(page, { startLoggedIn: true, trackDurationSec: 12 });
+    const nextPayloads: any[] = [];
+    page.on('request', (req) => {
+      if (req.url().endsWith('/api/next') && req.method() === 'POST') {
+        try {
+          nextPayloads.push(req.postDataJSON());
+        } catch {}
+      }
+    });
+
+    await page.goto('/');
+    await dismissStartupQuiz(page);
+
+    await page.getByRole('button', { name: 'Play my mood mix', exact: true }).click();
+    await expect(page.getByRole('slider', { name: 'Seek track position' })).toBeVisible();
+
+    await page.getByRole('slider', { name: 'Seek track position' }).fill('9');
+    await expect(page.getByRole('button', { name: /Up next: Calm Track 2/i })).toBeVisible();
+
+    await page.getByRole('radio', { name: 'Help me focus' }).first().click();
+
+    // Active track stays playing/loaded while upcoming pick shifts cleanly to focus
+    await expect(page.getByRole('button', { name: /Up next: Calm Track 3/i })).toBeVisible();
+    await expect(page.getByText('Selected for a steady focus session')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Calm Track 1/i }).first()).toBeVisible();
+    expect(nextPayloads.some((p) => p?.goal === 'focus')).toBe(true);
   });
 });

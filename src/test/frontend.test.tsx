@@ -72,7 +72,9 @@ import {
 } from '../lib/conversationUtils';
 import { isSpeechRecognitionSupported } from '../lib/voiceCheckin';
 import { formatLimitMeter, isAtLimit, isLimitReachedError, remainingCount } from '../lib/planLimits';
-import { track, trackImpressionOnce, flushEvents, _resetEventsForTest, _getQueueLengthForTest } from '../lib/events';
+import { track, trackImpressionOnce, flushEvents, _resetEventsForTest, _getQueueLengthForTest, _getQueueForTest } from '../lib/events';
+import { GOAL_REASON_LABELS, LISTENING_GOALS, formatGoalReason, labelForGoal } from '../lib/goals';
+import { GoalSelector } from '../components/GoalSelector';
 import { formatCardNumber, isValidLuhn } from '../lib/cardUtils';
 import { buildJourneyStops, interpolateHex } from '../lib/journeyCard';
 import {
@@ -1005,5 +1007,96 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
       ytPlayer.setVisible(false);
     }
     expect(ytPlayer.isVisible()).toBe(false);
+  });
+
+  it('53. goals helpers list all 4 listening goals and map backend reason codes (B4)', () => {
+    expect(LISTENING_GOALS.map((g) => g.id)).toEqual(['match', 'settle', 'lift', 'focus']);
+    expect(labelForGoal('focus')).toBe('Help me focus');
+    expect(labelForGoal(null)).toBe('');
+    expect(formatGoalReason('ENERGY_DOWN_TARGET', 'fallback')).toBe(GOAL_REASON_LABELS.ENERGY_DOWN_TARGET);
+    expect(formatGoalReason(undefined, 'Custom fallback')).toBe('Custom fallback');
+  });
+
+  it('54. GoalSelector toggles listening goal and clears back to null (B4)', () => {
+    const onChange = vi.fn();
+    render(<GoalSelector value="focus" onChange={onChange} loading />);
+    expect(screen.getByText('Updating upcoming queue…')).toBeTruthy();
+    const focusBtn = screen.getByRole('radio', { name: 'Help me focus' });
+    expect(focusBtn.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByRole('radio', { name: 'Help me settle' }));
+    expect(onChange).toHaveBeenCalledWith('settle');
+    fireEvent.click(focusBtn);
+    expect(onChange).toHaveBeenCalledWith(null);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(onChange).toHaveBeenCalledWith(null);
+  });
+
+  it('55. events telemetry attaches unique client_event_id, reuses it once on retry, and records playback_error (B5)', async () => {
+    _resetEventsForTest();
+    setToken('tok_telemetry_test');
+    const sentBodies: any[] = [];
+    const origFetch = globalThis.fetch;
+    let attempt = 0;
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      attempt += 1;
+      sentBodies.push(JSON.parse(String(init?.body || '{}')));
+      if (attempt === 1) {
+        return new Response(JSON.stringify({ error: 'temp unavailable' }), { status: 503 });
+      }
+      return new Response(null, { status: 204 });
+    }) as typeof fetch;
+
+    try {
+      track('playback_error', {
+        song_id: 'sng_err_1',
+        decision_id: 'dec_err_1',
+        position: -2.4,
+        context: { code: 'AUDIO_ERROR' },
+      });
+      track('replay', { song_id: 'sng_rep_1', decision_id: 'dec_rep_1', position: 0 });
+      const queued = _getQueueForTest();
+      expect(queued).toHaveLength(2);
+      expect(queued[0].position).toBe(0);
+      expect(queued[0].decision_id).toBe('dec_err_1');
+      expect(typeof queued[0].client_event_id).toBe('string');
+
+      await flushEvents(false);
+      // Failed with 503 -> re-queued once with exact same client_event_id
+      expect(_getQueueLengthForTest()).toBe(2);
+
+      await flushEvents(false);
+      expect(_getQueueLengthForTest()).toBe(0);
+      expect(sentBodies[1].events[0].client_event_id).toBe(sentBodies[0].events[0].client_event_id);
+      expect(sentBodies[1].events[0].event_type).toBe('playback_error');
+      expect(sentBodies[1].events[1].event_type).toBe('replay');
+    } finally {
+      globalThis.fetch = origFetch;
+      setToken(null);
+      _resetEventsForTest();
+    }
+  });
+
+  it('56. moodApi.createCheckin, nextBrainApi.predict, and feedApi.getPage forward listening goal (B4)', async () => {
+    const { moodApi } = await import('../lib/api');
+    const calls: Array<{ url: string; body?: string }> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), body: init?.body ? String(init.body) : undefined });
+      return new Response(JSON.stringify({ items: [], next_song: null }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      await moodApi.createCheckin('calm', 2, 'settle');
+      await nextBrainApi.predict({ current_song_id: 'sng_1', goal: 'focus' });
+      await feedApi.getPage({ goal: 'lift', limit: 10 });
+      expect(JSON.parse(calls[0].body || '{}')).toEqual({ mood: 'calm', energy: 2, goal: 'settle' });
+      expect(JSON.parse(calls[1].body || '{}')).toEqual({ current_song_id: 'sng_1', goal: 'focus' });
+      expect(calls[2].url).toBe('/api/feed?limit=10&goal=lift');
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });
