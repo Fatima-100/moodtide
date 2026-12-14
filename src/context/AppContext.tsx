@@ -61,6 +61,7 @@ interface AppContextType {
   listeningGoal: ListeningGoal | null;
   goalRefreshing: boolean;
   setListeningGoal: (goal: ListeningGoal | null) => void;
+  acceptSupportMusicHandoff: (goal?: ListeningGoal) => Promise<boolean>;
   accentColor: string;
   latestMoodScore: any | null;
   suggestions: any[];
@@ -840,6 +841,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [autoplayEnabled, currentUser],
   );
 
+  // B13: Explicitly confirmed handoff from support/wellbeing screens to a settling queue
+  const acceptSupportMusicHandoff = useCallback(
+    async (goal: ListeningGoal = 'settle'): Promise<boolean> => {
+      if (!currentUser || safetyBlockedRef.current) return false;
+      const targetGoal: ListeningGoal = goal === 'settle' ? 'settle' : 'settle';
+      const targetId = currentSongRef.current?.song_id ?? null;
+      setGoalRefreshing(true);
+      try {
+        const res = await nextBrainApi.predict({
+          current_song_id: targetId,
+          session_id: sessionIdRef.current,
+          exclude_song_ids: [],
+          goal: targetGoal,
+          support_handoff: true,
+        });
+        if (safetyBlockedRef.current) return false;
+        listeningGoalRef.current = targetGoal;
+        setListeningGoalState(targetGoal);
+        excludedUpNextRef.current.clear();
+        preloadedForSongRef.current = targetId;
+        if (res?.next_song) {
+          setUpNext(res);
+          player.preloadNext(res.next_song);
+        }
+        addToast({
+          type: 'success',
+          title: 'Settling queue ready',
+          message: 'Your upcoming queue now uses Help me settle.',
+        });
+        return true;
+      } catch {
+        addToast({
+          type: 'info',
+          title: 'Settling mix unavailable',
+          message: 'Enable calmer-music preference in Wellbeing Check (18+) to use this handoff.',
+        });
+        return false;
+      } finally {
+        setGoalRefreshing(false);
+      }
+    },
+    [currentUser, addToast],
+  );
+
   const dismissStillListening = useCallback(() => {
     lastInteractionRef.current = Date.now();
     setStillListeningOpen(false);
@@ -1006,6 +1051,7 @@ useEffect(() => {
         listeningGoal,
         goalRefreshing,
         setListeningGoal,
+        acceptSupportMusicHandoff,
         accentColor,
         latestMoodScore,
         suggestions,
