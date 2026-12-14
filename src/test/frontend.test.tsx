@@ -75,6 +75,10 @@ import { formatLimitMeter, isAtLimit, isLimitReachedError, remainingCount } from
 import { track, trackImpressionOnce, flushEvents, _resetEventsForTest, _getQueueLengthForTest, _getQueueForTest } from '../lib/events';
 import { GOAL_REASON_LABELS, LISTENING_GOALS, formatGoalReason, labelForGoal } from '../lib/goals';
 import { GoalSelector } from '../components/GoalSelector';
+import { SupportPathwayCard } from '../components/SupportPathwayCard';
+import { DirectoryPage } from '../pages/DirectoryPage';
+import { describeSupportPathway, WELLBEING_PATHWAY_FIXTURES } from '../lib/supportPathways';
+import { RESOURCE_VERSION } from '../lib/safetyOffline';
 import { formatCardNumber, isValidLuhn } from '../lib/cardUtils';
 import { buildJourneyStops, interpolateHex } from '../lib/journeyCard';
 import {
@@ -1095,6 +1099,169 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
       expect(JSON.parse(calls[0].body || '{}')).toEqual({ mood: 'calm', energy: 2, goal: 'settle' });
       expect(JSON.parse(calls[1].body || '{}')).toEqual({ current_song_id: 'sng_1', goal: 'focus' });
       expect(calls[2].url).toBe('/api/feed?limit=10&goal=lift');
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('57. SupportPathwayCard & describeSupportPathway render neutral non-diagnostic copy across all 5 routes (B7)', () => {
+    const onDismiss = vi.fn();
+    const onSafe = vi.fn();
+    const onUrgent = vi.fn();
+    const routes = ['SELF_CARE', 'TALK_TO_FRIEND', 'PROFESSIONAL_SUPPORT', 'CLARIFY_SAFETY', 'URGENT_SUPPORT'] as const;
+
+    for (const r of routes) {
+      const fixture = WELLBEING_PATHWAY_FIXTURES[r];
+      const desc = describeSupportPathway(fixture, 'en');
+      expect(desc.title.length).toBeGreaterThan(3);
+      expect(/\b(diagnos|disorder|depressive|anxiety disorder)\b/i.test(`${desc.title} ${desc.subtitle}`)).toBe(false);
+    }
+
+    const { rerender } = render(
+      <SupportPathwayCard
+        result={WELLBEING_PATHWAY_FIXTURES.SELF_CARE}
+        myPeople={[]}
+        onOpenSafety={onUrgent}
+        onOpenBreathing={vi.fn()}
+        onOpenDirectory={vi.fn()}
+        onPauseMusic={vi.fn()}
+        onDismiss={onDismiss}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <SupportPathwayCard
+        result={WELLBEING_PATHWAY_FIXTURES.CLARIFY_SAFETY}
+        myPeople={[]}
+        onOpenSafety={onUrgent}
+        onOpenBreathing={vi.fn()}
+        onOpenDirectory={vi.fn()}
+        onPauseMusic={vi.fn()}
+        onConfirmSafeFollowUp={onSafe}
+        onConfirmUrgentFollowUp={onUrgent}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'No, I am safe right now' }));
+    expect(onSafe).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <SupportPathwayCard
+        result={WELLBEING_PATHWAY_FIXTURES.URGENT_SUPPORT}
+        myPeople={[]}
+        onOpenSafety={onUrgent}
+        onOpenBreathing={vi.fn()}
+        onOpenDirectory={vi.fn()}
+        onPauseMusic={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('button', { name: /Settle queue/i })).toBeNull();
+    expect(screen.getByRole('button', { name: /Open Safety & Helplines now/i })).toBeTruthy();
+  });
+
+  it('58. SafetyHelpPage renders registry v2026-12-12.2, 4 PK helplines, Urdu RTL, Location unknown fallback, and zero events (B8)', () => {
+    _resetEventsForTest();
+    setToken('tok_safety_zero_log');
+    try {
+      render(
+        <I18nProvider>
+          <AppProvider>
+            <SafetyHelpPage onReturnHome={vi.fn()} />
+          </AppProvider>
+        </I18nProvider>
+      );
+
+      expect(screen.getByText(/Registry v2026-12-12\.2/i)).toBeTruthy();
+      expect(screen.getByText('Umang Pakistan Mental Health Helpline')).toBeTruthy();
+      expect(screen.getByText('Rozan Counseling Helpline')).toBeTruthy();
+      expect(screen.getByText('Taskeen Mental Health Helpline')).toBeTruthy();
+      expect(screen.getByText(/Aap akele nahi hain/i)).toBeTruthy();
+
+      fireEvent.click(screen.getByRole('button', { name: 'اردو' }));
+      expect(screen.getByTestId('safety-help-root').getAttribute('dir')).toBe('rtl');
+      expect(screen.getByText('سہارا اور حفاظتی وسائل')).toBeTruthy();
+
+      fireEvent.click(screen.getByRole('button', { name: 'English' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Location unknown' }));
+      expect(screen.getByText('Find A Helpline (International Directory)')).toBeTruthy();
+      expect(_getQueueLengthForTest()).toBe(0);
+    } finally {
+      setToken(null);
+      localStorage.removeItem('moodtide_lang');
+      document.documentElement.lang = 'en';
+      document.documentElement.dir = 'ltr';
+      _resetEventsForTest();
+    }
+  });
+
+  it('59. getOfflineSafetyResources keeps resource_version parity across PK, PK-PB, and UNKNOWN (B8/B9)', () => {
+    const pk = getOfflineSafetyResources('PK');
+    const pb = getOfflineSafetyResources('PK-PB');
+    const unk = getOfflineSafetyResources('UNKNOWN');
+    expect(pk.resource_version).toBe(RESOURCE_VERSION);
+    expect(pb.country).toBe('PK');
+    expect(pb.resource_version).toBe(pk.resource_version);
+    expect(unk.country).toBe('INTL');
+    expect(unk.resource_version).toBe(pk.resource_version);
+    for (const h of pk.helplines) {
+      expect(h.service_type).toBeTruthy();
+      expect(h.coverage).toBeTruthy();
+      expect(h.hours).toBeTruthy();
+      expect(h.languages.length).toBeGreaterThan(0);
+      expect(h.last_verified_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    }
+  });
+
+  it('60. DirectoryPage empty-directory state provides direct safety helpline fallback (B7)', async () => {
+    const onOpenSafety = vi.fn();
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ notice: 'Sample demo directory', entries: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+
+    try {
+      render(
+        <AppProvider>
+          <DirectoryPage onBack={vi.fn()} onOpenSafety={onOpenSafety} />
+        </AppProvider>
+      );
+      const empty = await screen.findByTestId('empty-directory-state');
+      expect(empty).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: /Open Verified Helplines & Safety/i }));
+      expect(onOpenSafety).toHaveBeenCalledTimes(1);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('61. wellbeingApi.assess, exportData, and deleteData call expected privacy & support endpoints (B7/B9)', async () => {
+    const calls: Array<{ method: string; url: string; body?: string }> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({
+        method: init?.method || 'GET',
+        url: String(input),
+        body: init?.body ? String(init.body) : undefined,
+      });
+      return new Response(JSON.stringify({ ok: true, route: 'SELF_CARE', safety_triggered: false, actions: ['PAUSE'] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      await wellbeingApi.assess({ safety: 'safe', country: 'PK', preference: 'self' });
+      await wellbeingApi.exportData();
+      await wellbeingApi.deleteData();
+      expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+        'POST /api/wellbeing/assess',
+        'GET /api/wellbeing/export',
+        'DELETE /api/wellbeing/data',
+      ]);
+      expect(JSON.parse(calls[0].body || '{}')).toEqual({ safety: 'safe', country: 'PK', preference: 'self' });
     } finally {
       globalThis.fetch = origFetch;
     }
