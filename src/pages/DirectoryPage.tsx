@@ -7,18 +7,20 @@ import { COPY } from '../copy';
 
 interface DirectoryPageProps {
   onBack: () => void;
+  onOpenSafety?: () => void;
 }
 
 const CITIES = ['All', 'Lahore', 'Karachi', 'Islamabad'] as const;
 const LANGUAGES = ['All', 'Urdu', 'English', 'Punjabi'] as const;
 
-export const DirectoryPage: React.FC<DirectoryPageProps> = ({ onBack }) => {
+export const DirectoryPage: React.FC<DirectoryPageProps> = ({ onBack, onOpenSafety }) => {
   const { addToast } = useApp();
   const [city, setCity] = useState<string>('All');
   const [language, setLanguage] = useState<string>('All');
   const [notice, setNotice] = useState('');
   const [entries, setEntries] = useState<DirectoryEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [draftEntry, setDraftEntry] = useState<DirectoryEntry | null>(null);
   const [draftBody, setDraftBody] = useState(
     'Hello, I found your listing through MoodTide and would like to inquire about booking an introductory counselling session.'
@@ -27,6 +29,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({ onBack }) => {
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setLoadError(false);
     wellbeingApi
       .directory({ city, language })
       .then((res) => {
@@ -35,7 +38,11 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({ onBack }) => {
         setEntries(Array.isArray(res.entries) ? res.entries : []);
       })
       .catch(() => {
-        if (active) addToast({ type: 'error', title: 'Directory unavailable', message: COPY.errors.friendlyLoad });
+        if (active) {
+          setLoadError(true);
+          setEntries([]);
+          addToast({ type: 'error', title: 'Directory unavailable', message: COPY.errors.friendlyLoad });
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -108,11 +115,40 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({ onBack }) => {
           <SkeletonCard />
         </div>
       ) : entries.length === 0 ? (
-        <EmptyState
-          icon={UserCheck}
-          title="No directory listings match those filters"
-          body="Try switching City or Language back to All to see all available listings."
-        />
+        <div className="space-y-3" data-testid="empty-directory-state">
+          <EmptyState
+            icon={UserCheck}
+            title={loadError ? 'Directory temporarily unavailable' : 'No directory listings match those filters'}
+            body={
+              loadError
+                ? 'Offline verified helplines are always open even when the directory is unreachable.'
+                : 'Try switching City or Language back to All, or open verified helplines for immediate support.'
+            }
+          />
+          <div className="flex flex-wrap justify-center gap-2">
+            {(city !== 'All' || language !== 'All') && (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setCity('All');
+                  setLanguage('All');
+                }}
+              >
+                Reset filters
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="primary"
+              onClick={() => (onOpenSafety ? onOpenSafety() : onBack())}
+            >
+              Open Verified Helplines &amp; Safety
+            </Button>
+          </div>
+        </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {entries.map((entry) => (

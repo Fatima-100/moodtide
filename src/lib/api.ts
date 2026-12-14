@@ -808,6 +808,49 @@ export interface WellbeingConsent {
   age_18_confirmed: boolean;
   keep_raw_answers: boolean;
   use_for_calmer_music: boolean;
+  external_processing?: boolean;
+  consent_version?: number;
+  disclaimer?: string;
+}
+
+export type SupportRoute =
+  | 'URGENT_SUPPORT'
+  | 'CLARIFY_SAFETY'
+  | 'SELF_CARE'
+  | 'TALK_TO_FRIEND'
+  | 'PROFESSIONAL_SUPPORT';
+
+export type SupportActionCode =
+  | 'EMERGENCY'
+  | 'TRUSTED_PERSON'
+  | 'RESOURCES'
+  | 'ANSWER_SAFETY'
+  | 'DIRECTORY'
+  | 'PAUSE'
+  | 'GROUNDING'
+  | 'OFFER_MUSIC';
+
+export interface WellbeingAssessRequest {
+  safety?: 'safe' | 'unsure' | 'unsafe';
+  country?: string;
+  text?: string;
+  preference?: 'professional' | 'friend' | 'self';
+  daily_life_affected?: boolean;
+  isolated?: boolean;
+}
+
+export interface WellbeingAssessResponse {
+  route: SupportRoute;
+  reason_code: string;
+  safety_triggered: boolean;
+  actions: SupportActionCode[];
+  proposed_goal?: 'match' | 'settle' | 'lift' | 'focus';
+  country?: string;
+  resource_version?: string;
+  country_name?: string;
+  emergency_number?: string;
+  helplines?: any[];
+  message?: string;
   disclaimer?: string;
 }
 
@@ -874,8 +917,14 @@ export const wellbeingApi = {
     age_18_confirmed: boolean;
     keep_raw_answers: boolean;
     use_for_calmer_music: boolean;
+    external_processing?: boolean;
   }) =>
     request<WellbeingConsent>('/wellbeing/consent', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  assess: (payload: WellbeingAssessRequest) =>
+    request<WellbeingAssessResponse>('/wellbeing/assess', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
