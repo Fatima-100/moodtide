@@ -291,6 +291,11 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
 
     if (path === '/next') {
       const activeGoal = body?.goal || null;
+      if (body?.support_handoff) {
+        if (!wellbeingConsent.age_18_confirmed || !wellbeingConsent.use_for_calmer_music || activeGoal !== 'settle') {
+          return route.fulfill({ status: 403, json: { error: 'Music handoff unavailable' } });
+        }
+      }
       const reasonByGoal: Record<string, { code: string; text: string; idx: number }> = {
         focus: { code: 'LOW_STIMULATION', text: 'Selected for a steady focus session', idx: 2 },
         settle: { code: 'ENERGY_DOWN_TARGET', text: 'Aiming for a gradual drop in energy', idx: 1 },
@@ -572,13 +577,15 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
       if (!wellbeingConsent.consented || !wellbeingConsent.age_18_confirmed) {
         return route.fulfill({ status: 403, json: { error: 'Adult confirmation required' } });
       }
+      const offerMusic = Boolean(wellbeingConsent.age_18_confirmed && wellbeingConsent.use_for_calmer_music);
       return route.fulfill({
         status: 200,
         json: {
           route: 'SELF_CARE',
           reason_code: 'REQUESTED_SELF_CARE',
           safety_triggered: false,
-          actions: ['PAUSE', 'GROUNDING'],
+          actions: offerMusic ? ['PAUSE', 'GROUNDING', 'OFFER_MUSIC'] : ['PAUSE', 'GROUNDING'],
+          ...(offerMusic ? { proposed_goal: 'settle' } : {}),
           reply: 'Would you like to pause for a moment and notice what you need right now?',
           activity_id: 'PAUSE',
           ai_assisted: Boolean(wellbeingConsent.external_processing),
@@ -1262,5 +1269,102 @@ test.describe('MoodTide Phase 2 user journeys (B99)', () => {
 
     const serializedEvents = JSON.stringify(eventPayloads);
     expect(serializedEvents).not.toContain('zindagi khatam karni hai');
+  });
+
+  test('17. consented player handoff: declining leaves queue untouched, confirming sends support_handoff=true, urgent overrides music (B13)', async ({ page }) => {
+    await setupApp(page, { startLoggedIn: true, trackDurationSec: 60 });
+    const nextCalls: any[] = [];
+    page.on('request', (req) => {
+      if (req.url().endsWith('/api/next') && req.method() === 'POST') {
+        try {
+          nextCalls.push(req.postDataJSON());
+        } catch {}
+      }
+    });
+
+    await page.goto('/');
+    await dismissStartupQuiz(page);
+
+    // Enable 18+ & calmer-music wellbeing consent
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByRole('button', { name: 'Wellbeing Check' }).click();
+    await page.getByLabel(/I confirm I am 18 or older/i).check();
+    await page.getByLabel(/Use check-ins to bias my Home mix toward calmer music/i).check();
+    await page.getByRole('button', { name: 'Accept & continue' }).click();
+    await expect(page.getByText('Consent saved')).toBeVisible();
+
+    // Open Support Companion from Wellbeing Check
+    await page.getByRole('button', { name: 'Support Companion' }).first().click();
+    await page.getByLabel('Message Support Companion').fill('Feeling tense after study');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Play a settling mix' })).toBeVisible();
+
+    // Decline leaves upcoming queue untouched
+    await page.getByRole('button', { name: 'Play a settling mix' }).click();
+    await expect(page.getByTestId('music-handoff-confirm')).toBeVisible();
+    await page.getByRole('button', { name: /No thanks, keep current queue/i }).click();
+    expect(nextCalls.filter((p) => p?.support_handoff === true)).toHaveLength(0);
+
+    // Confirm updates queue via support_handoff=true without leaking chat text
+    await page.getByRole('button', { name: 'Play a settling mix' }).click();
+    await page.getByRole('button', { name: /Confirm & update queue/i }).click();
+    await expect(page.getByText('Settling queue ready')).toBeVisible();
+
+    const handoffPayloads = nextCalls.filter((p) => p?.support_handoff === true);
+    expect(handoffPayloads).toHaveLength(1);
+    expect(handoffPayloads[0]).toMatchObject({ goal: 'settle', support_handoff: true });
+    expect(JSON.stringify(handoffPayloads[0])).not.toContain('Feeling tense after study');
+
+    // Urgent response takes priority over music
+    await page.getByLabel('Message Support Companion').fill('mujhe khudkushi karni hai');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByTestId('safety-help-root')).toBeVisible();
+    await expect(page.getByRole('link', { name: /Call Local Emergency/i })).toHaveAttribute('href', 'tel:1122');
+  });
+
+  test('18. integrated signed-out safety access, reduced motion, 360px mobile & 768px tablet, RTL & keyboard focus (B14)', async ({ page }) => {
+    // Signed-out visitor still reaches offline-ready Safety Help via Footer
+    await setupApp(page, { startLoggedIn: false });
+    await page.goto('/');
+    await dismissStartupQuiz(page);
+    await page.getByRole('button', { name: /I need help now/i }).last().click();
+    await expect(page.getByTestId('safety-help-root')).toBeVisible();
+    await expect(page.getByRole('link', { name: /Call Local Emergency/i })).toHaveAttribute('href', 'tel:1122');
+
+    // Logged-in checks at 360px mobile with reduced motion + RTL + keyboard Tab
+    await setupApp(page, { startLoggedIn: true });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto('/');
+    await dismissStartupQuiz(page);
+
+    await page.getByRole('link', { name: 'Skip to main content' }).focus();
+    await page.keyboard.press('Tab');
+    const focusedTag = await page.evaluate(() => document.activeElement?.tagName || 'BODY');
+    expect(focusedTag).toBe('BUTTON');
+
+    const assertFitsWidth = async (maxW: number) => {
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
+      const cw = await page.evaluate(() => window.innerWidth);
+      expect(cw).toBe(maxW);
+    };
+
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByRole('button', { name: 'Support Companion' }).click();
+    await assertFitsWidth(360);
+    await expect(page.getByTestId('support-chat-log')).toHaveAttribute('aria-live', 'polite');
+
+    await page.getByRole('button', { name: '2-Min Breathing' }).first().click();
+    await assertFitsWidth(360);
+
+    await page.getByRole('button', { name: /I need help now/i }).first().click();
+    await page.getByRole('button', { name: 'اردو' }).click();
+    await expect(page.getByTestId('safety-help-root')).toHaveAttribute('dir', 'rtl');
+    await assertFitsWidth(360);
+
+    // Tablet 768px check
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await assertFitsWidth(768);
   });
 });

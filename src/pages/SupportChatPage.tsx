@@ -46,7 +46,7 @@ interface ChatTurn {
 }
 
 export const SupportChatPage: React.FC<SupportChatPageProps> = ({ onNavigateTab, onBack }) => {
-  const { isAuthenticated, addToast, pauseSong, setListeningGoal } = useApp();
+  const { isAuthenticated, addToast, pauseSong, acceptSupportMusicHandoff } = useApp();
   const { language } = useI18n();
 
   const [loading, setLoading] = useState(true);
@@ -404,10 +404,7 @@ export const SupportChatPage: React.FC<SupportChatPageProps> = ({ onNavigateTab,
                         pauseSong();
                         addToast({ type: 'info', title: 'Music paused', message: 'Take your time.' });
                       }}
-                      onApplyGoal={(g) => {
-                        setListeningGoal(g);
-                        addToast({ type: 'info', title: 'Queue updated', message: 'Switched upcoming tracks to Help me settle.' });
-                      }}
+                      onAcceptMusicHandoff={acceptSupportMusicHandoff}
                       onConfirmSafeFollowUp={() =>
                         void sendPayload(
                           {

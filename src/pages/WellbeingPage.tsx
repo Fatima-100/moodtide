@@ -42,7 +42,7 @@ interface WellbeingPageProps {
 type Level2Kind = 'phq2' | 'phq9' | 'gad2' | 'gad7';
 
 export const WellbeingPage: React.FC<WellbeingPageProps> = ({ onNavigateTab }) => {
-  const { isAuthenticated, addToast, pauseSong, setListeningGoal } = useApp();
+  const { isAuthenticated, addToast, pauseSong, acceptSupportMusicHandoff } = useApp();
   const { language } = useI18n();
 
   // Guided Support Pathways (B7)
@@ -515,10 +515,7 @@ export const WellbeingPage: React.FC<WellbeingPageProps> = ({ onNavigateTab }) =
               pauseSong();
               addToast({ type: 'info', title: 'Music paused', message: 'Take your time.' });
             }}
-            onApplyGoal={(g) => {
-              setListeningGoal(g);
-              addToast({ type: 'info', title: 'Queue updated', message: 'Switched upcoming tracks to Help me settle.' });
-            }}
+            onAcceptMusicHandoff={acceptSupportMusicHandoff}
             onConfirmSafeFollowUp={() => void runSupportAssessment('safe', true)}
             onConfirmUrgentFollowUp={() => {
               pauseSong();

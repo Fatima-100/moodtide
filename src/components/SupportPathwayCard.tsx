@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   HeartHandshake,
   MessageSquare,
@@ -25,6 +25,7 @@ interface SupportPathwayCardProps {
   onPauseMusic: () => void;
   onConfirmSafeFollowUp?: () => void;
   onConfirmUrgentFollowUp?: () => void;
+  onAcceptMusicHandoff?: (goal: 'settle') => Promise<boolean> | void;
   onApplyGoal?: (goal: 'settle') => void;
   onDismiss?: () => void;
 }
@@ -39,10 +40,31 @@ export const SupportPathwayCard: React.FC<SupportPathwayCardProps> = ({
   onPauseMusic,
   onConfirmSafeFollowUp,
   onConfirmUrgentFollowUp,
+  onAcceptMusicHandoff,
   onApplyGoal,
   onDismiss,
 }) => {
   const copy = describeSupportPathway(result, language);
+  const [confirmingHandoff, setConfirmingHandoff] = useState(false);
+  const [handoffState, setHandoffState] = useState<'idle' | 'busy' | 'accepted' | 'declined'>('idle');
+
+  const canOfferMusic =
+    !copy.urgent &&
+    result.actions.includes('OFFER_MUSIC') &&
+    Boolean(onAcceptMusicHandoff || onApplyGoal);
+
+  const handleConfirmHandoff = async () => {
+    setHandoffState('busy');
+    try {
+      const ok = onAcceptMusicHandoff
+        ? await onAcceptMusicHandoff('settle')
+        : (onApplyGoal?.('settle'), true);
+      setHandoffState(ok === false ? 'idle' : 'accepted');
+      if (ok !== false) setConfirmingHandoff(false);
+    } catch {
+      setHandoffState('idle');
+    }
+  };
 
   return (
     <GlassCard
@@ -133,14 +155,18 @@ export const SupportPathwayCard: React.FC<SupportPathwayCardProps> = ({
           <Button type="button" size="sm" variant="secondary" onClick={onPauseMusic}>
             <Pause className="w-3.5 h-3.5" /> Pause music for quiet time
           </Button>
-          {result.actions.includes('OFFER_MUSIC') && onApplyGoal && (
+          {canOfferMusic && (
             <Button
               type="button"
               size="sm"
               variant="secondary"
-              onClick={() => onApplyGoal('settle')}
+              disabled={handoffState === 'busy'}
+              onClick={() => {
+                setHandoffState('idle');
+                setConfirmingHandoff(true);
+              }}
             >
-              <Sparkles className="w-3.5 h-3.5 text-teal-300" /> Settle queue (Help me settle)
+              <Sparkles className="w-3.5 h-3.5 text-teal-300" /> Play a settling mix
             </Button>
           )}
           {onDismiss && (
@@ -200,6 +226,23 @@ export const SupportPathwayCard: React.FC<SupportPathwayCardProps> = ({
             <Button type="button" size="sm" variant="primary" onClick={onOpenSafety}>
               <HeartHandshake className="w-3.5 h-3.5" /> Open Safety &amp; My People
             </Button>
+            <Button type="button" size="sm" variant="secondary" onClick={onOpenBreathing}>
+              <Wind className="w-3.5 h-3.5" /> Start 2-Min Breathing
+            </Button>
+            {canOfferMusic && (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={handoffState === 'busy'}
+                onClick={() => {
+                  setHandoffState('idle');
+                  setConfirmingHandoff(true);
+                }}
+              >
+                <Sparkles className="w-3.5 h-3.5 text-teal-300" /> Play a settling mix
+              </Button>
+            )}
             {onDismiss && (
               <Button type="button" size="sm" variant="ghost" onClick={onDismiss}>
                 Dismiss
@@ -217,12 +260,75 @@ export const SupportPathwayCard: React.FC<SupportPathwayCardProps> = ({
           <Button type="button" size="sm" variant="secondary" onClick={onOpenSafety}>
             <HeartHandshake className="w-3.5 h-3.5" /> Open Verified Helplines
           </Button>
+          <Button type="button" size="sm" variant="secondary" onClick={onOpenBreathing}>
+            <Wind className="w-3.5 h-3.5" /> Start 2-Min Breathing
+          </Button>
+          {canOfferMusic && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={handoffState === 'busy'}
+              onClick={() => {
+                setHandoffState('idle');
+                setConfirmingHandoff(true);
+              }}
+            >
+              <Sparkles className="w-3.5 h-3.5 text-teal-300" /> Play a settling mix
+            </Button>
+          )}
           {onDismiss && (
             <Button type="button" size="sm" variant="ghost" onClick={onDismiss}>
               Dismiss
             </Button>
           )}
         </div>
+      )}
+
+      {confirmingHandoff && canOfferMusic && (
+        <div
+          role="region"
+          aria-live="polite"
+          data-testid="music-handoff-confirm"
+          className="rounded-xl border border-teal-400/40 bg-teal-950/30 p-3.5 space-y-2.5 text-xs text-zinc-200"
+        >
+          <p>
+            Confirm goal: <strong className="text-white">Help me settle</strong>. Only this listening goal is sent to update your upcoming queue — no chat text, scores, or wellbeing history is shared.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="primary"
+              disabled={handoffState === 'busy'}
+              onClick={() => void handleConfirmHandoff()}
+            >
+              {handoffState === 'busy' ? 'Updating queue…' : 'Confirm & update queue'}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setConfirmingHandoff(false);
+                setHandoffState('declined');
+              }}
+            >
+              No thanks, keep current queue
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {handoffState === 'accepted' && !confirmingHandoff && (
+        <p role="status" aria-live="polite" className="text-xs text-teal-300 font-medium">
+          Upcoming queue updated to Help me settle.
+        </p>
+      )}
+      {handoffState === 'declined' && !confirmingHandoff && (
+        <p role="status" aria-live="polite" className="text-xs text-zinc-400">
+          Music queue left unchanged.
+        </p>
       )}
 
       <p className="text-[11px] text-zinc-400 inline-flex items-center gap-1.5" dir="auto">
