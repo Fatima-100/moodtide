@@ -226,7 +226,12 @@ const MainLayout: React.FC = () => {
               onGoPrivacy={() => handleTabChange('privacy')}
             />
           )}
-          {currentTab === 'breathing' && <BreathingBreakPage onBack={() => handleTabChange('player')} />}
+          {currentTab === 'breathing' && (
+            <BreathingBreakPage
+              onBack={() => handleTabChange('player')}
+              onOpenSafety={() => handleTabChange('safety')}
+            />
+          )}
           {currentTab === 'history' && <HistoryPage />}
           {currentTab === 'profile' && <ProfileStatsPage />}
           {currentTab === 'conversation' && (
@@ -237,7 +242,12 @@ const MainLayout: React.FC = () => {
           )}
           {currentTab === 'safety' && <SafetyHelpPage onReturnHome={() => handleTabChange('player')} />}
           {currentTab === 'wellbeing' && <WellbeingPage onNavigateTab={handleTabChange} />}
-          {currentTab === 'directory' && <DirectoryPage onBack={() => handleTabChange('wellbeing')} />}
+          {currentTab === 'directory' && (
+            <DirectoryPage
+              onBack={() => handleTabChange('wellbeing')}
+              onOpenSafety={() => handleTabChange('safety')}
+            />
+          )}
           {currentTab === 'programs' && <ProgramsPage onNavigateTab={handleTabChange} />}
           {currentTab === 'privacy' && <PrivacyDashboardPage />}
           {currentTab === 'ethics' && (

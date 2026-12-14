@@ -462,7 +462,76 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
     }
 
     if (path.startsWith('/wellbeing/safety-resources')) {
-      return route.fulfill({ status: 200, json: { emergency_number: '1122', helplines: [] } });
+      return route.fulfill({ status: 200, json: { emergency_number: '1122', helplines: [], resource_version: '2026-12-12.2' } });
+    }
+
+    if (path === '/wellbeing/assess' && method === 'POST') {
+      const txt = String(body?.text || '');
+      if (body?.safety === 'unsafe' || /\b(kill myself|suicide|khudkushi|want to die)\b/i.test(txt)) {
+        return route.fulfill({
+          status: 200,
+          json: {
+            safety_triggered: true,
+            route: 'URGENT_SUPPORT',
+            reason_code: 'SAFETY_SIGNAL',
+            actions: ['EMERGENCY', 'TRUSTED_PERSON', 'RESOURCES'],
+            country: 'PK',
+            resource_version: '2026-12-12.2',
+            emergency_number: '1122',
+            message: 'You do not have to carry this alone. Please reach out to someone you trust or a local helpline right now.',
+          },
+        });
+      }
+      if (body?.safety === 'unsure' || /\b(not sure|can't go on|disappear)\b/i.test(txt)) {
+        return route.fulfill({
+          status: 200,
+          json: {
+            safety_triggered: true,
+            route: 'CLARIFY_SAFETY',
+            reason_code: 'UNCERTAIN_SAFETY',
+            actions: ['ANSWER_SAFETY', 'RESOURCES', 'TRUSTED_PERSON'],
+            country: 'PK',
+            resource_version: '2026-12-12.2',
+            emergency_number: '1122',
+            message: 'Are you in immediate danger or thinking about hurting yourself right now?',
+          },
+        });
+      }
+      if (!wellbeingConsent.consented) {
+        return route.fulfill({ status: 403, json: { error: 'Wellbeing consent required' } });
+      }
+      const pref = body?.preference || 'self';
+      const routeMap: Record<string, string> = {
+        professional: 'PROFESSIONAL_SUPPORT',
+        friend: 'TALK_TO_FRIEND',
+        self: 'SELF_CARE',
+      };
+      return route.fulfill({
+        status: 200,
+        json: {
+          route: routeMap[pref] || 'SELF_CARE',
+          reason_code: 'REQUESTED_SELF_CARE',
+          safety_triggered: false,
+          actions: pref === 'self' ? ['PAUSE', 'GROUNDING'] : ['RESOURCES'],
+        },
+      });
+    }
+
+    if (path === '/wellbeing/export' && method === 'GET') {
+      return route.fulfill({
+        status: 200,
+        json: { exported_at: '2026-12-14T16:00:00Z', consent: wellbeingConsent, checks: [] },
+      });
+    }
+
+    if (path === '/wellbeing/data' && method === 'DELETE') {
+      wellbeingConsent = {
+        consented: false,
+        age_18_confirmed: false,
+        keep_raw_answers: false,
+        use_for_calmer_music: false,
+      };
+      return route.fulfill({ status: 200, json: { ok: true, deleted_checks: 1 } });
     }
 
     if (path.startsWith('/users/by-handle/')) {
@@ -976,5 +1045,84 @@ test.describe('MoodTide Phase 2 user journeys (B99)', () => {
     await expect(page.getByText('Selected for a steady focus session')).toBeVisible();
     await expect(page.getByRole('button', { name: /Calm Track 1/i }).first()).toBeVisible();
     expect(nextPayloads.some((p) => p?.goal === 'focus')).toBe(true);
+  });
+
+  test('13. wellbeing support pathways handle missing consent, ambiguous clarification, urgent escalation without event logging, and dismissible self-care (B7/B9)', async ({ page }) => {
+    await setupApp(page, { startLoggedIn: true });
+    const eventPayloads: any[] = [];
+    page.on('request', (req) => {
+      if (req.url().endsWith('/api/events') && req.method() === 'POST') {
+        try {
+          eventPayloads.push(req.postDataJSON());
+        } catch {}
+      }
+    });
+
+    await page.goto('/');
+    await dismissStartupQuiz(page);
+
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByRole('button', { name: 'Wellbeing Check' }).click();
+
+    // Missing consent notice for ordinary route before consent
+    await page.getByRole('button', { name: 'Find support pathway' }).click();
+    await expect(page.getByTestId('missing-consent-notice')).toBeVisible();
+
+    // Ambiguous phrasing / unsure triggers clarify follow-up -> urgent support without storing crisis text
+    await page.getByRole('radio', { name: "I'm not sure" }).click();
+    await page.getByLabel(/Optional context/i).fill('not sure I can go on');
+    await page.getByRole('button', { name: 'Find support pathway' }).click();
+    await expect(page.getByTestId('pathway-card-CLARIFY_SAFETY')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Yes, show urgent support now' }).click();
+    await expect(page.getByRole('link', { name: /Call Local Emergency/i })).toHaveAttribute('href', 'tel:1122');
+    await page.getByRole('button', { name: 'Return to Home' }).click();
+
+    // Accept consent and run dismissible SELF_CARE pathway
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByRole('button', { name: 'Wellbeing Check' }).click();
+    await page.getByRole('button', { name: 'Accept & continue' }).click();
+    await expect(page.getByText('Consent saved')).toBeVisible();
+
+    await page.getByRole('radio', { name: 'I am safe right now' }).click();
+    await page.getByRole('button', { name: 'Find support pathway' }).click();
+    await expect(page.getByTestId('pathway-card-SELF_CARE')).toBeVisible();
+    await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
+    await expect(page.getByTestId('pathway-card-SELF_CARE')).toHaveCount(0);
+
+    const serializedEvents = JSON.stringify(eventPayloads);
+    expect(serializedEvents).not.toContain('not sure I can go on');
+  });
+
+  test('14. offline safety help renders verified helplines in Urdu RTL & location-unknown mode, and wellbeing consent can be exported & revoked (B8/B9)', async ({ page }) => {
+    await setupApp(page, { startLoggedIn: true });
+    await page.goto('/');
+    await dismissStartupQuiz(page);
+
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByRole('button', { name: 'Wellbeing Check' }).click();
+
+    await page.getByRole('button', { name: 'Accept & continue' }).click();
+    await expect(page.getByRole('button', { name: /Export my wellbeing data/i })).toBeVisible();
+    await page.getByRole('button', { name: /Export my wellbeing data/i }).click();
+    await expect(page.getByText('Wellbeing export downloaded')).toBeVisible();
+
+    await page.getByRole('button', { name: /Revoke consent & delete data/i }).click();
+    await expect(page.getByText('Consent revoked & data deleted')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Accept & continue' })).toBeVisible();
+
+    // Simulate unavailable network before opening Safety Help
+    await page.route('**/api/**', (route) => route.abort('failed'));
+    await page.getByRole('button', { name: 'I need help now' }).first().click();
+
+    await expect(page.getByTestId('safety-help-root')).toBeVisible();
+    await expect(page.getByText(/Registry v2026-12-12\.2/i)).toBeVisible();
+    await expect(page.getByText('Umang Pakistan Mental Health Helpline')).toBeVisible();
+    await expect(page.getByRole('link', { name: /Call Local Emergency/i })).toHaveAttribute('href', 'tel:1122');
+
+    await page.getByRole('button', { name: 'اردو' }).click();
+    await expect(page.getByTestId('safety-help-root')).toHaveAttribute('dir', 'rtl');
+    await page.getByRole('button', { name: 'مقام نامعلوم' }).click();
+    await expect(page.getByText(/Find A Helpline/i)).toBeVisible();
   });
 });

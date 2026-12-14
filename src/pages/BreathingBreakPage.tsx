@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Music2, Pause, Play, RotateCcw, Wind } from 'lucide-react';
+import { ArrowLeft, HeartHandshake, Music2, Pause, Play, RotateCcw, Wind } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { catalogApi } from '../lib/api';
 import { COPY } from '../copy';
@@ -12,9 +12,10 @@ const CYCLE_SECONDS = 16;
 
 interface BreathingBreakPageProps {
   onBack: () => void;
+  onOpenSafety?: () => void;
 }
 
-export const BreathingBreakPage: React.FC<BreathingBreakPageProps> = ({ onBack }) => {
+export const BreathingBreakPage: React.FC<BreathingBreakPageProps> = ({ onBack, onOpenSafety }) => {
   const { playSong, pauseSong, isPlaying, currentSong, addToast } = useApp();
 
   const [running, setRunning] = useState(false);
@@ -71,18 +72,26 @@ export const BreathingBreakPage: React.FC<BreathingBreakPageProps> = ({ onBack }
           Back
         </Button>
 
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={loadingAudio}
-          onClick={() => {
-            if (isPlaying && currentSong) pauseSong();
-            else void handlePlayCalmAudio();
-          }}
-        >
-          <Music2 className="w-4 h-4 me-1.5 text-teal-400" />
-          {isPlaying && currentSong ? 'Pause calm music' : 'Play calm music'}
-        </Button>
+        <div className="flex items-center gap-2">
+          {onOpenSafety && (
+            <Button variant="ghost" size="sm" onClick={onOpenSafety}>
+              <HeartHandshake className="w-4 h-4 me-1.5 text-teal-400" />
+              I need help now
+            </Button>
+          )}
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={loadingAudio}
+            onClick={() => {
+              if (isPlaying && currentSong) pauseSong();
+              else void handlePlayCalmAudio();
+            }}
+          >
+            <Music2 className="w-4 h-4 me-1.5 text-teal-400" />
+            {isPlaying && currentSong ? 'Pause calm music' : 'Play calm music'}
+          </Button>
+        </div>
       </div>
 
       <GlassCard glow className="p-6 sm:p-10 text-center space-y-8">
@@ -99,7 +108,7 @@ export const BreathingBreakPage: React.FC<BreathingBreakPageProps> = ({ onBack }
         <div className="py-4 flex flex-col items-center justify-center gap-5">
           <div className="relative w-48 h-48 flex items-center justify-center">
             <div
-              className={`absolute inset-0 rounded-full bg-teal-400/15 border border-teal-400/40 transition-transform duration-1000 ease-in-out ${scaleClass}`}
+              className={`absolute inset-0 rounded-full bg-teal-400/15 border border-teal-400/40 transition-transform duration-1000 ease-in-out motion-reduce:transition-none motion-reduce:scale-100 ${scaleClass}`}
             />
             <div className="relative w-32 h-32 rounded-full bg-zinc-950/90 border border-teal-400/60 flex flex-col items-center justify-center shadow-xl">
               <span className="text-2xl font-mono font-bold text-white tabular-nums">
