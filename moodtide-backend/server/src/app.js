@@ -46,6 +46,11 @@ app.set('trust proxy', config.isProduction ? 1 : false);
 app.use(requestLogger()); // A45: first, so refused requests (400, 413, 429) are logged too
 
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } })); // safe default headers, removes X-Powered-By
+app.use((_req, res, next) => {
+  // FM04: Restrict camera/microphone permissions strictly to same-origin MoodTide
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()');
+  next();
+});
 app.use(cors({ origin: config.clientOrigins }));                             // only your own website may call the API from a browser
 app.use(express.json({ limit: '100kb' }));                                   // refuse huge request bodies
 

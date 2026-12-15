@@ -42,8 +42,9 @@ export const checkinSchema = z.object({
   mood: z.enum(['happy', 'calm', 'sad', 'energetic', 'stressed'], {
     errorMap: () => ({ message: 'mood must be one of happy, calm, sad, energetic, stressed' }),
   }),
-  energy: z.number().int('energy must be an integer').min(1, 'energy must be between 1 and 5').max(5, 'energy must be between 1 and 5').optional(),
-});
+  energy: z.number().min(0, 'energy must be between 0 and 100').max(100, 'energy must be between 0 and 100').optional(),
+  source: z.enum(['manual', 'voice', 'camera']).optional().default('manual'),
+}).strict();
 
 export const moodCorrectSchema = z.object({
   mood: z.enum(['happy', 'calm', 'sad', 'energetic', 'stressed'], {

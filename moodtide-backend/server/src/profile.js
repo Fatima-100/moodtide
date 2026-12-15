@@ -40,6 +40,7 @@ export const profilePatchSchema = z.object({
   autoplay_enabled: z.boolean().optional(),
   autoplay_library_only: z.boolean().optional(),
   prayer_aware: z.boolean().optional(),
+  camera_mood_notice_accepted: z.boolean().optional(),
   onboarding_step: z.number().int().min(0).max(4).optional(),
   tz: z.string().max(64).optional(),
 });
@@ -65,7 +66,7 @@ profileRouter.get('/', wrap(async (req, res) => {
             p.personalise_with_status, p.city, p.languages, p.purposes, p.listen_times,
             p.adventurousness, p.profile_visibility, p.history_paused,
             p.autoplay_enabled, p.autoplay_library_only, p.prayer_aware,
-            p.onboarding_step, p.updated_at
+            p.camera_mood_notice_accepted, p.onboarding_step, p.updated_at
      FROM users u
      LEFT JOIN user_profile p ON p.user_id = u.user_id
      WHERE u.user_id = @u`,
@@ -105,6 +106,8 @@ profileRouter.get('/', wrap(async (req, res) => {
     autoplay_enabled: u.autoplay_enabled ?? true,
     autoplay_library_only: u.autoplay_library_only ?? false,
     prayer_aware: u.prayer_aware ?? false,
+    camera_mood_notice_accepted: u.age_band === 'under_18' ? false : (u.camera_mood_notice_accepted ?? false),
+    face_mood_eligible: u.age_band !== 'under_18' && Boolean(u.camera_mood_notice_accepted),
     onboarding_step: u.onboarding_step ?? 0,
     is_under_18: u.age_band === 'under_18',
     seed_artists: seedArtists,
@@ -145,6 +148,10 @@ profileRouter.put('/', wrap(async (req, res) => {
     autoplay_enabled: safe.autoplay_enabled !== undefined ? safe.autoplay_enabled : (current?.autoplay_enabled ?? true),
     autoplay_library_only: safe.autoplay_library_only !== undefined ? safe.autoplay_library_only : (current?.autoplay_library_only ?? false),
     prayer_aware: safe.prayer_aware !== undefined ? safe.prayer_aware : (current?.prayer_aware ?? false),
+    camera_mood_notice_accepted:
+      safe.camera_mood_notice_accepted !== undefined
+        ? safe.camera_mood_notice_accepted
+        : (current?.camera_mood_notice_accepted ?? false),
     onboarding_step: safe.onboarding_step !== undefined ? safe.onboarding_step : (current?.onboarding_step ?? 0),
   };
 
@@ -153,6 +160,7 @@ profileRouter.put('/', wrap(async (req, res) => {
     merged.relationship_status = 'prefer_not_to_say';
     merged.personalise_with_status = false;
     merged.profile_visibility = 'friends_only';
+    merged.camera_mood_notice_accepted = false; // FM03: Face Mood DJ off by default for under-18 accounts
   }
 
   const zone = safe.tz ? await tryNormalizeTimeZone(safe.tz) : null;
@@ -163,12 +171,12 @@ profileRouter.put('/', wrap(async (req, res) => {
          user_id, handle, display_name, age_band, profession, relationship_status,
          personalise_with_status, city, languages, purposes, listen_times,
          adventurousness, profile_visibility, history_paused, autoplay_enabled,
-         autoplay_library_only, prayer_aware, onboarding_step, updated_at
+         autoplay_library_only, prayer_aware, camera_mood_notice_accepted, onboarding_step, updated_at
        ) VALUES (
          @u, @handle, @display_name, @age_band, @profession, @relationship_status,
          @personalise_with_status, @city, @languages, @purposes, @listen_times,
          @adventurousness, @profile_visibility, @history_paused, @autoplay_enabled,
-         @autoplay_library_only, @prayer_aware, @onboarding_step, now()
+         @autoplay_library_only, @prayer_aware, @camera_mood_notice_accepted, @onboarding_step, now()
        )
        ON CONFLICT (user_id) DO UPDATE SET
          handle = EXCLUDED.handle,
@@ -187,6 +195,7 @@ profileRouter.put('/', wrap(async (req, res) => {
          autoplay_enabled = EXCLUDED.autoplay_enabled,
          autoplay_library_only = EXCLUDED.autoplay_library_only,
          prayer_aware = EXCLUDED.prayer_aware,
+         camera_mood_notice_accepted = EXCLUDED.camera_mood_notice_accepted,
          onboarding_step = EXCLUDED.onboarding_step,
          updated_at = now()
        RETURNING *`,
@@ -220,5 +229,10 @@ profileRouter.put('/', wrap(async (req, res) => {
     return row;
   });
 
-  res.json({ ...saved, is_under_18: saved.age_band === 'under_18', under_18_enforced: enforced });
+  res.json({
+    ...saved,
+    is_under_18: saved.age_band === 'under_18',
+    face_mood_eligible: saved.age_band !== 'under_18' && Boolean(saved.camera_mood_notice_accepted),
+    under_18_enforced: enforced,
+  });
 }));
