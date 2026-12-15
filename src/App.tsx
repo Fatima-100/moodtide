@@ -25,6 +25,7 @@ import { ThemeProvider } from './lib/theme';
 import { InstallPromptBanner } from './components/InstallPromptBanner';
 import { MoodCheckinStartupModal } from './components/MoodCheckinStartupModal';
 import { HabitConsentBanner } from './components/HabitConsentBanner';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 const PlaylistsPage = lazy(() => import('./pages/PlaylistsPage').then((m) => ({ default: m.PlaylistsPage })));
 const MoodJourneyPage = lazy(() => import('./pages/MoodJourneyPage').then((m) => ({ default: m.MoodJourneyPage })));
@@ -73,8 +74,15 @@ const MainLayout: React.FC = () => {
   const initialArtist = typeof window !== 'undefined' ? parseArtistTargetFromSearch(window.location.search) : null;
   const initialInviteToken = typeof window !== 'undefined' ? parseInviteTokenFromPath(window.location.pathname) : null;
   const initialPublicSlug = typeof window !== 'undefined' ? parsePublicPlaylistSlug(window.location.pathname) : null;
+  const initialResetToken =
+    typeof window !== 'undefined' && window.location.pathname === '/reset-password'
+      ? new URLSearchParams(window.location.search).get('token')
+      : null;
+  const isResetRoute =
+    typeof window !== 'undefined' && window.location.pathname === '/reset-password';
   const [inviteToken, setInviteToken] = useState<string | null>(initialInviteToken);
   const [publicSlug, setPublicSlug] = useState<string | null>(initialPublicSlug);
+  const [resetLinkToken, setResetLinkToken] = useState<string | null>(initialResetToken);
   const [currentTab, setCurrentTab] = useState<string>(
     initialArtist
       ? 'artist'
@@ -86,11 +94,11 @@ const MainLayout: React.FC = () => {
   );
   const [previousTab, setPreviousTab] = useState<string>('browse');
   const [selectedArtist, setSelectedArtist] = useState<ArtistTarget | null>(initialArtist);
-  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState<boolean>(isResetRoute);
   const [startupQuizOpen, setStartupQuizOpen] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
-    // Skip auto-popup when opening a deep link (shared playlist, friend invite, or artist page)
-    if (initialArtist || initialInviteToken || initialPublicSlug) return false;
+    // Skip auto-popup when opening a deep link (shared playlist, friend invite, artist page, or reset link)
+    if (initialArtist || initialInviteToken || initialPublicSlug || isResetRoute) return false;
     // Always show on every fresh start / page reload
     return true;
   });
@@ -144,7 +152,12 @@ const MainLayout: React.FC = () => {
       window.history.replaceState(null, '', `${window.location.pathname}?${qs.toString()}`);
     };
     window.addEventListener('moodtide:open-artist', onOpenArtist);
-    return () => window.removeEventListener('moodtide:open-artist', onOpenArtist);
+    const onOpenSafety = () => setCurrentTab('safety');
+    window.addEventListener('moodtide:open-safety', onOpenSafety);
+    return () => {
+      window.removeEventListener('moodtide:open-artist', onOpenArtist);
+      window.removeEventListener('moodtide:open-safety', onOpenSafety);
+    };
   }, [currentTab]);
 
   const moodConfig = MOOD_COORDINATES[currentMood] || MOOD_COORDINATES.calm;
@@ -293,7 +306,17 @@ const MainLayout: React.FC = () => {
 
       <AuthModal
         isOpen={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
+        initialView={resetLinkToken ? 'reset' : 'auth'}
+        initialResetToken={resetLinkToken}
+        onClose={() => {
+          setAuthModalOpen(false);
+          if (resetLinkToken) {
+            setResetLinkToken(null);
+            if (typeof window !== 'undefined' && window.location.pathname === '/reset-password') {
+              window.history.replaceState(null, '', '/');
+            }
+          }
+        }}
       />
 
       <ToastContainer />
@@ -319,12 +342,14 @@ export default function App() {
     );
   }
   return (
-    <ThemeProvider>
-      <I18nProvider>
-        <AppProvider>
-          <MainLayout />
-        </AppProvider>
-      </I18nProvider>
-    </ThemeProvider>
+    <ErrorBoundary>
+      <ThemeProvider>
+        <I18nProvider>
+          <AppProvider>
+            <MainLayout />
+          </AppProvider>
+        </I18nProvider>
+      </ThemeProvider>
+    </ErrorBoundary>
   );
 }

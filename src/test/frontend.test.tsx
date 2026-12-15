@@ -4,6 +4,7 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MOOD_COORDINATES, MOOD_KEYS, MOOD_META, metaOf } from '../lib/mood';
 import {
   api,
+  authApi,
   browseApi,
   contextApi,
   debugApi,
@@ -88,6 +89,10 @@ import {
   SUPPORT_CHAT_FIXTURES,
 } from '../lib/supportChat';
 import { BreathingBreakPage } from '../pages/BreathingBreakPage';
+import { PromptPlaylistBar } from '../components/PromptPlaylistBar';
+import { ErrorBoundary } from '../components/ErrorBoundary';
+import { ListeningRoomPage } from '../pages/ListeningRoomPage';
+import { AuthModal } from '../components/AuthModal';
 import { formatCardNumber, isValidLuhn } from '../lib/cardUtils';
 import { buildJourneyStops, interpolateHex } from '../lib/journeyCard';
 import {
@@ -1591,5 +1596,201 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
     expect(container.querySelector('[aria-live="polite"]')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /I need help now/i }));
     expect(onSafety).toHaveBeenCalledTimes(1);
+  });
+
+  it('70. PromptPlaylistBar renders safety card without crashing when from-prompt returns safety_triggered (F01)', async () => {
+    setToken('tok_prompt_f01');
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return new Response(JSON.stringify({ user_id: 'usr_1', username: 'amna_test' }), { status: 200 });
+      }
+      if (url.endsWith('/playlists/from-prompt')) {
+        return new Response(
+          JSON.stringify({
+            safety_triggered: true,
+            country: 'PK',
+            emergency_number: '1122',
+            helplines: [{ name: 'Umang Pakistan', phone: '0311-7786264', hours: '24/7' }],
+            message: 'You are not alone. Support is available right now.',
+            disclaimer: 'Supportive resources — not medical advice.',
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      render(
+        <I18nProvider>
+          <AppProvider>
+            <PromptPlaylistBar />
+          </AppProvider>
+        </I18nProvider>
+      );
+
+      const input = await screen.findByPlaceholderText(/Rainy evening in Lahore/i);
+      fireEvent.change(input, { target: { value: 'feeling like hurting myself' } });
+      fireEvent.click(screen.getByRole('button', { name: /Generate mix/i }));
+
+      const card = await screen.findByTestId('prompt-safety-card');
+      expect(card.textContent).toContain('1122');
+      expect(card.textContent).toContain('Umang Pakistan');
+      expect(screen.getByRole('button', { name: /Open Safety & Helplines/i })).toBeTruthy();
+    } finally {
+      globalThis.fetch = origFetch;
+      setToken(null);
+      localStorage.clear();
+    }
+  });
+
+  it('71. ErrorBoundary catches child render error and keeps 1122 emergency escape available (F01)', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const BrokenChild = () => {
+      throw new Error('boom in render');
+    };
+    try {
+      render(
+        <ErrorBoundary>
+          <BrokenChild />
+        </ErrorBoundary>
+      );
+      expect(screen.getByText(/Something went wrong/i)).toBeTruthy();
+      const link = screen.getByRole('link', { name: /1122/i });
+      expect(link.getAttribute('href')).toBe('tel:1122');
+      expect(screen.getByRole('button', { name: /Try again/i })).toBeTruthy();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('72. ListeningRoomPage stays open on 429 poll error and toggles Sync audio with host (F09/F10)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    setToken('tok_room_f09');
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return new Response(JSON.stringify({ user_id: 'usr_1', username: 'listener_1' }), { status: 200 });
+      }
+      if (url.endsWith('/rooms/rom_abc/join') && init?.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            room_id: 'rom_abc',
+            name: 'Chill Tea Room',
+            host_user_id: 'usr_host',
+            is_playing: true,
+            position_sec: 12,
+            server_ts: Date.now(),
+            current_song_id: 'song_1',
+            members: ['usr_host', 'usr_1'],
+            queue: [],
+            reactions: [],
+            max_listeners: 5,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/songs/song_1')) {
+        return new Response(
+          JSON.stringify({
+            id: 'song_1',
+            song_id: 'song_1',
+            title: 'Calm Rain',
+            artist: 'Fuzon',
+            duration_sec: 180,
+            source: 'jamendo',
+            audio_url: 'https://example.com/a.mp3',
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/rooms/rom_abc')) {
+        return new Response(JSON.stringify({ error: 'Too many requests' }), { status: 429 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      render(
+        <I18nProvider>
+          <AppProvider>
+            <ListeningRoomPage />
+          </AppProvider>
+        </I18nProvider>
+      );
+
+      const joinInput = await screen.findByPlaceholderText('rom_...');
+      fireEvent.change(joinInput, { target: { value: 'rom_abc' } });
+      fireEvent.click(screen.getByRole('button', { name: /Join room/i }));
+
+      await screen.findByText('Chill Tea Room');
+      await screen.findByText('Calm Rain');
+
+      const syncBtn = screen.getByRole('button', { name: /Sync audio with host/i });
+      expect(syncBtn.getAttribute('aria-pressed')).toBe('false');
+      fireEvent.click(syncBtn);
+      expect(screen.getByRole('button', { name: /Synced with host/i }).getAttribute('aria-pressed')).toBe('true');
+
+      await vi.advanceTimersByTimeAsync(4100);
+      const banner = await screen.findByTestId('room-poll-status');
+      expect(banner.textContent).toMatch(/rate limit/i);
+      expect(screen.getByText('Chill Tea Room')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+      globalThis.fetch = origFetch;
+      setToken(null);
+      localStorage.clear();
+    }
+  });
+
+  it('73. AuthModal reset view pre-fills email reset token from deep link (F11)', () => {
+    render(
+      <I18nProvider>
+        <AppProvider>
+          <AuthModal isOpen onClose={vi.fn()} initialView="reset" initialResetToken="tok_email_123" />
+        </AppProvider>
+      </I18nProvider>
+    );
+    const tokenInput = screen.getByPlaceholderText('Paste reset token') as HTMLInputElement;
+    expect(tokenInput.value).toBe('tok_email_123');
+    expect(screen.getByRole('button', { name: /Update password/i })).toBeTruthy();
+  });
+
+  it('74. AuthModal sign-up renders optional Invite code input and authApi.register forwards invite_code (F12)', async () => {
+    const calls: string[] = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push(String(init?.body || '{}'));
+      return new Response(
+        JSON.stringify({ token: 't1', user: { user_id: 'u1', username: 'new_u', email: 'n@e.com', role: 'user' } }),
+        { status: 201 }
+      );
+    }) as typeof fetch;
+
+    try {
+      await authApi.register('new_u', 'n@e.com', 'Secret123!', 'BETA-2026');
+      expect(JSON.parse(calls[0])).toMatchObject({
+        email: 'n@e.com',
+        username: 'new_u',
+        invite_code: 'BETA-2026',
+      });
+
+      render(
+        <I18nProvider>
+          <AppProvider>
+            <AuthModal isOpen onClose={vi.fn()} />
+          </AppProvider>
+        </I18nProvider>
+      );
+      fireEvent.click(screen.getByRole('button', { name: /Create an account/i }));
+      expect(screen.getByLabelText('Invite code')).toBeTruthy();
+    } finally {
+      globalThis.fetch = origFetch;
+      setToken(null);
+      localStorage.clear();
+    }
   });
 });
