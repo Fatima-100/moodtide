@@ -192,18 +192,23 @@ socialReportsRouter.post('/', wrap(async (req, res) => {
     let pl = null;
     if (target_type === 'playlist') {
       [pl] = await query(
-        'SELECT playlist_id, user_id, is_public FROM playlists WHERE playlist_id = @id',
+        'SELECT playlist_id, user_id, visibility FROM playlists WHERE playlist_id = @id',
         { id: target_id }, tx
       );
       if (!pl) throw new HttpError(404, 'Playlist not found');
-      if (!pl.is_public && pl.user_id !== req.user.id) {
+      if (pl.visibility !== 'public' && pl.user_id !== req.user.id) {
         const [sharedAccess] = await query(
           `SELECT 1 FROM playlist_collaborators WHERE playlist_id = @p AND user_id = @u
            UNION ALL
            SELECT 1 FROM inbox_items
            WHERE recipient_id = @u AND payload->>'item_type' = 'playlist' AND payload->>'item_id' = @p
+           UNION ALL
+           SELECT 1 FROM friendships
+           WHERE @vis = 'friends'
+             AND status = 'accepted'
+             AND ((requester_id = @u AND addressee_id = @owner) OR (requester_id = @owner AND addressee_id = @u))
            LIMIT 1`,
-          { p: target_id, u: req.user.id }, tx
+          { p: target_id, u: req.user.id, vis: pl.visibility, owner: pl.user_id }, tx
         );
         if (!sharedAccess) {
           throw new HttpError(403, 'Private playlists cannot be reported without access');
@@ -225,7 +230,7 @@ socialReportsRouter.post('/', wrap(async (req, res) => {
         `SELECT count(*)::int AS n FROM social_reports WHERE target_type = 'playlist' AND target_id = @tid AND status = 'open'`,
         { tid: target_id }, tx
       );
-      autoHidden = Boolean(pl.is_public) && n >= AUTO_HIDE_REPORT_THRESHOLD;
+      autoHidden = pl.visibility === 'public' && n >= AUTO_HIDE_REPORT_THRESHOLD;
       await query(
         `UPDATE playlists SET report_count = @n, is_hidden = CASE WHEN @hide THEN true ELSE is_hidden END WHERE playlist_id = @tid`,
         { n, hide: autoHidden, tid: target_id }, tx
@@ -253,7 +258,7 @@ socialReportsAdminRouter.get('/', requireAdmin, wrap(async (req, res) => {
   const rows = await query(
     `SELECT sr.report_id, sr.reporter_id, u.username AS reporter_username,
             sr.target_type, sr.target_id, sr.reason, sr.note, sr.status, sr.created_at,
-            p.name AS playlist_name, p.is_public AS playlist_is_public, p.is_hidden AS playlist_is_hidden,
+            p.name AS playlist_name, (p.visibility = 'public') AS playlist_is_public, p.is_hidden AS playlist_is_hidden,
             p.report_count AS playlist_report_count
      FROM social_reports sr
      JOIN users u ON u.user_id = sr.reporter_id

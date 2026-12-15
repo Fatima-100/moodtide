@@ -204,7 +204,7 @@ profileRouter.put('/', wrap(async (req, res) => {
     if (merged.age_band === 'under_18') {
       // F04: Make existing public playlists private and lock adult wellbeing consent flags
       await query(
-        'UPDATE playlists SET is_public = false, public_slug = NULL WHERE user_id = @u AND is_public = true',
+        "UPDATE playlists SET visibility = 'private', slug = NULL WHERE user_id = @u AND visibility = 'public'",
         { u: req.user.id }, tx
       );
       await query(
