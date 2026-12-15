@@ -22,9 +22,9 @@ export function normalizeCrisisText(text) {
 }
 
 const CRISIS_PATTERNS = [
-  /\b(kill(?:ing)?\s+myself|end(?:ing)?\s+my\s+life|end\s+it\s+all|take\s+my\s+own\s+life|want\s+to\s+die|wanna\s+die|wish\s+i\s+(was|were)\s+dead|suicid(e|al)|self[\s-]?harm|hurt(?:ing)?\s+myself|harm(?:ing)?\s+myself|cut(?:ting)?\s+myself|hang\s+myself|overdose|no\s+reason\s+to\s+live|don'?t\s+want\s+to\s+live|better\s+off\s+dead|not\s+worth\s+living)\b/i,
-  /\b(khud\s?kushi|marna\s+chaht[aei]|mar\s+jana\s+chaht[aei]|jeena\s+nahi|jina\s+nahi|jeene\s+ka\s+dil\s+nahi|zindagi\s+khatam|apne\s+aap\s+ko\s+nuqsan|khud\s+ko\s+nuqsan|khud\s+ko\s+maar)\b/i,
-  /(خود\s?کشی|مرنا\s+چاہت[اےی]|جینا\s+نہیں|زندگی\s+ختم|اپنے\s+آپ\s+کو\s+نقصان|خود\s+کو\s+نقصان|خود\s+کو\s+مار)/,
+  /\b(kill(?:ing)?\s+myself|(?:going\s+to|gonna|want\s+to|wanna|about\s+to|plan(?:ning)?\s+to)\s+kill\s+(?:myself|me)|end(?:ing)?\s+my\s+(?:own\s+)?life|end\s+it\s+all|take\s+my\s+own\s+life|want\s+to\s+die|wanna\s+die|wish\s+i\s+(was|were)\s+dead|suicid(e|al)|self[\s-]?harm|hurt(?:ing)?\s+myself|harm(?:ing)?\s+myself|cut(?:ting)?\s+myself|hang\s+myself|overdose|took\s+too\s+many\s+pills|take\s+too\s+many\s+pills|swallow(?:ed|ing)?\s+(?:too\s+many\s+)?pills|no\s+reason\s+to\s+live|(?:don'?t|do\s+not)\s+want\s+to\s+(?:live|be\s+alive)|better\s+off\s+(?:dead|without\s+me)|not\s+worth\s+living)\b/i,
+  /\b(khud\s?kushi|marna\s+chaht[aei]|mar\s+jana\s+(?:hai|chaht[aei])|(?:mein|main|mai|me)\s+mar\s+(?:jaon|jaun|jaoon)|mar\s+(?:jaon|jaun|jaoon)|jeena\s+nahi|jina\s+nahi|jeene\s+ka\s+dil\s+nahi|zindagi\s+khatam|apne\s+aap\s+ko\s+nuqsan|khud\s+ko\s+nuqsan|khud\s+ko\s+maar)\b/i,
+  /(خود\s?کشی|مرنا\s+چاہت[اےی]|مر\s+جانا\s+ہے|جینا\s+نہیں|زندگی\s+ختم|اپنے\s+آپ\s+کو\s+نقصان|خود\s+کو\s+نقصان|خود\s+کو\s+مار)/,
 ];
 
 export function detectCrisisKeywords(text) {
@@ -394,4 +394,71 @@ export async function answerCentralAiQuestion({ question, contextPayload }) {
   } catch {
     return null;
   }
+}
+
+// N02: Daily per-user and per-IP quota for AI lyric/search calls (UTC day bucket)
+const searchAiUserDaily = new Map();
+const searchAiIpDaily = new Map();
+const MAX_DAILY_BUCKET_KEYS = 5000;
+
+export function resetSearchAiQuotas() {
+  searchAiUserDaily.clear();
+  searchAiIpDaily.clear();
+}
+
+function pruneDailyMap(map, dayKey) {
+  if (map.size < MAX_DAILY_BUCKET_KEYS) return;
+  for (const k of map.keys()) {
+    if (!k.startsWith(dayKey)) map.delete(k);
+  }
+}
+
+/**
+ * Checks and consumes 1 AI search call against daily per-user and per-IP caps.
+ * Never depends on query text, so changing wording cannot bypass the cap.
+ */
+export function checkAndConsumeSearchAiQuota({ userId = null, ip = 'unknown', now = new Date() } = {}) {
+  const userCap = Math.max(1, parseInt(process.env.SEARCH_AI_DAILY_USER_CAP, 10) || 15);
+  const ipCap = Math.max(1, parseInt(process.env.SEARCH_AI_DAILY_IP_CAP, 10) || 30);
+  const dayKey = new Date(now).toISOString().slice(0, 10);
+  pruneDailyMap(searchAiUserDaily, dayKey);
+  pruneDailyMap(searchAiIpDaily, dayKey);
+
+  const ipKey = `${dayKey}:ip:${String(ip || 'unknown')}`;
+  const ipCount = searchAiIpDaily.get(ipKey) || 0;
+  if (ipCount >= ipCap) {
+    return {
+      allowed: false,
+      reason: 'ip_daily_cap',
+      remaining_user: userId ? Math.max(0, userCap - (searchAiUserDaily.get(`${dayKey}:u:${userId}`) || 0)) : 0,
+      remaining_ip: 0,
+      message: 'Daily AI lyric search limit reached for this network. Showing local catalog matches instead.',
+    };
+  }
+
+  let userKey = null;
+  let userCount = 0;
+  if (userId) {
+    userKey = `${dayKey}:u:${userId}`;
+    userCount = searchAiUserDaily.get(userKey) || 0;
+    if (userCount >= userCap) {
+      return {
+        allowed: false,
+        reason: 'user_daily_cap',
+        remaining_user: 0,
+        remaining_ip: Math.max(0, ipCap - ipCount),
+        message: 'You have reached your daily AI lyric search limit. Showing local catalog matches instead.',
+      };
+    }
+  }
+
+  searchAiIpDaily.set(ipKey, ipCount + 1);
+  if (userKey) searchAiUserDaily.set(userKey, userCount + 1);
+  return {
+    allowed: true,
+    reason: null,
+    remaining_user: userKey ? Math.max(0, userCap - (userCount + 1)) : null,
+    remaining_ip: Math.max(0, ipCap - (ipCount + 1)),
+    message: null,
+  };
 }

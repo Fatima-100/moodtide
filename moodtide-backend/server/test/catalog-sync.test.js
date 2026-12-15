@@ -60,20 +60,20 @@ describe('Automated catalog sync pipeline (Audius & Jamendo)', () => {
 
   test('autoImportFromAudius respects short queries, cooldowns, and graceful network failure', async () => {
     clearAutoImportCooldown();
-    assert.equal((await autoImportFromAudius('ab')).skipped, 'query_length');
+    assert.equal((await autoImportFromAudius('ab', { userId: 'u_test' })).skipped, 'query_length');
 
     let fetchCalls = 0;
     const failingFetch = async () => {
       fetchCalls++;
       throw new Error('offline');
     };
-    const r1 = await autoImportFromAudius('ambient rain', { fetchImpl: failingFetch });
+    const r1 = await autoImportFromAudius('ambient rain', { userId: 'u_test', fetchImpl: failingFetch });
     assert.equal(r1.imported, 0);
     assert.equal(r1.skipped, 'network_error');
     assert.equal(fetchCalls, 1);
 
     // Second identical search within cooldown skips network call
-    const r2 = await autoImportFromAudius('ambient rain', { fetchImpl: failingFetch });
+    const r2 = await autoImportFromAudius('ambient rain', { userId: 'u_test', fetchImpl: failingFetch });
     assert.equal(r2.skipped, 'cooldown');
     assert.equal(fetchCalls, 1);
   });

@@ -39,6 +39,27 @@ export const requireAuth = wrap(async (req, _res, next) => {
 export const requireAdmin = (req, _res, next) =>
   req.user?.role === 'admin' ? next() : next(new HttpError(403, 'Admin only'));
 
+/** Populates req.user if a valid non-revoked Bearer token is present; otherwise continues anonymously. */
+export const optionalAuth = wrap(async (req, _res, next) => {
+  const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!token) { req.user = null; return next(); }
+  try {
+    const payload = jwt.verify(token, SECRET);
+    const [session] = await query(
+      `SELECT s.session_id, r.role_name
+       FROM Auth_Sessions s
+       JOIN Users u ON u.user_id = s.user_id
+       JOIN Roles r ON r.role_id = u.role_id
+       WHERE s.token_hash = @h AND s.is_revoked = false AND s.expires_at > now()`,
+      { h: sha256(token) }
+    );
+    req.user = session ? { id: payload.sub, role: session.role_name || payload.role } : null;
+  } catch {
+    req.user = null;
+  }
+  next();
+});
+
 async function startSession(userId, role, staySignedIn = true) {
   const days = staySignedIn ? SESSION_DAYS_LONG : SESSION_DAYS_SHORT;
   const token = jwt.sign({ sub: userId, role }, SECRET, { expiresIn: `${days}d` });

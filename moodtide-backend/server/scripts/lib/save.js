@@ -86,12 +86,13 @@ export async function saveSong(tx, index, rec, { onNameMatch = 'skip' } = {}) {
         cover: rec.album?.cover ?? null, source: rec.source, ext: albumExt }, tx);
 
     // ----- song (unique on source + external_id) -----
+    const initialActive = rec.isActive === undefined ? true : Boolean(rec.isActive);
     const [song] = await query(
       `INSERT INTO songs (song_id, artist_id, album_id, title, duration_sec, release_year, audio_url, popularity,
                           is_active, source, external_id, external_url, content_type, region,
                           license, attribution_text, source_url, length_class)
        VALUES (@id, @artist, @album, @title, @dur, @year, @audio, @pop,
-               true, @source, @ext, @link, @ctype, @region,
+               @active, @source, @ext, @link, @ctype, @region,
                @license, @attr, @src, @len)
        ON CONFLICT (source, external_id) WHERE external_id IS NOT NULL
        DO UPDATE SET title = EXCLUDED.title, duration_sec = EXCLUDED.duration_sec,
@@ -105,7 +106,7 @@ export async function saveSong(tx, index, rec, { onNameMatch = 'skip' } = {}) {
                      length_class = EXCLUDED.length_class
        RETURNING song_id, (xmax = 0) AS inserted`,
       { id: `${p}_${ext}`, artist: artist.artist_id, album: album.album_id, title: rec.title, dur: rec.durationSec,
-        year: rec.year ?? null, audio: rec.audioUrl ?? null, pop: rec.popularity ?? 50, source: rec.source, ext,
+        year: rec.year ?? null, audio: rec.audioUrl ?? null, pop: rec.popularity ?? 50, active: initialActive, source: rec.source, ext,
         link: rec.externalUrl ?? null, ctype: contentType, region, license: rec.license ?? null,
         attr: rec.attribution ?? null, src: rec.sourceUrl ?? null, len }, tx);
     songId = song.song_id;
