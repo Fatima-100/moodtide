@@ -10,6 +10,7 @@ import { SimilarTracks } from '../components/SimilarTracks';
 import { PromptPlaylistBar } from '../components/PromptPlaylistBar';
 import { CoverArt } from '../components/CoverArt';
 import { GoalSelector } from '../components/GoalSelector';
+import { CentralAiCard } from '../components/CentralAiCard';
 import { trackImpressionOnce } from '../lib/events';
 import { openArtistPage } from '../lib/creator';
 import { useI18n } from '../i18n';
@@ -900,6 +901,8 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
           )}
         </div>
       </section>
+
+      <CentralAiCard onNavigateTab={onNavigateTab} />
     </div>
   );
 };

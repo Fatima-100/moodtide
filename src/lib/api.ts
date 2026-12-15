@@ -1585,3 +1585,43 @@ export const debugApi = {
       latest_suggestions: Array<Record<string, any>>;
     }>(`/debug/score-breakdown${userId ? `?userId=${encodeURIComponent(userId)}` : ''}`),
 };
+
+export interface CentralAiBriefResponse {
+  learning_enabled: boolean;
+  paused_reason?: string;
+  cached?: boolean;
+  model_version: string;
+  generated_at?: string;
+  brief: null | {
+    headline: string;
+    analysis: string;
+    community_insight: string;
+    recommended_goal: 'match' | 'settle' | 'lift' | 'focus';
+    action_label: string;
+    ai_assisted: boolean;
+    taste_vector_samples?: number;
+    plays_14d?: number;
+  };
+  recommendations: any[];
+}
+
+export interface CentralAiAskResponse {
+  safety_triggered?: boolean;
+  route?: string;
+  reply?: string;
+  recommended_goal?: 'match' | 'settle' | 'lift' | 'focus' | null;
+  ai_assisted?: boolean;
+  learning_enabled?: boolean;
+  model_version?: string;
+  recommendations?: any[];
+}
+
+export const centralAiApi = {
+  brief: () => request<CentralAiBriefResponse>('/ai/brief'),
+  refresh: () => request<CentralAiBriefResponse>('/ai/brief/refresh', { method: 'POST' }),
+  ask: (question: string) =>
+    request<CentralAiAskResponse>('/ai/ask', {
+      method: 'POST',
+      body: JSON.stringify({ question }),
+    }),
+};

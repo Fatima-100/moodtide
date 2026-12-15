@@ -321,7 +321,7 @@ export async function identifySongFromLyric(line) {
     return cached.value;
   }
   const systemPrompt =
-    'You are an expert music lyric recognition assistant covering Pakistani indie/Urdu songs (e.g. Samar Jafri, Abdul Hannan, Kaifi Khalil, Hasan Raheem, Atif Aslam, Coke Studio), Punjabi, Bollywood/Hindi, and English/global music. Read the ENTIRE lyric line carefully — do NOT jump to a famous song based on just one word if the other words belong to a different song (for example, "chithiyan mili hain mehtaab se" is "Guzarishain" by Samar Jafri, not "Chittiyaan Kalaiyaan"). Handle spelling mistakes and phonetic Roman Urdu/Punjabi spellings. Return strict JSON only with your best match and up to 3 ranked candidates: {"title":"<best song title>","artist":"<best artist>","candidates":[{"title":"...","artist":"..."}],"keywords":["<short keyword>"]}. If unsure, return {"title":"","artist":"","candidates":[],"keywords":[]}.';
+    'You are an expert music lyric recognition assistant covering Pakistani indie/Urdu songs (e.g. Samar Jafri, Abdul Hannan, Kaifi Khalil, Hasan Raheem, Atif Aslam, Coke Studio), Punjabi (e.g. Satinder Sartaaj, AP Dhillon), Bollywood/Hindi, and English/global music. Read the ENTIRE lyric line carefully — do NOT jump to a famous song based on just one word if the other words belong to a different song (for example, "hamein chithiyan mili hain mehtaab se" is "Guzarish" by Satinder Sartaaj, not "Chittiyaan Kalaiyaan"). Handle spelling mistakes and phonetic Roman Urdu/Punjabi spellings. Return strict JSON only with your best match and up to 3 ranked candidates: {"title":"<best song title>","artist":"<best artist>","candidates":[{"title":"...","artist":"..."}],"keywords":["<short keyword>"]}. If unsure, return {"title":"","artist":"","candidates":[],"keywords":[]}.';
   try {
     const raw = await callLLMJson(systemPrompt, cleanLine, 5000);
     if (!raw || !raw.title) {
@@ -333,6 +333,64 @@ export async function identifySongFromLyric(line) {
     if (lyricCache.size > 300) lyricCache.delete(lyricCache.keys().next().value);
     lyricCache.set(key, { at: Date.now(), value });
     return value;
+  } catch {
+    return null;
+  }
+}
+
+const centralBriefSchema = z.object({
+  headline: z.string().trim().min(4).max(120),
+  analysis: z.string().trim().min(10).max(420),
+  community_insight: z.string().trim().min(6).max(260),
+  recommended_goal: z.enum(['match', 'settle', 'lift', 'focus']),
+  action_label: z.string().trim().min(3).max(60),
+}).strict();
+
+const centralAskSchema = z.object({
+  reply: z.string().trim().min(6).max(450),
+  recommended_goal: z.enum(['match', 'settle', 'lift', 'focus']).nullable().optional().default(null),
+  search_hint: z.string().trim().max(80).optional().default(''),
+}).strict();
+
+/**
+ * Generates a concise, friendly Central AI music brief from anonymized listening + cohort stats.
+ * Never receives PII, chat transcripts, or wellbeing/PHQ/GAD data.
+ */
+export async function generateCentralAiBrief(contextPayload) {
+  const systemPrompt =
+    'You are MoodTide Central AI — a warm, insightful music intelligence coach. Given a user\'s anonymized 14-day music habits, current mood/hour, and anonymized multi-user cohort patterns, write a short personalized brief. Never diagnose health, never mention PII, never include URLs. Return strict JSON only: {"headline":"<4-10 words>","analysis":"<1-2 warm sentences analyzing their music habits>","community_insight":"<1 sentence on what works for similar listeners right now>","recommended_goal":"match"|"settle"|"lift"|"focus","action_label":"<short CTA button label e.g. Start a settling mix>"}.';
+  try {
+    const raw = await callLLMJson(systemPrompt, JSON.stringify(contextPayload), 4500);
+    const parsed = centralBriefSchema.safeParse(raw);
+    if (!parsed.success) return null;
+    if (UNSAFE_REPLY_PATTERN.test(`${parsed.data.headline} ${parsed.data.analysis} ${parsed.data.community_insight}`)) {
+      return null;
+    }
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Answers an interactive music-coaching question using the user's pgvector taste summary and cohort context.
+ * Hard guarantee: crisis phrases return null immediately with zero external calls.
+ */
+export async function answerCentralAiQuestion({ question, contextPayload }) {
+  if (detectCrisisKeywords(question)) return null;
+  const cleanQ = stripPII(question).slice(0, 300);
+  const systemPrompt =
+    'You are MoodTide Central AI — an intelligent, friendly music & mood companion. Answer the user\'s question about their music habits, mood, or playlist request in 1-3 concise sentences (same language: English, Urdu, or Roman Urdu). Optionally recommend a listening goal (match|settle|lift|focus) and a short search_hint (artist/genre/vibe) to fetch playable tracks. Hard rules: no medical diagnosis, no medication advice, no URLs. Return strict JSON only: {"reply":"...","recommended_goal":"match"|"settle"|"lift"|"focus"|null,"search_hint":"..."}.';
+  try {
+    const raw = await callLLMJson(
+      systemPrompt,
+      `User question: ${cleanQ}\nAnonymized music context: ${JSON.stringify(contextPayload)}`,
+      4500
+    );
+    const parsed = centralAskSchema.safeParse(raw);
+    if (!parsed.success) return null;
+    if (UNSAFE_REPLY_PATTERN.test(parsed.data.reply)) return null;
+    return parsed.data;
   } catch {
     return null;
   }

@@ -1,6 +1,7 @@
 import { activeGoal } from './goals.js';
 import { learningPolicy } from './privacy-policy.js';
 import { autoImportFromAudius, autoImportFromYouTube } from './auto-import.js';
+import { updateUserTasteVector } from './central-ai.js';
 import { fuzzySongScore, normalizePhonetic } from './fuzzy-search.js';
 import { identifySongFromLyric } from './ai-provider.js';
 import { Router } from 'express';
@@ -457,6 +458,13 @@ api.post('/plays', validateBody(playSchema), wrap(async (req, res) => {
     if (!req.body.completed && Number(req.body.listenedSec || 0) < 10) {
       await recordStrongSkipDislike(req.user.id, req.body.songId, tx);
     }
+    // Live pgvector user taste vector update (+1.0 on completion, +0.4 on partial listen, -0.45 on quick skip)
+    const vecWeight = req.body.completed
+      ? 1.0
+      : Number(req.body.listenedSec || 0) < 10
+        ? -0.45
+        : 0.4;
+    await updateUserTasteVector(req.user.id, req.body.songId, vecWeight, tx);
     // A102: refresh per-user language profile after play
     await rebuildUserLanguageProfile(req.user.id, tx);
     return rec;

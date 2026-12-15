@@ -22,6 +22,18 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
   const { currentUser, isAuthenticated, currentMood, planInfo, logout } = useApp();
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+
+  useEffect(() => {
+    if (!userDropdownOpen && !moreOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setUserDropdownOpen(false);
+        setMoreOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [userDropdownOpen, moreOpen]);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [hoveredTab, setHoveredTab] = useState<string | null>(null);
   const [inboxUnread, setInboxUnread] = useState(0);
@@ -310,190 +322,95 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
               {userDropdownOpen && (
                 <>
                   <div className="fixed inset-0 z-[60]" onClick={() => setUserDropdownOpen(false)} />
-                  <div className="absolute end-0 mt-3 w-64 max-h-[min(78vh,calc(100vh-6rem))] overflow-y-auto lg-dropdown rounded-3xl p-2 z-[70] text-start">
-                    <div className="px-3 py-2 border-b border-white/15 text-xs">
-                      <p className="font-bold text-white">{currentUser.username}</p>
-                      <p className="text-slate-300/80 text-[11px] truncate">{currentUser.email}</p>
+                  <div className="absolute end-0 mt-3 w-[min(92vw,340px)] sm:w-[440px] max-h-[min(80vh,calc(100vh-6rem))] overflow-y-auto lg-dropdown rounded-3xl p-3 z-[70] text-start">
+                    <div className="flex items-center justify-between gap-2 px-2 pb-2.5 mb-2 border-b border-white/15 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-bold text-white truncate">{currentUser.username}</p>
+                        <p className="text-slate-300/80 text-[11px] truncate">{currentUser.email}</p>
+                      </div>
                       {planInfo?.plan && (
-                        <p className="text-[11px] text-sky-300 font-mono mt-1">
+                        <span className="text-[10px] text-sky-300 font-mono shrink-0 px-2 py-0.5 rounded-full bg-white/10 border border-white/15">
                           {planInfo.plan.name} · {formatLimitMeter({ metric: 'skips', used: planInfo.usage?.skips ?? 0, limit: planInfo.limits?.skips ?? null })}
-                        </p>
-                      )}
-                    </div>
-
-                    <p className="px-3 pt-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">My music</p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUserDropdownOpen(false);
-                        onTabChange('onboarding');
-                      }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-sky-200 hover:bg-white/10 rounded-xl text-start"
-                    >
-                      <Waves className="w-3.5 h-3.5" /> {t('nav.tasteQuiz')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUserDropdownOpen(false);
-                        onTabChange('profile');
-                      }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
-                    >
-                      <BarChart3 className="w-3.5 h-3.5 text-sky-300" /> Your Music Profile
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUserDropdownOpen(false);
-                        onTabChange('history');
-                      }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
-                    >
-                      <History className="w-3.5 h-3.5 text-sky-300" /> Listening History
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUserDropdownOpen(false);
-                        onTabChange('discover');
-                      }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
-                    >
-                      <Compass className="w-3.5 h-3.5 text-sky-300" /> Discover Playlists
-                    </button>
-
-                    <p className="px-3 pt-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-t border-white/10 mt-1">Social</p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUserDropdownOpen(false);
-                        onTabChange('inbox');
-                      }}
-                      className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Mail className="w-3.5 h-3.5 text-sky-300" /> Sharing Inbox
-                      </span>
-                      {inboxUnread > 0 && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[10px] font-bold">
-                          {inboxUnread}
                         </span>
                       )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUserDropdownOpen(false);
-                        onTabChange('friends');
-                      }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
-                    >
-                      <Users className="w-3.5 h-3.5 text-sky-300" /> Friends &amp; Buddies
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUserDropdownOpen(false);
-                        onTabChange('rooms');
-                      }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
-                    >
-                      <Radio className="w-3.5 h-3.5 text-sky-300" /> Listening Rooms
-                    </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      <div className="space-y-0.5">
+                        <p className="px-2.5 pt-0.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">My music</p>
+                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('onboarding'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-sky-200 hover:bg-white/10 rounded-xl text-start">
+                          <Waves className="w-3.5 h-3.5 shrink-0" /> {t('nav.tasteQuiz')}
+                        </button>
+                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('profile'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
+                          <BarChart3 className="w-3.5 h-3.5 text-sky-300 shrink-0" /> Your Music Profile
+                        </button>
+                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('history'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
+                          <History className="w-3.5 h-3.5 text-sky-300 shrink-0" /> Listening History
+                        </button>
+                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('journey'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
+                          <Route className="w-3.5 h-3.5 text-sky-300 shrink-0" /> {t('nav.journey')}
+                        </button>
+                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('diary'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
+                          <BookOpen className="w-3.5 h-3.5 text-sky-300 shrink-0" /> {t('nav.diary')}
+                        </button>
+                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('discover'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
+                          <Compass className="w-3.5 h-3.5 text-sky-300 shrink-0" /> Discover Playlists
+                        </button>
+                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('creator'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
+                          <Mic2 className="w-3.5 h-3.5 text-sky-300 shrink-0" /> {t('nav.creator')}
+                        </button>
 
-                    <p className="px-3 pt-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-t border-white/10 mt-1">Wellbeing</p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUserDropdownOpen(false);
-                        onTabChange('wellbeing');
-                      }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
-                    >
-                      <HeartHandshake className="w-3.5 h-3.5 text-sky-300" /> Wellbeing Check
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUserDropdownOpen(false);
-                        onTabChange('support-chat');
-                      }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
-                    >
-                      <Sparkles className="w-3.5 h-3.5 text-teal-300" /> Support Companion
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUserDropdownOpen(false);
-                        onTabChange('breathing');
-                      }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
-                    >
-                      <Wind className="w-3.5 h-3.5 text-sky-300" /> Breathing Break
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUserDropdownOpen(false);
-                        onTabChange('programs');
-                      }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
-                    >
-                      <CalendarCheck className="w-3.5 h-3.5 text-sky-300" /> 7-Day Programs
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUserDropdownOpen(false);
-                        onTabChange('safety');
-                      }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-emerald-300 hover:bg-white/10 rounded-xl text-start"
-                    >
-                      <HeartHandshake className="w-3.5 h-3.5" /> I need help now
-                    </button>
+                        <p className="px-2.5 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-t border-white/10 mt-1">Social</p>
+                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('inbox'); }} className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
+                          <span className="flex items-center gap-2"><Mail className="w-3.5 h-3.5 text-sky-300 shrink-0" /> Sharing Inbox</span>
+                          {inboxUnread > 0 && <span className="px-1.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[10px] font-bold">{inboxUnread}</span>}
+                        </button>
+                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('friends'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
+                          <Users className="w-3.5 h-3.5 text-sky-300 shrink-0" /> Friends &amp; Buddies
+                        </button>
+                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('rooms'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
+                          <Radio className="w-3.5 h-3.5 text-sky-300 shrink-0" /> Listening Rooms
+                        </button>
+                      </div>
 
-                    <p className="px-3 pt-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-t border-white/10 mt-1">Account</p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUserDropdownOpen(false);
-                        onTabChange('privacy');
-                      }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5 text-sky-300" /> Privacy &amp; Data
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUserDropdownOpen(false);
-                        onTabChange('account');
-                      }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start"
-                    >
-                      <Settings className="w-3.5 h-3.5 text-slate-300" /> {t('nav.account')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUserDropdownOpen(false);
-                        onTabChange('pricing');
-                      }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-amber-300 hover:bg-white/10 rounded-xl text-start"
-                    >
-                      <Crown className="w-3.5 h-3.5" /> {isPremium ? t('nav.managePlan') : t('nav.upgradePremium')}
-                    </button>
-                    <button
-                      onClick={async () => {
-                        setUserDropdownOpen(false);
-                        await logout();
-                      }}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-xs text-rose-300 hover:bg-white/10 rounded-xl mt-1 border-t border-white/10 text-start"
-                    >
-                      <LogOut className="w-3.5 h-3.5" /> {t('nav.signOut')}
-                    </button>
+                      <div className="space-y-0.5 sm:border-s sm:border-white/10 sm:ps-2">
+                        <p className="px-2.5 pt-0.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Wellbeing</p>
+                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('wellbeing'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
+                          <HeartHandshake className="w-3.5 h-3.5 text-sky-300 shrink-0" /> Wellbeing Check
+                        </button>
+                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('support-chat'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
+                          <Sparkles className="w-3.5 h-3.5 text-teal-300 shrink-0" /> Support Companion
+                        </button>
+                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('breathing'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
+                          <Wind className="w-3.5 h-3.5 text-sky-300 shrink-0" /> Breathing Break
+                        </button>
+                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('programs'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
+                          <CalendarCheck className="w-3.5 h-3.5 text-sky-300 shrink-0" /> 7-Day Programs
+                        </button>
+                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('safety'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-emerald-300 hover:bg-white/10 rounded-xl text-start">
+                          <HeartHandshake className="w-3.5 h-3.5 shrink-0" /> I need help now
+                        </button>
+
+                        <p className="px-2.5 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-t border-white/10 mt-1">Account</p>
+                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('privacy'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
+                          <ShieldCheck className="w-3.5 h-3.5 text-sky-300 shrink-0" /> Privacy &amp; Data
+                        </button>
+                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('account'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
+                          <Settings className="w-3.5 h-3.5 text-slate-300 shrink-0" /> {t('nav.account')}
+                        </button>
+                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('pricing'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-amber-300 hover:bg-white/10 rounded-xl text-start">
+                          <Crown className="w-3.5 h-3.5 shrink-0" /> {isPremium ? t('nav.managePlan') : t('nav.upgradePremium')}
+                        </button>
+                        <button
+                          onClick={async () => {
+                            setUserDropdownOpen(false);
+                            await logout();
+                          }}
+                          className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-rose-300 hover:bg-white/10 rounded-xl mt-1 border-t border-white/10 pt-2 text-start"
+                        >
+                          <LogOut className="w-3.5 h-3.5 shrink-0" /> {t('nav.signOut')}
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </>
               )}

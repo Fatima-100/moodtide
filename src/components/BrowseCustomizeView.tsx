@@ -18,103 +18,114 @@ export interface BrowseSelection {
 interface CustomizeProps {
   selection: BrowseSelection;
   genres: Array<{ genre_id: string; name: string }>;
-  artists: Array<{ artist_id: string; name: string; song_count?: number }>;
+  artists: Array<{ artist_id: string; name: string; song_count?: number; cover_url?: string | null }>;
   onApply: (next: BrowseSelection) => void;
   onBack: () => void;
 }
 
 type OptionSection = 'category' | 'era' | 'singer';
 
-// Curated visual artwork palettes + themed SVG/image cards so every category looks rich & distinct
-const CATEGORY_VISUALS: Record<string, { gradient: string; subtitle: string; image: string }> = {
-  ghazal: {
-    gradient: 'from-rose-500/70 via-amber-500/45 to-slate-900',
-    subtitle: 'Poetic, soft & timeless',
-    image: 'https://images.unsplash.com/photo-1511379938547-c1f69419868d?auto=format&fit=crop&w=480&q=70',
-  },
-  qawwali: {
-    gradient: 'from-amber-500/75 via-orange-600/50 to-slate-900',
-    subtitle: 'Soulful Sufi rhythm',
-    image: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=480&q=70',
-  },
-  'sufi kalam': {
-    gradient: 'from-emerald-500/70 via-teal-600/45 to-slate-900',
-    subtitle: 'Deep spiritual warmth',
-    image: 'https://images.unsplash.com/photo-1507838153414-b4b713384a76?auto=format&fit=crop&w=480&q=70',
-  },
-  'urdu pop': {
-    gradient: 'from-sky-500/75 via-indigo-500/45 to-slate-900',
-    subtitle: 'Modern Pakistani vocals',
-    image: 'https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?auto=format&fit=crop&w=480&q=70',
-  },
-  'coke studio style': {
-    gradient: 'from-red-500/75 via-rose-600/45 to-slate-900',
-    subtitle: 'Live acoustic fusion',
-    image: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=480&q=70',
-  },
-  'punjabi pop': {
-    gradient: 'from-yellow-500/75 via-amber-500/45 to-slate-900',
-    subtitle: 'High-energy beats',
-    image: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=480&q=70',
-  },
-  'punjabi folk': {
-    gradient: 'from-orange-500/75 via-amber-600/45 to-slate-900',
-    subtitle: 'Earthy heritage sound',
-    image: 'https://images.unsplash.com/photo-1459749411175-04bf5292ceea?auto=format&fit=crop&w=480&q=70',
-  },
-  'lo-fi chillhop': {
-    gradient: 'from-indigo-500/75 via-sky-600/45 to-slate-900',
-    subtitle: 'Late-night focus & calm',
-    image: 'https://images.unsplash.com/photo-1518609878373-06d740f60d8b?auto=format&fit=crop&w=480&q=70',
-  },
-  bollywood: {
-    gradient: 'from-pink-500/75 via-purple-600/45 to-slate-900',
-    subtitle: 'Cinematic melodies',
-    image: 'https://images.unsplash.com/photo-1485579149621-3123dd979885?auto=format&fit=crop&w=480&q=70',
-  },
-  'hip-hop': {
-    gradient: 'from-violet-500/75 via-fuchsia-600/45 to-slate-900',
-    subtitle: 'Sharp rhythm & flow',
-    image: 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?auto=format&fit=crop&w=480&q=70',
-  },
-  'indie folk & acoustic': {
-    gradient: 'from-teal-500/75 via-emerald-600/45 to-slate-900',
-    subtitle: 'Warm guitars & calm',
-    image: 'https://images.unsplash.com/photo-1510915361894-db8b60106cb1?auto=format&fit=crop&w=480&q=70',
-  },
-  'k-pop': {
-    gradient: 'from-fuchsia-500/75 via-sky-500/45 to-slate-900',
-    subtitle: 'Bright & upbeat',
-    image: 'https://images.unsplash.com/photo-1501386761578-eac5c94b800a?auto=format&fit=crop&w=480&q=70',
-  },
-};
-
-const FALLBACK_VISUALS = [
+// Category-specific thematic artwork matched by genre keywords (never random!)
+const CATEGORY_RULES: Array<{ match: RegExp; gradient: string; subtitle: string; image: string }> = [
   {
-    gradient: 'from-sky-500/70 via-teal-600/45 to-slate-900',
-    subtitle: 'Curated listening style',
-    image: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=480&q=70',
+    match: /ghazal/i,
+    gradient: 'from-rose-500/75 via-amber-600/45 to-slate-950',
+    subtitle: 'Poetic melodies & classical warmth',
+    image: 'https://images.unsplash.com/photo-1520523839897-bd0b52f945a0?auto=format&fit=crop&w=640&q=75', // warm piano & candlelight mood
   },
   {
-    gradient: 'from-violet-500/70 via-indigo-600/45 to-slate-900',
-    subtitle: 'Atmospheric sound',
-    image: 'https://images.unsplash.com/photo-1511379938547-c1f69419868d?auto=format&fit=crop&w=480&q=70',
+    match: /qawwali|sufi/i,
+    gradient: 'from-amber-500/75 via-orange-600/50 to-slate-950',
+    subtitle: 'Soulful spiritual rhythm & devotion',
+    image: 'https://images.unsplash.com/photo-1507838153414-b4b713384a76?auto=format&fit=crop&w=640&q=75', // warm acoustic/percussion stage
   },
   {
-    gradient: 'from-amber-500/70 via-rose-600/45 to-slate-900',
-    subtitle: 'Expressive vocals',
-    image: 'https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?auto=format&fit=crop&w=480&q=70',
+    match: /coke studio|unplugged/i,
+    gradient: 'from-red-500/75 via-rose-600/45 to-slate-950',
+    subtitle: 'Live studio fusion & rich vocals',
+    image: 'https://images.unsplash.com/photo-1598488035139-bdbb2231ce04?auto=format&fit=crop&w=640&q=75', // recording studio console & mics
   },
   {
-    gradient: 'from-emerald-500/70 via-cyan-600/45 to-slate-900',
-    subtitle: 'Fresh mood blend',
-    image: 'https://images.unsplash.com/photo-1507838153414-b4b713384a76?auto=format&fit=crop&w=480&q=70',
+    match: /lo-?fi|chillhop|chill|ambient|downtempo/i,
+    gradient: 'from-indigo-500/75 via-sky-600/45 to-slate-950',
+    subtitle: 'Late-night focus, rain & vinyl calm',
+    image: 'https://images.unsplash.com/photo-1518609878373-06d740f60d8b?auto=format&fit=crop&w=640&q=75', // cozy headphones / late-night vibe
+  },
+  {
+    match: /acoustic|indie folk|folk/i,
+    gradient: 'from-teal-500/75 via-emerald-600/45 to-slate-950',
+    subtitle: 'Warm guitars & organic storytelling',
+    image: 'https://images.unsplash.com/photo-1510915361894-db8b60106cb1?auto=format&fit=crop&w=640&q=75', // acoustic guitar close-up
+  },
+  {
+    match: /punjabi/i,
+    gradient: 'from-yellow-500/75 via-amber-500/50 to-slate-950',
+    subtitle: 'High-energy beats & vibrant hooks',
+    image: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=640&q=75', // vibrant concert lights
+  },
+  {
+    match: /hip-?hop|rap|trap/i,
+    gradient: 'from-violet-500/75 via-fuchsia-600/45 to-slate-950',
+    subtitle: 'Sharp bars, basslines & rhythm',
+    image: 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?auto=format&fit=crop&w=640&q=75', // moody hip-hop mic/stage
+  },
+  {
+    match: /electronic|edm|house|techno|synth|dance/i,
+    gradient: 'from-cyan-500/75 via-blue-600/50 to-slate-950',
+    subtitle: 'Neon synths & driving pulses',
+    image: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=640&q=75', // DJ decks & neon lights
+  },
+  {
+    match: /rock|metal|alternative|punk/i,
+    gradient: 'from-red-600/75 via-orange-700/50 to-slate-950',
+    subtitle: 'Electric guitars & raw energy',
+    image: 'https://images.unsplash.com/photo-1498038432885-c6f3f1b912ee?auto=format&fit=crop&w=640&q=75', // electric guitar live rock
+  },
+  {
+    match: /jazz|blues|soul|r&b/i,
+    gradient: 'from-amber-600/75 via-purple-700/45 to-slate-950',
+    subtitle: 'Velvet grooves & brass warmth',
+    image: 'https://images.unsplash.com/photo-1511192336575-5a79af67a629?auto=format&fit=crop&w=640&q=75', // saxophone jazz club
+  },
+  {
+    match: /classical|instrumental|piano/i,
+    gradient: 'from-slate-500/75 via-amber-500/40 to-slate-950',
+    subtitle: 'Orchestral grace & deep focus',
+    image: 'https://images.unsplash.com/photo-1507838153414-b4b713384a76?auto=format&fit=crop&w=640&q=75', // strings / classical instruments
+  },
+  {
+    match: /bollywood|hindi/i,
+    gradient: 'from-pink-500/75 via-purple-600/45 to-slate-950',
+    subtitle: 'Cinematic romance & timeless hits',
+    image: 'https://images.unsplash.com/photo-1485579149621-3123dd979885?auto=format&fit=crop&w=640&q=75', // golden stage mic
+  },
+  {
+    match: /k-?pop|j-?pop|anime/i,
+    gradient: 'from-fuchsia-500/75 via-sky-500/45 to-slate-950',
+    subtitle: 'Bright hooks & polished choreography',
+    image: 'https://images.unsplash.com/photo-1501386761578-eac5c94b800a?auto=format&fit=crop&w=640&q=75', // colorful stadium concert
+  },
+  {
+    match: /urdu|pakistani/i,
+    gradient: 'from-emerald-500/75 via-sky-600/45 to-slate-950',
+    subtitle: 'Modern Pakistani vocals & indie',
+    image: 'https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?auto=format&fit=crop&w=640&q=75', // expressive live vocalist
+  },
+  {
+    match: /dream pop|pop|indie/i,
+    gradient: 'from-sky-500/75 via-indigo-500/45 to-slate-950',
+    subtitle: 'Catchy melodies & airy synths',
+    image: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=640&q=75', // vocal microphone studio
   },
 ];
 
-function visualForCategory(name: string, idx: number) {
-  const key = name.trim().toLowerCase();
-  return CATEGORY_VISUALS[key] || FALLBACK_VISUALS[idx % FALLBACK_VISUALS.length];
+function visualForCategory(name: string, _idx: number) {
+  const hit = CATEGORY_RULES.find((r) => r.match.test(name));
+  return hit || {
+    gradient: 'from-teal-500/70 via-sky-600/45 to-slate-950',
+    subtitle: `${name} essentials & fresh picks`,
+    image: 'https://images.unsplash.com/photo-1511379938547-c1f69419868d?auto=format&fit=crop&w=640&q=75',
+  };
 }
 
 const ERA_CARDS: Array<{
@@ -431,7 +442,7 @@ export const BrowseCustomizeView: React.FC<CustomizeProps> = ({
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
             {filteredArtists.map((a, idx) => {
-              const vis = FALLBACK_VISUALS[idx % FALLBACK_VISUALS.length];
+              const vis = CATEGORY_RULES[idx % CATEGORY_RULES.length];
               const selected = draft.artistId === a.artist_id;
               return (
                 <button
