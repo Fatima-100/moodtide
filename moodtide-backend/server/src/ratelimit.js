@@ -37,9 +37,26 @@ export const apiLimiter = rateLimit({
   limit: 300,                // 300 requests per window
   standardHeaders: true,
   legacyHeaders: false,
-  skip: () => isTest || loadTestMode,
+  skip: (req) => isTest || loadTestMode || req.path.startsWith('/rooms'),
   message: {
     error: 'Too many requests from this IP, please try again after 15 minutes.',
+    code: 'RATE_LIMIT_EXCEEDED',
+  },
+  validate: { trustProxy: false },
+});
+
+/**
+ * F09: Dedicated higher-ceiling limiter for active Listening Room polling/sync
+ * so rooms remain open smoothly for 30+ minutes without hitting the general API cap.
+ */
+export const roomLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 1200,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => isTest || loadTestMode,
+  message: {
+    error: 'Room sync rate limit reached — retrying momentarily.',
     code: 'RATE_LIMIT_EXCEEDED',
   },
   validate: { trustProxy: false },

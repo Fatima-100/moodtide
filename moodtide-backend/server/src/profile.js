@@ -119,6 +119,9 @@ profileRouter.put('/', wrap(async (req, res) => {
   }
 
   const [current] = await query('SELECT * FROM user_profile WHERE user_id = @u', { u: req.user.id });
+  if (current?.age_band === 'under_18' && parsed.data.age_band !== undefined && parsed.data.age_band !== 'under_18') {
+    throw new HttpError(403, 'Under-18 protection cannot be lifted by self-edit');
+  }
   const effectiveAgeBand = parsed.data.age_band !== undefined ? parsed.data.age_band : current?.age_band;
   const { data: safe, enforced } = enforceUnder18Rules({
     ...parsed.data,
@@ -197,6 +200,17 @@ profileRouter.put('/', wrap(async (req, res) => {
     if (safe.adventurousness !== undefined) {
       const rate = exploreRateFromAdventurousness(safe.adventurousness);
       await query('UPDATE users SET explore_rate = @r WHERE user_id = @u', { r: rate, u: req.user.id }, tx);
+    }
+    if (merged.age_band === 'under_18') {
+      // F04: Make existing public playlists private and lock adult wellbeing consent flags
+      await query(
+        'UPDATE playlists SET is_public = false, public_slug = NULL WHERE user_id = @u AND is_public = true',
+        { u: req.user.id }, tx
+      );
+      await query(
+        'UPDATE wellbeing_consent SET age_18_confirmed = false, external_processing = false WHERE user_id = @u',
+        { u: req.user.id }, tx
+      );
     }
 
     await audit(tx, req.user.id, 'user_profile', req.user.id, 'UPDATE', null, {

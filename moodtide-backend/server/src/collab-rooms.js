@@ -28,6 +28,7 @@ collabRouter.post('/:id/collaborators', wrap(async (req, res) => {
   const [pl] = await query('SELECT playlist_id, user_id FROM playlists WHERE playlist_id = @id', { id: req.params.id });
   if (!pl) throw new HttpError(404, 'Playlist not found');
   if (pl.user_id !== me) throw new HttpError(403, 'Only the playlist owner can add collaborators');
+  if (await isBlockedPair(me, target)) throw new HttpError(404, 'User not found');
   if (!(await areFriends(me, target))) throw new HttpError(403, 'Collaborators must be accepted friends');
 
   await query(
@@ -59,6 +60,7 @@ collabRouter.post('/:id/collab-songs', wrap(async (req, res) => {
   const [pl] = await query('SELECT playlist_id, user_id FROM playlists WHERE playlist_id = @id', { id: playlistId });
   if (!pl) throw new HttpError(404, 'Playlist not found');
   if (pl.user_id !== me) {
+    if (await isBlockedPair(me, pl.user_id)) throw new HttpError(403, 'Cannot edit this playlist');
     const [col] = await query('SELECT 1 FROM playlist_collaborators WHERE playlist_id = @p AND user_id = @u', { p: playlistId, u: me });
     if (!col) throw new HttpError(403, 'Only the owner or an invited collaborator can edit this playlist');
   }
@@ -93,6 +95,7 @@ buddiesRouter.post('/request', wrap(async (req, res) => {
   if (!parsed.success) throw new HttpError(400, 'friend_id is required');
   const me = req.user.id;
   const friend = parsed.data.friend_id;
+  if (await isBlockedPair(me, friend)) throw new HttpError(404, 'User not found');
   if (!(await areFriends(me, friend))) throw new HttpError(403, 'Mood Buddies must be accepted friends');
 
   const [ua, ub] = me < friend ? [me, friend] : [friend, me];
@@ -119,6 +122,7 @@ buddiesRouter.post('/nudge', wrap(async (req, res) => {
   if (!parsed.success) throw new HttpError(400, 'buddy_id is required');
   const me = req.user.id;
   const buddy = parsed.data.buddy_id;
+  if (await isBlockedPair(me, buddy)) throw new HttpError(403, 'Cannot nudge this user');
   const [ua, ub] = me < buddy ? [me, buddy] : [buddy, me];
   const [pair] = await query(`SELECT 1 FROM mood_buddies WHERE user_a = @a AND user_b = @b AND status = 'active'`, { a: ua, b: ub });
   if (!pair) throw new HttpError(403, 'Active Mood Buddy opt-in required');
@@ -162,8 +166,11 @@ roomsRouter.get('/:id', wrap(async (req, res) => {
   if (!room) throw new HttpError(404, 'Listening room not found');
 
   const members = Array.isArray(room.members) ? room.members : [];
-  if (room.host_user_id !== me && !members.includes(me) && !(await areFriends(me, room.host_user_id))) {
-    throw new HttpError(403, 'Listening rooms are friends-only');
+  if (room.host_user_id !== me) {
+    if (await isBlockedPair(me, room.host_user_id)) throw new HttpError(403, 'Listening room unavailable');
+    if (!members.includes(me) && !(await areFriends(me, room.host_user_id))) {
+      throw new HttpError(403, 'Listening rooms are friends-only');
+    }
   }
   res.json({ ...room, server_ts: Date.now() });
 }));
@@ -204,6 +211,9 @@ roomsRouter.post('/:id/sync', wrap(async (req, res) => {
   if (!room) throw new HttpError(404, 'Listening room not found');
 
   const members = Array.isArray(room.members) ? room.members : [];
+  if (room.host_user_id !== me && (await isBlockedPair(me, room.host_user_id))) {
+    throw new HttpError(403, 'Cannot interact with this room');
+  }
   if (room.host_user_id !== me && !members.includes(me)) throw new HttpError(403, 'Join the room first');
 
   const { action, song_id, position_sec, emoji } = parsed.data;

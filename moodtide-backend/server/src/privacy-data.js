@@ -37,6 +37,19 @@ export async function exportPersonalData(userId, tx) {
 }
 
 export async function deletePersonalData(userId, tx) {
+  // F06: Deactivate approved creator songs & scrub creator artist attribution before deleting the user/creator
+  await query(
+    `UPDATE songs SET is_active = false, attribution_text = NULL
+     WHERE source = 'creator'
+       AND (external_id IN (SELECT u.upload_id FROM uploads u JOIN creators c ON c.creator_id = u.creator_id WHERE c.user_id = @u)
+            OR artist_id IN (SELECT a.artist_id FROM artists a WHERE a.source = 'creator' AND a.external_id IN (SELECT creator_id FROM creators WHERE user_id = @u)))`,
+    { u: userId }, tx
+  );
+  await query(
+    `UPDATE artists SET name = 'Deleted creator'
+     WHERE source = 'creator' AND external_id IN (SELECT creator_id FROM creators WHERE user_id = @u)`,
+    { u: userId }, tx
+  );
   // These tables have no cascading user foreign key or deliberately use SET NULL.
   await query('DELETE FROM audit_log WHERE user_id=@u', { u: userId }, tx);
   await query('DELETE FROM transition_counts WHERE scope=@u', { u: userId }, tx);
