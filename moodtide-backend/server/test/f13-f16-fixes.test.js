@@ -38,7 +38,9 @@ after(async () => {
 describe('F16 ratelimit test-mode detection', () => {
   test('only triggers on NODE_ENV=test or node --test, never on path substrings', () => {
     assert.equal(isTestRuntime({ NODE_ENV: 'production' }, []), false);
+    assert.equal(isTestRuntime({}, []), false);
     assert.equal(isTestRuntime({ NODE_ENV: 'test' }, []), true);
+    assert.equal(isTestRuntime({ NODE_TEST_CONTEXT: 'child-v8' }, []), true);
     assert.equal(isTestRuntime({}, ['--test']), true);
   });
 });

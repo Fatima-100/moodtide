@@ -5,7 +5,11 @@ import rateLimit from 'express-rate-limit';
 // Detect whether we are running tests (NODE_ENV === 'test' or node --test runner).
 // Avoid scanning script file paths (process.argv) so production deploy paths containing "test" never bypass limits.
 export function isTestRuntime(env = process.env, execArgv = process.execArgv) {
-  return env.NODE_ENV === 'test' || (Array.isArray(execArgv) && execArgv.includes('--test'));
+  return (
+    env.NODE_ENV === 'test' ||
+    Boolean(env.NODE_TEST_CONTEXT) ||
+    (Array.isArray(execArgv) && execArgv.includes('--test'))
+  );
 }
 const isTest = isTestRuntime();
 
