@@ -140,7 +140,16 @@ SELECT
 FROM agg a
 LEFT JOIN distances d ON d.room_id = a.room_id;
 
--- CR17: Seed Free (1/day) and Premium (unlimited) plan limits for Class Mood Rooms
+-- CR17: Widen metric CHECK on BOTH plan_limits and usage_counters (per 08_plans.sql),
+-- then seed Free (1/day) and Premium (unlimited) plan limits for Class Mood Rooms.
+ALTER TABLE plan_limits DROP CONSTRAINT IF EXISTS plan_limits_metric_check;
+ALTER TABLE plan_limits ADD CONSTRAINT plan_limits_metric_check
+  CHECK (metric IN ('refreshes', 'skips', 'journeys', 'playlists', 'class_rooms_per_day'));
+
+ALTER TABLE usage_counters DROP CONSTRAINT IF EXISTS usage_counters_metric_check;
+ALTER TABLE usage_counters ADD CONSTRAINT usage_counters_metric_check
+  CHECK (metric IN ('refreshes', 'skips', 'journeys', 'playlists', 'class_rooms_per_day'));
+
 INSERT INTO plan_limits (plan_id, metric, limit_value)
 VALUES
   ('plan_free',    'class_rooms_per_day', 1),
