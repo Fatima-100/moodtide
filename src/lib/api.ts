@@ -137,6 +137,13 @@ export const catalogApi = {
     request<{ stream_url: string; expires_in: number | null }>(`/songs/${encodeURIComponent(songId)}/stream`),
   similar: (songId: string, limit = 5) =>
     request<{ songs?: any[]; similar?: any[] } | any[]>(`/songs/${encodeURIComponent(songId)}/similar?limit=${limit}`),
+  smartSearch: (q: string, limit = 30) =>
+    request<{
+      query: string;
+      recognized: { title: string; artist: string } | null;
+      auto_imported: number;
+      songs: any[];
+    }>(`/songs/smart-search?q=${encodeURIComponent(q)}&limit=${limit}`),
 };
 
 export interface ChartTrack {

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {
   chooseActivity,
   detectCrisisKeywords,
+  generateSupportReply,
   scoreFreeText,
   setTestAIProvider,
   stripPII,
@@ -38,10 +39,14 @@ describe('A14 AI provider validation, PII stripping and safe fallback', () => {
         throw new Error('429 quota exceeded');
       });
 
-      // Crisis inputs must NEVER invoke the provider
+      // Crisis inputs (including inflected forms) must NEVER invoke the provider
       assert.equal(detectCrisisKeywords('I want to die'), true);
+      assert.equal(detectCrisisKeywords('I am thinking about hurting myself'), true);
+      assert.equal(detectCrisisKeywords('thinking about ending my life'), true);
+      assert.equal(detectCrisisKeywords('harming myself'), true);
       assert.equal(detectCrisisKeywords('mujhe khudkushi karni hai'), true);
       assert.equal(await chooseActivity('I want to hurt myself'), null);
+      assert.equal(await chooseActivity('I keep thinking about hurting myself'), null);
       assert.equal(await chooseActivity('zindagi khatam karni hai'), null);
       assert.equal(calls, 0);
 
@@ -128,6 +133,36 @@ describe('A14 AI provider validation, PII stripping and safe fallback', () => {
       else process.env.AI_PROVIDER = origProvider;
       if (origKey === undefined) delete process.env.AI_API_KEY;
       else process.env.AI_API_KEY = origKey;
+    }
+  });
+
+  test('generateSupportReply returns empathetic reply while rejecting URLs, diagnoses, and crisis calls', async () => {
+    let calls = 0;
+    try {
+      setTestAIProvider(async () => {
+        calls++;
+        return { activity: 'GROUNDING', reply: 'Thanks for naming those three things. Take one slow breath and notice your shoulders relaxing.' };
+      });
+
+      // Crisis bypass makes zero calls
+      assert.equal(await generateSupportReply({ message: 'I am thinking about hurting myself' }), null);
+      assert.equal(calls, 0);
+
+      // Valid empathetic reply passes
+      const ok = await generateSupportReply({ message: 'laptop phone blanket', previous: ['hey im feeling low'] });
+      assert.equal(ok?.activity, 'GROUNDING');
+      assert.ok(ok?.reply.includes('three things'));
+      assert.equal(calls, 1);
+
+      // Replies with URLs are rejected
+      setTestAIProvider(async () => ({ activity: 'PAUSE', reply: 'Visit https://example.com for help.' }));
+      assert.equal(await generateSupportReply({ message: 'feeling low' }), null);
+
+      // Replies with diagnostic or medication claims are rejected
+      setTestAIProvider(async () => ({ activity: 'PAUSE', reply: 'It sounds like a diagnosis of depression, try an antidepressant.' }));
+      assert.equal(await generateSupportReply({ message: 'feeling low' }), null);
+    } finally {
+      setTestAIProvider(null);
     }
   });
 });

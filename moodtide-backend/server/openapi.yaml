@@ -467,6 +467,115 @@ paths:
                   tempo: 118
                   danceability: 0.88
                   acousticness: 0.15
+  /api/songs/smart-search:
+    get:
+      tags:
+        - Catalog
+      summary: Typo-tolerant and lyric-aware song search with live auto-import
+      operationId: getSongsSmartSearch
+      security: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Song title, artist, misspelled query, or line of lyrics.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 30
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: Matching songs plus optional lyric recognition and auto-import count.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  query:
+                    type: string
+                  recognized:
+                    nullable: true
+                    type: object
+                    properties:
+                      title:
+                        type: string
+                      artist:
+                        type: string
+                  auto_imported:
+                    type: integer
+                  songs:
+                    type: array
+                    items:
+                      type: object
+              example:
+                query: excuses ap dhilon
+                recognized:
+                  title: Excuses
+                  artist: AP Dhillon
+                auto_imported: 0
+                songs: []
+  /api/songs/auto-import:
+    post:
+      tags:
+        - Catalog
+      summary: On-demand free-source track discovery and import from Audius
+      operationId: postSongsAutoImport
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - query
+              properties:
+                query:
+                  type: string
+                  minLength: 3
+                  maxLength: 100
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 10
+                  default: 5
+            example:
+              query: lofi chill
+              limit: 5
+      responses:
+        "200":
+          description: Import summary with newly inserted song IDs.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  query:
+                    type: string
+                  imported:
+                    type: integer
+                  song_ids:
+                    type: array
+                    items:
+                      type: string
+              example:
+                ok: true
+                query: lofi chill
+                imported: 2
+                song_ids:
+                  - aud_sample_1
+                  - aud_sample_2
+        "400":
+          description: Invalid query length.
+        "401":
+          description: Authentication required.
   /api/songs/{id}:
     get:
       tags:

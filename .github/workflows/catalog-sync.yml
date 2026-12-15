@@ -1,0 +1,59 @@
+name: Automated Catalog Sync (Audius & Jamendo)
+
+# Runs daily at 03:00 UTC (08:00 PKT) and can be triggered manually anytime from Actions.
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Max new songs to import per run'
+        required: false
+        default: '40'
+      dry_run:
+        description: 'Preview only without writing to DB'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: catalog-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync new playable songs (Audius & Jamendo)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      JAMENDO_CLIENT_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
+
+    defaults:
+      run:
+        working-directory: moodtide-backend/server
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: moodtide-backend/server/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run catalog sync pipeline
+        run: |
+          FLAGS="--limit=${{ inputs.limit || '40' }}"
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            FLAGS="$FLAGS --dry-run"
+          fi
+          node scripts/sync-catalog.mjs $FLAGS
