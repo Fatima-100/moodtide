@@ -8,7 +8,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTx } from './db.js';
 import { HttpError, clamp, newId, wrap } from './util.js';
-import { IN_FORCE, LimitError, PREMIUM_PLAN_ID } from './plans.js';
+import { checkAndCount, IN_FORCE, LimitError, PREMIUM_PLAN_ID } from './plans.js';
 import { areFriends, checkWordFilter, makePlaylistSlug } from './social-safety.js';
 
 const FREE_MAX_PUBLIC_PLAYLISTS = 3;
@@ -97,6 +97,7 @@ playlistSocialRouter.post('/:id/copy', wrap(async (req, res) => {
   }
 
   const copy = await withTx(async (tx) => {
+    await checkAndCount(tx, userId, 'playlists');
     const newPlId = newId('pl');
     await query(
       `INSERT INTO playlists (playlist_id, user_id, name, description, playlist_type, start_mood, target_mood, visibility, created_at)

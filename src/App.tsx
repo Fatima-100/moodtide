@@ -8,12 +8,8 @@ import { Header } from './components/Header';
 import { Footer } from './components/Footer';
 import { PlayerBar } from './components/PlayerBar';
 import { ToastContainer } from './components/Toast';
-import { SqlModal } from './components/SqlModal';
-import { TourGuide } from './components/TourGuide';
 import { AuthModal } from './components/AuthModal';
-import { HowItWorks } from './components/HowItWorks';
 import { FeedbackWidget } from './components/FeedbackWidget';
-import { UpgradeModal } from './components/UpgradeModal';
 import { PlayerHome } from './pages/PlayerHome';
 import { SafetyHelpPage } from './pages/SafetyHelpPage';
 import { MOOD_COORDINATES } from './lib/mood';
@@ -23,9 +19,16 @@ import { parsePublicPlaylistSlug } from './lib/publicLinks';
 import { I18nProvider } from './i18n';
 import { ThemeProvider } from './lib/theme';
 import { InstallPromptBanner } from './components/InstallPromptBanner';
-import { MoodCheckinStartupModal } from './components/MoodCheckinStartupModal';
 import { HabitConsentBanner } from './components/HabitConsentBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
+
+const SqlModal = lazy(() => import('./components/SqlModal').then((m) => ({ default: m.SqlModal })));
+const TourGuide = lazy(() => import('./components/TourGuide').then((m) => ({ default: m.TourGuide })));
+const HowItWorks = lazy(() => import('./components/HowItWorks').then((m) => ({ default: m.HowItWorks })));
+const UpgradeModal = lazy(() => import('./components/UpgradeModal').then((m) => ({ default: m.UpgradeModal })));
+const MoodCheckinStartupModal = lazy(() =>
+  import('./components/MoodCheckinStartupModal').then((m) => ({ default: m.MoodCheckinStartupModal }))
+);
 
 const PlaylistsPage = lazy(() => import('./pages/PlaylistsPage').then((m) => ({ default: m.PlaylistsPage })));
 const MoodJourneyPage = lazy(() => import('./pages/MoodJourneyPage').then((m) => ({ default: m.MoodJourneyPage })));
@@ -298,10 +301,12 @@ const MainLayout: React.FC = () => {
       <Footer onNavigateTab={handleTabChange} />
       <PlayerBar />
       <FeedbackWidget page={currentTab} />
-      <UpgradeModal onSeePremium={() => setCurrentTab('pricing')} />
-      {isAdmin && <SqlModal />}
-      <HowItWorks />
-      <TourGuide onNavigateTab={setCurrentTab} />
+      <Suspense fallback={null}>
+        <UpgradeModal onSeePremium={() => setCurrentTab('pricing')} />
+        {isAdmin && <SqlModal />}
+        <HowItWorks />
+        <TourGuide onNavigateTab={setCurrentTab} />
+      </Suspense>
       <HabitConsentBanner />
 
       <AuthModal
@@ -321,14 +326,16 @@ const MainLayout: React.FC = () => {
 
       <ToastContainer />
       <InstallPromptBanner />
-      <MoodCheckinStartupModal
-        isOpen={startupQuizOpen && !isLoading && !authModalOpen}
-        onClose={closeStartupQuiz}
-        onOpenSafety={() => {
-          closeStartupQuiz();
-          handleTabChange('safety');
-        }}
-      />
+      <Suspense fallback={null}>
+        <MoodCheckinStartupModal
+          isOpen={startupQuizOpen && !isLoading && !authModalOpen}
+          onClose={closeStartupQuiz}
+          onOpenSafety={() => {
+            closeStartupQuiz();
+            handleTabChange('safety');
+          }}
+        />
+      </Suspense>
     </div>
   );
 };

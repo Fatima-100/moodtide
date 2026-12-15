@@ -2,8 +2,16 @@
    Location: moodtide-backend/server/src/ratelimit.js */
 import rateLimit from 'express-rate-limit';
 
-// Detect whether we are running tests (NODE_ENV === 'test' or under node:test runner)
-const isTest = process.env.NODE_ENV === 'test' || process.argv.some((arg) => arg.includes('test'));
+// Detect whether we are running tests (NODE_ENV === 'test' or node --test runner).
+// Avoid scanning script file paths (process.argv) so production deploy paths containing "test" never bypass limits.
+export function isTestRuntime(env = process.env, execArgv = process.execArgv) {
+  return (
+    env.NODE_ENV === 'test' ||
+    Boolean(env.NODE_TEST_CONTEXT) ||
+    (Array.isArray(execArgv) && execArgv.includes('--test'))
+  );
+}
+const isTest = isTestRuntime();
 
 // A43: for load tests only. One computer sending 50 users' traffic looks like one IP, so the limits would block
 // the test at once. Set RATE_LIMIT_DISABLED=true on the server for the length of the test, then REMOVE it.

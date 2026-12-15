@@ -168,6 +168,7 @@ friendsRouter.get('/', wrap(async (req, res) => {
 friendsRouter.delete('/:id', wrap(async (req, res) => {
   const me = req.user.id;
   const target = req.params.id;
+  if (target === me) throw new HttpError(400, 'Cannot remove yourself as a friend');
   const rows = await query(
     `DELETE FROM friendships
      WHERE (friendship_id = @t OR requester_id = @t OR addressee_id = @t)

@@ -5,7 +5,7 @@
 //   POST/GET/DELETE /api/rooms, /:id/join, /:id/sync -> friends-only synced playback & fixed emoji reactions
 import { Router } from 'express';
 import { z } from 'zod';
-import { query } from './db.js';
+import { query, withTx } from './db.js';
 import { HttpError, newId, wrap } from './util.js';
 import { IN_FORCE, PREMIUM_PLAN_ID } from './plans.js';
 import { areFriends, isBlockedPair } from './social-safety.js';
@@ -177,22 +177,30 @@ roomsRouter.get('/:id', wrap(async (req, res) => {
 
 roomsRouter.post('/:id/join', wrap(async (req, res) => {
   const me = req.user.id;
-  const [room] = await query('SELECT * FROM listening_rooms WHERE room_id = @id AND is_active = true', { id: req.params.id });
-  if (!room) throw new HttpError(404, 'Listening room not found');
-  if (room.host_user_id !== me) {
-    if (await isBlockedPair(me, room.host_user_id)) throw new HttpError(403, 'Cannot join this room');
-    if (!(await areFriends(me, room.host_user_id))) throw new HttpError(403, 'Listening rooms are friends-only');
-  }
+  const updated = await withTx(async (tx) => {
+    const [room] = await query(
+      'SELECT * FROM listening_rooms WHERE room_id = @id AND is_active = true FOR UPDATE',
+      { id: req.params.id },
+      tx
+    );
+    if (!room) throw new HttpError(404, 'Listening room not found');
+    if (room.host_user_id !== me) {
+      if (await isBlockedPair(me, room.host_user_id)) throw new HttpError(403, 'Cannot join this room');
+      if (!(await areFriends(me, room.host_user_id))) throw new HttpError(403, 'Listening rooms are friends-only');
+    }
 
-  const members = Array.isArray(room.members) ? [...room.members] : [];
-  if (!members.includes(me)) {
-    if (members.length >= room.max_listeners) throw new HttpError(409, `Room is full (max ${room.max_listeners})`);
-    members.push(me);
-  }
-  const [updated] = await query(
-    `UPDATE listening_rooms SET members = @m::jsonb, last_activity_at = now() WHERE room_id = @id RETURNING *`,
-    { m: JSON.stringify(members), id: room.room_id }
-  );
+    const members = Array.isArray(room.members) ? [...room.members] : [];
+    if (!members.includes(me)) {
+      if (members.length >= room.max_listeners) throw new HttpError(409, `Room is full (max ${room.max_listeners})`);
+      members.push(me);
+    }
+    const [row] = await query(
+      `UPDATE listening_rooms SET members = @m::jsonb, last_activity_at = now() WHERE room_id = @id RETURNING *`,
+      { m: JSON.stringify(members), id: room.room_id },
+      tx
+    );
+    return row;
+  });
   res.json({ ...updated, server_ts: Date.now() });
 }));
 
@@ -207,51 +215,60 @@ roomsRouter.post('/:id/sync', wrap(async (req, res) => {
   const parsed = syncSchema.safeParse(req.body ?? {});
   if (!parsed.success) throw new HttpError(400, 'Invalid room sync action');
   const me = req.user.id;
-  const [room] = await query('SELECT * FROM listening_rooms WHERE room_id = @id AND is_active = true', { id: req.params.id });
-  if (!room) throw new HttpError(404, 'Listening room not found');
-
-  const members = Array.isArray(room.members) ? room.members : [];
-  if (room.host_user_id !== me && (await isBlockedPair(me, room.host_user_id))) {
-    throw new HttpError(403, 'Cannot interact with this room');
-  }
-  if (room.host_user_id !== me && !members.includes(me)) throw new HttpError(403, 'Join the room first');
-
   const { action, song_id, position_sec, emoji } = parsed.data;
-  if (['play', 'pause', 'seek'].includes(action) && room.host_user_id !== me) {
-    throw new HttpError(403, 'Only the host can control playback');
-  }
 
-  let curSong = room.current_song_id;
-  let pos = Number(room.position_sec || 0);
-  let playing = !!room.is_playing;
-  const queue = Array.isArray(room.queue) ? [...room.queue] : [];
-  const reactions = Array.isArray(room.reactions) ? [...room.reactions] : [];
+  const updated = await withTx(async (tx) => {
+    const [room] = await query(
+      'SELECT * FROM listening_rooms WHERE room_id = @id AND is_active = true FOR UPDATE',
+      { id: req.params.id },
+      tx
+    );
+    if (!room) throw new HttpError(404, 'Listening room not found');
 
-  if (action === 'play') {
-    if (song_id) curSong = song_id;
-    if (position_sec != null) pos = position_sec;
-    playing = true;
-  } else if (action === 'pause') {
-    if (position_sec != null) pos = position_sec;
-    playing = false;
-  } else if (action === 'seek') {
-    if (position_sec != null) pos = position_sec;
-  } else if (action === 'queue_add') {
-    if (!song_id) throw new HttpError(400, 'song_id required for queue_add');
-    queue.push({ song_id, added_by: me, at: Date.now() });
-  } else if (action === 'react') {
-    if (!ALLOWED_ROOM_EMOJIS.includes(emoji)) throw new HttpError(400, `emoji must be one of ${ALLOWED_ROOM_EMOJIS.join(' ')}`);
-    reactions.push({ user_id: me, emoji, at: Date.now() });
-    if (reactions.length > 20) reactions.shift();
-  }
+    const members = Array.isArray(room.members) ? room.members : [];
+    if (room.host_user_id !== me && (await isBlockedPair(me, room.host_user_id))) {
+      throw new HttpError(403, 'Cannot interact with this room');
+    }
+    if (room.host_user_id !== me && !members.includes(me)) throw new HttpError(403, 'Join the room first');
 
-  const [updated] = await query(
-    `UPDATE listening_rooms
-     SET current_song_id = @s, position_sec = @p, is_playing = @pl,
-         queue = @q::jsonb, reactions = @r::jsonb, last_activity_at = now()
-     WHERE room_id = @id RETURNING *`,
-    { s: curSong, p: pos, pl: playing, q: JSON.stringify(queue), r: JSON.stringify(reactions), id: room.room_id }
-  );
+    if (['play', 'pause', 'seek'].includes(action) && room.host_user_id !== me) {
+      throw new HttpError(403, 'Only the host can control playback');
+    }
+
+    let curSong = room.current_song_id;
+    let pos = Number(room.position_sec || 0);
+    let playing = !!room.is_playing;
+    const queue = Array.isArray(room.queue) ? [...room.queue] : [];
+    const reactions = Array.isArray(room.reactions) ? [...room.reactions] : [];
+
+    if (action === 'play') {
+      if (song_id) curSong = song_id;
+      if (position_sec != null) pos = position_sec;
+      playing = true;
+    } else if (action === 'pause') {
+      if (position_sec != null) pos = position_sec;
+      playing = false;
+    } else if (action === 'seek') {
+      if (position_sec != null) pos = position_sec;
+    } else if (action === 'queue_add') {
+      if (!song_id) throw new HttpError(400, 'song_id required for queue_add');
+      queue.push({ song_id, added_by: me, at: Date.now() });
+    } else if (action === 'react') {
+      if (!ALLOWED_ROOM_EMOJIS.includes(emoji)) throw new HttpError(400, `emoji must be one of ${ALLOWED_ROOM_EMOJIS.join(' ')}`);
+      reactions.push({ user_id: me, emoji, at: Date.now() });
+      if (reactions.length > 20) reactions.shift();
+    }
+
+    const [row] = await query(
+      `UPDATE listening_rooms
+       SET current_song_id = @s, position_sec = @p, is_playing = @pl,
+           queue = @q::jsonb, reactions = @r::jsonb, last_activity_at = now()
+       WHERE room_id = @id RETURNING *`,
+      { s: curSong, p: pos, pl: playing, q: JSON.stringify(queue), r: JSON.stringify(reactions), id: room.room_id },
+      tx
+    );
+    return row;
+  });
   res.json({ ...updated, server_ts: Date.now() });
 }));
 

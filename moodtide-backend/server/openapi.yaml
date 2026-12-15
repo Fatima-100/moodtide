@@ -5171,6 +5171,8 @@ paths:
                 ok: true
                 playlist_id: pl_copy
                 copied_songs: 8
+        "402":
+          $ref: "#/components/responses/LimitReached"
   /api/public/playlists:
     get:
       tags:
