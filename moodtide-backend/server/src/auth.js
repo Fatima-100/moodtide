@@ -23,12 +23,15 @@ export const requireAuth = wrap(async (req, _res, next) => {
   let payload;
   try { payload = jwt.verify(token, SECRET); } catch { throw new HttpError(401, 'Invalid or expired token'); }
   const [session] = await query(
-    `SELECT session_id FROM Auth_Sessions
-     WHERE token_hash = @h AND is_revoked = false AND expires_at > now()`,
+    `SELECT s.session_id, r.role_name
+     FROM Auth_Sessions s
+     JOIN Users u ON u.user_id = s.user_id
+     JOIN Roles r ON r.role_id = u.role_id
+     WHERE s.token_hash = @h AND s.is_revoked = false AND s.expires_at > now()`,
     { h: sha256(token) }
   );
   if (!session) throw new HttpError(401, 'Session revoked or expired');
-  req.user = { id: payload.sub, role: payload.role };
+  req.user = { id: payload.sub, role: session.role_name || payload.role };
   req.token = token;
   next();
 });
@@ -98,13 +101,20 @@ authRouter.post('/forgot-password', validateBody(forgotPasswordSchema), wrap(asy
   if (u) {
     const rawToken = crypto.randomBytes(32).toString('hex');
     const hash = sha256(rawToken);
-    await query(
-      `INSERT INTO password_resets (token_hash, user_id, expires_at, created_at)
-       VALUES (@h, @u, now() + make_interval(mins => @m), now())`,
-      { h: hash, u: u.user_id, m: RESET_TTL_MINUTES }
-    );
+    await withTx(async (tx) => {
+      // F07: Cancel any older unused reset tokens for this user
+      await query(
+        'UPDATE password_resets SET used_at = now() WHERE user_id = @u AND used_at IS NULL',
+        { u: u.user_id }, tx
+      );
+      await query(
+        `INSERT INTO password_resets (token_hash, user_id, expires_at, created_at)
+         VALUES (@h, @u, now() + make_interval(mins => @m), now())`,
+        { h: hash, u: u.user_id, m: RESET_TTL_MINUTES }, tx
+      );
+    });
     const origin = config.clientOrigins[0] || 'http://localhost:5173';
-    const resetUrl = `${origin}/reset-password?token=${rawToken}`;
+    const resetUrl = `${origin}/reset-password?token=${encodeURIComponent(rawToken)}`;
     await sendPasswordResetEmail({ to: u.email, resetUrl, token: rawToken });
   }
   res.json({ ok: true, message: 'If an account exists for that email, a password reset link has been sent.' });
@@ -127,7 +137,8 @@ authRouter.post('/reset-password', validateBody(resetPasswordSchema), wrap(async
       'UPDATE users SET password_hash = @p WHERE user_id = @u',
       { p: bcrypt.hashSync(new_password, 10), u: row.user_id }, tx
     );
-    await query('UPDATE password_resets SET used_at = now() WHERE token_hash = @h', { h: hash }, tx);
+    // F07: Invalidate all remaining unused reset tokens for this user after a reset
+    await query('UPDATE password_resets SET used_at = now() WHERE user_id = @u AND used_at IS NULL', { u: row.user_id }, tx);
     await query('UPDATE Auth_Sessions SET is_revoked = true WHERE user_id = @u', { u: row.user_id }, tx);
     await audit(tx, row.user_id, 'Users', row.user_id, 'UPDATE', null, { password_reset: true });
   });

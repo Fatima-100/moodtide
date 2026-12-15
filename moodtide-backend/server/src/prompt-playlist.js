@@ -1,4 +1,4 @@
-import { safetyResponse } from './support-routing.js';
+import { resolveUserCountry, safetyResponse } from './support-routing.js';
 // Natural-Language Prompt-to-Playlist (task A74) & On-Device Voice Mood Check-In (task A75):
 //   POST /api/playlists/from-prompt   -> "rainy evening in Lahore, calm ghazals" -> 12-song playable mix (Free: 3/day)
 //   POST /api/mood/voice-checkin      -> on-device transcript -> crisis check -> proposed mood + reasons (zero raw audio)
@@ -15,10 +15,12 @@ const promptSchema = z.object({
   prompt: z.string().trim().min(3, 'Describe the moment in at least 3 characters').max(200),
   limit: z.number().int().min(5).max(20).optional().default(12),
   save_as_playlist: z.boolean().optional().default(false),
+  country: z.string().trim().max(8).optional(),
 });
 
 const voiceSchema = z.object({
   transcript: z.string().trim().min(2, 'transcript is required').max(300),
+  country: z.string().trim().max(8).optional(),
 });
 
 export const promptPlaylistRouter = Router();
@@ -30,11 +32,14 @@ promptPlaylistRouter.post('/from-prompt', wrap(async (req, res) => {
   if (!parsedBody.success) {
     throw new HttpError(400, parsedBody.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; '));
   }
-  const { prompt, limit, save_as_playlist } = parsedBody.data;
+  const { prompt, limit, save_as_playlist, country } = parsedBody.data;
   const userId = req.user.id;
 
+  const [uLoc] = await query('SELECT tz, region_pref FROM users WHERE user_id = @u', { u: userId });
+  const targetCountry = resolveUserCountry(country, uLoc);
+
   // Parse intent outside transaction (may call optional free-tier LLM with 3s fallback)
-  const safety = safetyResponse({text:prompt});
+  const safety = safetyResponse({ text: prompt, country: targetCountry });
   if (safety) return res.json(safety);
   const intent = await parsePlaylistPrompt(prompt,false);
   const targetCoord = MOOD_COORDINATES[intent.target_mood] ?? MOOD_COORDINATES.calm;
@@ -116,14 +121,16 @@ voiceCheckinRouter.post('/voice-checkin', wrap(async (req, res) => {
   if (!parsedBody.success) {
     throw new HttpError(400, parsedBody.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; '));
   }
-  const { transcript } = parsedBody.data;
-  const safety = safetyResponse({text:transcript});
+  const { transcript, country } = parsedBody.data;
+  const [uLoc] = await query('SELECT tz, region_pref FROM users WHERE user_id = @u', { u: req.user.id });
+  const targetCountry = resolveUserCountry(country, uLoc);
+  const safety = safetyResponse({ text: transcript, country: targetCountry });
   if (safety) return res.json({...safety,proposed_mood:null});
   const scored = await scoreFreeText(transcript,false);
 
   if (scored.safety_triggered) {
     // Safety path: never log to analytics
-    return res.json({ safety_triggered: true, proposed_mood: null });
+    return res.json({ ...safetyResponse({ safety: 'unsafe', country: targetCountry }), proposed_mood: null });
   }
 
   const [weights] = await query(

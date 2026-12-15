@@ -287,7 +287,7 @@ wellbeingRouter.post('/questionnaire', wrap(async (req, res) => {
   const scored = scoreStandardQuestionnaire(parsed.data);
   if (scored.safety_triggered) {
     // Hard safety path: return calm resources immediately, zero analytics/check logging
-    return res.status(200).json({ ...getSafetyResources(parsed.data.country || 'INTL'), reason_code:'ITEM_9_FOLLOW_UP', follow_up:'Are you in immediate danger or thinking about hurting yourself right now?' });
+    return res.status(200).json({ ...getSafetyResources(parsed.data.country || 'PK'), reason_code:'ITEM_9_FOLLOW_UP', follow_up:'Are you in immediate danger or thinking about hurting yourself right now?' });
   }
 
   const checkId = newId('wbc');

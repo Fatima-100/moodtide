@@ -20,6 +20,7 @@ export const inboxRouter = Router();
 export const sharesRouter = Router();
 export const songRequestsRouter = Router();
 export const socialReportsRouter = Router();
+export const socialReportsAdminRouter = Router();
 export const wordFilterAdminRouter = Router();
 
 inboxRouter.get('/', wrap(async (req, res) => {
@@ -188,23 +189,50 @@ socialReportsRouter.post('/', wrap(async (req, res) => {
   const { target_type, target_id, reason, note } = parsed.data;
 
   const out = await withTx(async (tx) => {
+    let pl = null;
+    if (target_type === 'playlist') {
+      [pl] = await query(
+        'SELECT playlist_id, user_id, visibility FROM playlists WHERE playlist_id = @id',
+        { id: target_id }, tx
+      );
+      if (!pl) throw new HttpError(404, 'Playlist not found');
+      if (pl.visibility !== 'public' && pl.user_id !== req.user.id) {
+        const [sharedAccess] = await query(
+          `SELECT 1 FROM playlist_collaborators WHERE playlist_id = @p AND user_id = @u
+           UNION ALL
+           SELECT 1 FROM inbox_items
+           WHERE recipient_id = @u AND payload->>'item_type' = 'playlist' AND payload->>'item_id' = @p
+           UNION ALL
+           SELECT 1 FROM friendships
+           WHERE @vis = 'friends'
+             AND status = 'accepted'
+             AND ((requester_id = @u AND addressee_id = @owner) OR (requester_id = @owner AND addressee_id = @u))
+           LIMIT 1`,
+          { p: target_id, u: req.user.id, vis: pl.visibility, owner: pl.user_id }, tx
+        );
+        if (!sharedAccess) {
+          throw new HttpError(403, 'Private playlists cannot be reported without access');
+        }
+      }
+    }
+
     const id = newId('srp');
     await query(
       `INSERT INTO social_reports (report_id, reporter_id, target_type, target_id, reason, note, status, created_at)
        VALUES (@id, @u, @tt, @tid, @r, @n, 'open', now())
-       ON CONFLICT (reporter_id, target_type, target_id) DO UPDATE SET reason = EXCLUDED.reason, note = EXCLUDED.note`,
+       ON CONFLICT (reporter_id, target_type, target_id) DO UPDATE SET reason = EXCLUDED.reason, note = EXCLUDED.note, status = 'open'`,
       { id, u: req.user.id, tt: target_type, tid: target_id, r: reason, n: note || null }, tx
     );
 
     let autoHidden = false;
-    if (target_type === 'playlist') {
+    if (target_type === 'playlist' && pl) {
       const [{ n }] = await query(
         `SELECT count(*)::int AS n FROM social_reports WHERE target_type = 'playlist' AND target_id = @tid AND status = 'open'`,
         { tid: target_id }, tx
       );
-      autoHidden = n >= AUTO_HIDE_REPORT_THRESHOLD;
+      autoHidden = pl.visibility === 'public' && n >= AUTO_HIDE_REPORT_THRESHOLD;
       await query(
-        `UPDATE playlists SET report_count = @n, is_hidden = (is_hidden OR @hide) WHERE playlist_id = @tid`,
+        `UPDATE playlists SET report_count = @n, is_hidden = CASE WHEN @hide THEN true ELSE is_hidden END WHERE playlist_id = @tid`,
         { n, hide: autoHidden, tid: target_id }, tx
       );
     }
@@ -213,6 +241,69 @@ socialReportsRouter.post('/', wrap(async (req, res) => {
   });
 
   res.status(201).json(out);
+}));
+
+/* ------------------------------------------------------------ Admin Social Report Review (F05) */
+const moderateSocialReportSchema = z.object({
+  status: z.enum(['resolved', 'dismissed']),
+  unhide_playlist: z.boolean().optional().default(false),
+});
+
+socialReportsAdminRouter.get('/', requireAdmin, wrap(async (req, res) => {
+  const status = String(req.query.status ?? 'open');
+  if (!['open', 'resolved', 'dismissed', 'all'].includes(status)) {
+    throw new HttpError(400, 'status must be open, resolved, dismissed, or all');
+  }
+  const filter = status === 'all' ? null : status;
+  const rows = await query(
+    `SELECT sr.report_id, sr.reporter_id, u.username AS reporter_username,
+            sr.target_type, sr.target_id, sr.reason, sr.note, sr.status, sr.created_at,
+            p.name AS playlist_name, (p.visibility = 'public') AS playlist_is_public, p.is_hidden AS playlist_is_hidden,
+            p.report_count AS playlist_report_count
+     FROM social_reports sr
+     JOIN users u ON u.user_id = sr.reporter_id
+     LEFT JOIN playlists p ON sr.target_type = 'playlist' AND p.playlist_id = sr.target_id
+     WHERE (@s::text IS NULL OR sr.status = @s)
+     ORDER BY CASE WHEN sr.status = 'open' THEN 0 ELSE 1 END, sr.created_at DESC
+     LIMIT 100`,
+    { s: filter }
+  );
+  res.json({ total: rows.length, reports: rows });
+}));
+
+socialReportsAdminRouter.put('/:id', requireAdmin, wrap(async (req, res) => {
+  const parsed = moderateSocialReportSchema.safeParse(req.body ?? {});
+  if (!parsed.success) throw new HttpError(400, 'status must be resolved or dismissed');
+  const { status, unhide_playlist } = parsed.data;
+  const reportId = req.params.id;
+
+  const updated = await withTx(async (tx) => {
+    const [row] = await query('SELECT * FROM social_reports WHERE report_id = @id FOR UPDATE', { id: reportId }, tx);
+    if (!row) throw new HttpError(404, 'Social report not found');
+
+    const [saved] = await query(
+      'UPDATE social_reports SET status = @st WHERE report_id = @id RETURNING *',
+      { st: status, id: reportId }, tx
+    );
+
+    let restored = false;
+    if (unhide_playlist && row.target_type === 'playlist') {
+      const [{ n }] = await query(
+        `SELECT count(*)::int AS n FROM social_reports WHERE target_type = 'playlist' AND target_id = @tid AND status = 'open'`,
+        { tid: row.target_id }, tx
+      );
+      await query(
+        'UPDATE playlists SET is_hidden = false, report_count = @n WHERE playlist_id = @tid',
+        { n, tid: row.target_id }, tx
+      );
+      restored = true;
+    }
+
+    await audit(tx, req.user.id, 'social_reports', reportId, 'UPDATE', { status: row.status }, { status, restored });
+    return { report: saved, restored };
+  });
+
+  res.json(updated);
 }));
 
 /* ------------------------------------------------------------ Admin word filter */

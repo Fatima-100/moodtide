@@ -3496,6 +3496,92 @@ paths:
           $ref: "#/components/responses/AdminOnly"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/admin/social-reports:
+    get:
+      tags:
+        - Admin
+      summary: Reported playlists, users, and inbox items (F05)
+      operationId: getAdminSocialReports
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Default `open`.
+          schema:
+            type: string
+            enum:
+              - open
+              - resolved
+              - dismissed
+              - all
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                total: 1
+                reports: []
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+  /api/admin/social-reports/{id}:
+    put:
+      tags:
+        - Admin
+      summary: Resolve or dismiss a social report and optionally unhide playlist (F05)
+      operationId: putAdminSocialReportsId
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: A social report_id.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - resolved
+                    - dismissed
+                unhide_playlist:
+                  type: boolean
+              required:
+                - status
+            example:
+              status: dismissed
+              unhide_playlist: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                report:
+                  report_id: srp_1
+                  status: dismissed
+                restored: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AdminOnly"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/admin/invites:
     post:
       tags:

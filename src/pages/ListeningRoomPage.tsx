@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Radio, Play, Pause, Plus, Search, Copy, Check, Users, Send, X, DoorOpen, Music,
+  Radio, Play, Pause, Plus, Search, Copy, Check, Users, Send, X, DoorOpen, Music, Volume2, RefreshCw,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
@@ -8,6 +8,7 @@ import {
   catalogApi,
   socialApi,
   inboxApi,
+  ApiError,
   ListeningRoomState,
   FriendItem,
 } from '../lib/api';
@@ -24,7 +25,18 @@ function formatSec(sec: number): string {
 }
 
 export const ListeningRoomPage: React.FC<ListeningRoomPageProps> = ({ onOpenAuth }) => {
-  const { isAuthenticated, currentUser, currentSong, playSong, addToast } = useApp();
+  const {
+    isAuthenticated,
+    currentUser,
+    currentSong,
+    isPlaying,
+    progressSec,
+    playSong,
+    pauseSong,
+    resumeSong,
+    seekSong,
+    addToast,
+  } = useApp();
 
   const [room, setRoom] = useState<ListeningRoomState | null>(null);
   const [roomName, setRoomName] = useState('');
@@ -34,6 +46,16 @@ export const ListeningRoomPage: React.FC<ListeningRoomPageProps> = ({ onOpenAuth
   const [trackMeta, setTrackMeta] = useState<Record<string, any>>({});
   const [livePos, setLivePos] = useState(0);
   const [copiedId, setCopiedId] = useState(false);
+
+  // F09/F10: resilient polling status & audio sync toggle
+  const [pollStatus, setPollStatus] = useState<'ok' | 'rate_limited' | 'reconnecting'>('ok');
+  const [pollRefreshTick, setPollRefreshTick] = useState(0);
+  const [syncAudioEnabled, setSyncAudioEnabled] = useState(false);
+
+  const syncLastSongRef = useRef<string | null>(null);
+  const syncLastPlayingRef = useRef<boolean | null>(null);
+  const progressSecRef = useRef(progressSec);
+  progressSecRef.current = progressSec;
 
   // Queue search
   const [songQuery, setSongQuery] = useState('');
@@ -54,21 +76,118 @@ export const ListeningRoomPage: React.FC<ListeningRoomPageProps> = ({ onOpenAuth
     }
   }, []);
 
-  // Poll active room every 2.5s
+  // F09: resilient adaptive polling (backoff on 429 / transient errors; close only on 403/404)
   useEffect(() => {
-    if (!room?.room_id || !isAuthenticated) return;
+    if (!room?.room_id || !isAuthenticated) {
+      setPollStatus('ok');
+      return;
+    }
     const roomId = room.room_id;
-    const interval = window.setInterval(async () => {
+    let cancelled = false;
+    let timer: number | undefined;
+
+    const schedule = (ms: number) => {
+      if (cancelled) return;
+      timer = window.setTimeout(pollOnce, ms);
+    };
+
+    const pollOnce = async () => {
+      if (cancelled) return;
       try {
         const latest = await roomsApi.get(roomId);
+        if (cancelled) return;
+        setPollStatus('ok');
         setRoom(latest);
-      } catch {
-        setRoom(null);
-        addToast({ type: 'info', title: 'Room closed', message: 'The host ended this listening room.' });
+        if (pollRefreshTick > 0) {
+      void pollOnce();
+    } else {
+      schedule(4000);
+    }
+      } catch (err) {
+        if (cancelled) return;
+        if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+          setRoom(null);
+          setPollStatus('ok');
+          addToast({ type: 'info', title: 'Room closed', message: 'The host ended this listening room.' });
+          return;
+        }
+        if (err instanceof ApiError && err.status === 429) {
+          setPollStatus('rate_limited');
+          schedule(10000);
+          return;
+        }
+        setPollStatus('reconnecting');
+        schedule(8000);
       }
-    }, 2500);
-    return () => clearInterval(interval);
-  }, [room?.room_id, isAuthenticated, addToast]);
+    };
+
+    if (pollRefreshTick > 0) {
+      void pollOnce();
+    } else {
+      schedule(4000);
+    }
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [room?.room_id, isAuthenticated, pollRefreshTick, addToast]);
+
+  // F10: follow host track, play/pause, and seek when "Sync audio with host" is active
+  useEffect(() => {
+    if (!syncAudioEnabled || !room || !room.current_song_id) {
+      syncLastSongRef.current = null;
+      syncLastPlayingRef.current = null;
+      return;
+    }
+    const meta = trackMeta[room.current_song_id];
+    if (!meta) return;
+
+    const targetPos = Math.floor(
+      estimateDriftCorrectedPos(
+        room.position_sec,
+        room.is_playing,
+        room.server_ts,
+        Date.now(),
+        Number(meta.duration_sec || 180)
+      )
+    );
+
+    if (syncLastSongRef.current !== room.current_song_id) {
+      syncLastSongRef.current = room.current_song_id;
+      syncLastPlayingRef.current = room.is_playing;
+      if (currentSong?.id !== meta.id) {
+        playSong(meta, 'listening_room');
+      }
+      if (!room.is_playing && isPlaying) {
+        pauseSong();
+      }
+      if (targetPos > 2) seekSong(targetPos);
+      return;
+    }
+
+    if (syncLastPlayingRef.current !== room.is_playing) {
+      syncLastPlayingRef.current = room.is_playing;
+      if (room.is_playing && !isPlaying && currentSong?.id === meta.id) {
+        resumeSong();
+      } else if (!room.is_playing && isPlaying) {
+        pauseSong();
+      }
+    }
+
+    if (currentSong?.id === meta.id && room.is_playing && Math.abs(progressSecRef.current - targetPos) > 4) {
+      seekSong(targetPos);
+    }
+  }, [
+    syncAudioEnabled,
+    room,
+    trackMeta,
+    currentSong?.id,
+    isPlaying,
+    playSong,
+    pauseSong,
+    resumeSong,
+    seekSong,
+  ]);
 
   // Load metadata for current & queued tracks
   useEffect(() => {
@@ -319,6 +438,29 @@ export const ListeningRoomPage: React.FC<ListeningRoomPageProps> = ({ onOpenAuth
         </div>
       </GlassCard>
 
+      {/* F09: non-destructive retry banner on 429 or transient poll failure */}
+      {pollStatus !== 'ok' && (
+        <div
+          role="status"
+          data-testid="room-poll-status"
+          className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-200"
+        >
+          <span>
+            {pollStatus === 'rate_limited'
+              ? 'Room sync hit a rate limit — retrying automatically every 10s.'
+              : 'Temporary connection hiccup — reconnecting automatically…'}
+          </span>
+          <Button
+            variant="secondary"
+            onClick={() => setPollRefreshTick((t) => t + 1)}
+            className="text-xs px-2.5 py-1"
+          >
+            <RefreshCw className="w-3.5 h-3.5 mr-1" />
+            Retry now
+          </Button>
+        </div>
+      )}
+
       {/* Active listeners strip */}
       <GlassCard className="p-4 flex flex-wrap items-center gap-2">
         <span className="text-xs text-zinc-400 inline-flex items-center gap-1.5 mr-2">
@@ -356,11 +498,33 @@ export const ListeningRoomPage: React.FC<ListeningRoomPageProps> = ({ onOpenAuth
               </div>
             </div>
             {activeTrack && (
-              <Button variant="secondary" onClick={() => playSong(activeTrack, 'listening_room')}>
-                Play audio locally
-              </Button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Button variant="secondary" onClick={() => playSong(activeTrack, 'listening_room')}>
+                  Play audio locally
+                </Button>
+                <Button
+                  variant={syncAudioEnabled ? 'primary' : 'secondary'}
+                  aria-pressed={syncAudioEnabled}
+                  onClick={() => {
+                    const next = !syncAudioEnabled;
+                    setSyncAudioEnabled(next);
+                    if (next && activeTrack) {
+                      playSong(activeTrack, 'listening_room');
+                      if (livePos > 2) seekSong(Math.floor(livePos));
+                    }
+                  }}
+                >
+                  <Volume2 className="w-3.5 h-3.5 mr-1.5" />
+                  {syncAudioEnabled ? 'Synced with host' : 'Sync audio with host'}
+                </Button>
+              </div>
             )}
           </div>
+          {activeTrack && (
+            <p className="text-[11px] text-zinc-400">
+              Browser autoplay requires one tap — enable <strong>Sync audio with host</strong> to follow track, play/pause, and seek within ~2–4s (YouTube embeds sync timing within ~2s).
+            </p>
+          )}
 
           <div className="space-y-2">
             <input

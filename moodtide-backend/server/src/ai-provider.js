@@ -12,15 +12,25 @@ import { clamp } from './util.js';
 
 const AI_TIMEOUT_MS = 3000;
 
-// Crisis / self-harm phrases (English + common Roman Urdu). Never logged to analytics.
+// Crisis / self-harm phrases (English, Roman Urdu, and Urdu script). Never logged to analytics.
+export function normalizeCrisisText(text) {
+  return String(text || '')
+    .replace(/[\u2018\u2019\u201A\u201B\u2032\u02BC]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 const CRISIS_PATTERNS = [
-  /\b(kill(?:ing)?\s+myself|end(?:ing)?\s+my\s+life|want\s+to\s+die|suicid(e|al)|self[\s-]?harm|hurt(?:ing)?\s+myself|harm(?:ing)?\s+myself|no\s+reason\s+to\s+live|don'?t\s+want\s+to\s+live)\b/i,
-  /\b(khudkushi|marna\s+chaht[aei]|jeena\s+nahi|zindagi\s+khatam|apne\s+aap\s+ko\s+nuqsan)\b/i,
+  /\b(kill(?:ing)?\s+myself|end(?:ing)?\s+my\s+life|end\s+it\s+all|take\s+my\s+own\s+life|want\s+to\s+die|wanna\s+die|wish\s+i\s+(was|were)\s+dead|suicid(e|al)|self[\s-]?harm|hurt(?:ing)?\s+myself|harm(?:ing)?\s+myself|cut(?:ting)?\s+myself|hang\s+myself|overdose|no\s+reason\s+to\s+live|don'?t\s+want\s+to\s+live|better\s+off\s+dead|not\s+worth\s+living)\b/i,
+  /\b(khud\s?kushi|marna\s+chaht[aei]|mar\s+jana\s+chaht[aei]|jeena\s+nahi|jina\s+nahi|jeene\s+ka\s+dil\s+nahi|zindagi\s+khatam|apne\s+aap\s+ko\s+nuqsan|khud\s+ko\s+nuqsan|khud\s+ko\s+maar)\b/i,
+  /(خود\s?کشی|مرنا\s+چاہت[اےی]|جینا\s+نہیں|زندگی\s+ختم|اپنے\s+آپ\s+کو\s+نقصان|خود\s+کو\s+نقصان|خود\s+کو\s+مار)/,
 ];
 
 export function detectCrisisKeywords(text) {
   if (!text || typeof text !== 'string') return false;
-  return CRISIS_PATTERNS.some((re) => re.test(text));
+  const clean = normalizeCrisisText(text);
+  return CRISIS_PATTERNS.some((re) => re.test(clean));
 }
 
 export function stripPII(text) {
