@@ -69,3 +69,20 @@ export const roomLimiter = rateLimit({
   },
   validate: { trustProxy: false },
 });
+
+/**
+ * N01/N02: Dedicated search & auto-import limiter (per user when signed in, else per IP).
+ */
+export const searchLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => (req.user?.id ? `u:${req.user.id}` : `ip:${req.ip || 'unknown'}`),
+  skip: () => isTest || loadTestMode,
+  message: {
+    error: 'Too many search requests. Please wait a few minutes and try again.',
+    code: 'SEARCH_RATE_LIMIT_EXCEEDED',
+  },
+  validate: { trustProxy: false, keyGeneratorIpFallback: false },
+});

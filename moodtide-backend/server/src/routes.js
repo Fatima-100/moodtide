@@ -3,11 +3,12 @@ import { learningPolicy } from './privacy-policy.js';
 import { autoImportFromAudius, autoImportFromYouTube } from './auto-import.js';
 import { updateUserTasteVector } from './central-ai.js';
 import { fuzzySongScore, normalizePhonetic } from './fuzzy-search.js';
-import { identifySongFromLyric } from './ai-provider.js';
+import { identifySongFromLyric, checkAndConsumeSearchAiQuota } from './ai-provider.js';
 import { Router } from 'express';
 import { query, withTx } from './db.js';
 import { createSignedRead, SIGNED_READ_TTL_SEC } from './storage.js';
-import { requireAuth, requireAdmin } from './auth.js';
+import { requireAuth, requireAdmin, optionalAuth } from './auth.js';
+import { searchLimiter } from './ratelimit.js';
 import { HttpError, audit, clamp, newId, wrap } from './util.js';
 import * as engine from './engine.js';
 import { parseEvents, insertEvents } from './events.js';
@@ -73,7 +74,7 @@ api.get('/genres', wrap(async (req, res) => {
     `SELECT genre_id, name FROM Genres WHERE ${islamic ? '' : 'NOT'} (LEFT(genre_id, 8) = 'gen_isl_') ORDER BY name`));
 }));
 
-api.get('/songs', wrap(async (req, res) => {
+api.get('/songs', optionalAuth, searchLimiter, wrap(async (req, res) => {
   const { q = '', genre = null, region = null, artist = null, year = null, type = 'music',
     sort = 'popular', limit = 50, offset = 0 } = req.query;
   const ORDER = {
@@ -105,8 +106,10 @@ api.get('/songs', wrap(async (req, res) => {
      LIMIT @lim OFFSET @off`;
   let rows = await query(sql, params);
 
-  // On-demand keyless Audius auto-import when a search returns fewer than 3 local songs
+  // N01: On-demand Audius auto-import requires sign-in, obeys per-user/IP daily caps,
+  // and holds non-admin imports for admin review (is_active = false).
   if (
+    req.user &&
     process.env.NODE_ENV !== 'test' &&
     params.t === 'music' &&
     params.off === 0 &&
@@ -116,7 +119,12 @@ api.get('/songs', wrap(async (req, res) => {
     params.q.trim().length >= 3 &&
     rows.length < 3
   ) {
-    const imported = await autoImportFromAudius(params.q.trim(), { maxInsert: 5 });
+    const imported = await autoImportFromAudius(params.q.trim(), {
+      maxInsert: 5,
+      userId: req.user.id,
+      ip: req.ip,
+      holdForReview: req.user.role !== 'admin',
+    });
     if (imported.imported > 0) {
       rows = await query(sql, params);
     }
@@ -124,22 +132,32 @@ api.get('/songs', wrap(async (req, res) => {
   res.json(rows);
 }));
 
-/** Explicit on-demand discovery from Audius (free, keyless) for a search query */
-api.post('/songs/auto-import', requireAuth, wrap(async (req, res) => {
+/** Explicit on-demand discovery from Audius (free, keyless) for a search query (N01: auth + daily cap + review hold) */
+api.post('/songs/auto-import', requireAuth, searchLimiter, wrap(async (req, res) => {
   const q = String(req.body?.query || '').trim();
   if (q.length < 3 || q.length > 100) {
     throw new HttpError(400, 'query must be between 3 and 100 characters');
   }
   const maxInsert = Math.min(10, Math.max(1, Number(req.body?.limit) || 5));
-  const result = await autoImportFromAudius(q, { maxInsert, force: true });
+  const result = await autoImportFromAudius(q, {
+    maxInsert,
+    force: true,
+    userId: req.user.id,
+    ip: req.ip,
+    holdForReview: req.user.role !== 'admin',
+  });
+  if (result.skipped === 'daily_quota_exceeded') {
+    throw new HttpError(429, result.message || 'Daily song import limit reached.');
+  }
   res.json({ ok: true, query: q, ...result });
 }));
 
 /**
  * YouTube-style smart search: matches title, artist, album, genre, multi-word tokens,
- * and if needed recognizes a song from a lyric line via AI + auto-imports from Audius.
+ * and (for signed-in users within daily AI/import caps) recognizes a song from a lyric line
+ * via AI + queues missing tracks for review.
  */
-api.get('/songs/smart-search', wrap(async (req, res) => {
+api.get('/songs/smart-search', optionalAuth, searchLimiter, wrap(async (req, res) => {
   const q = String(req.query.q || '').trim();
   const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 30));
   if (!q) {
@@ -221,36 +239,48 @@ api.get('/songs/smart-search', wrap(async (req, res) => {
   let songs = await searchLocal(q);
   let recognized = null;
   let autoImported = 0;
+  let pendingReview = 0;
+  let aiLimitReached = false;
+  let aiLimitMessage = null;
 
-  if (process.env.NODE_ENV !== 'test' && songs.length < 3 && q.length >= 4) {
-    // Recognize song title + artist (and alternate candidates) from a lyric line or misspelled phrase
-    const match = await identifySongFromLyric(q);
-    if (match?.title) {
-      recognized = { title: match.title, artist: match.artist || '' };
-      const allCandidates = [
-        { title: match.title, artist: match.artist || '' },
-        ...(match.candidates || []).filter((c) => c.title.toLowerCase() !== match.title.toLowerCase()),
-      ].slice(0, 3);
-      const merged = [];
-      const seen = new Set();
-      for (const cand of allCandidates) {
-        const byCombo = cand.artist ? await searchLocal(`${cand.title} ${cand.artist}`, 8) : [];
-        const byTitle = await searchLocal(cand.title, 8);
-        for (const list of [byCombo, byTitle]) {
-          for (const r of list) {
+  // N01/N02: Only signed-in users may trigger AI lyric recognition or external catalog import.
+  // Anonymous searches remain fast, private, and strictly local-catalog only.
+  if (req.user && process.env.NODE_ENV !== 'test' && songs.length < 3 && q.length >= 4) {
+    // N02: Enforce daily per-user and per-IP AI lyric search cap
+    const aiQuota = checkAndConsumeSearchAiQuota({ userId: req.user.id, ip: req.ip });
+    if (!aiQuota.allowed) {
+      aiLimitReached = true;
+      aiLimitMessage = aiQuota.message;
+    } else {
+      // Recognize song title + artist (and alternate candidates) from a lyric line or misspelled phrase
+      const match = await identifySongFromLyric(q);
+      if (match?.title) {
+        recognized = { title: match.title, artist: match.artist || '' };
+        const allCandidates = [
+          { title: match.title, artist: match.artist || '' },
+          ...(match.candidates || []).filter((c) => c.title.toLowerCase() !== match.title.toLowerCase()),
+        ].slice(0, 3);
+        const merged = [];
+        const seen = new Set();
+        for (const cand of allCandidates) {
+          const byCombo = cand.artist ? await searchLocal(`${cand.title} ${cand.artist}`, 8) : [];
+          const byTitle = await searchLocal(cand.title, 8);
+          for (const list of [byCombo, byTitle]) {
+            for (const r of list) {
+              if (!seen.has(r.song_id)) { merged.push(r); seen.add(r.song_id); }
+            }
+          }
+        }
+        for (const r of songs) {
+          if (!seen.has(r.song_id)) { merged.push(r); seen.add(r.song_id); }
+        }
+        if (merged.length < 5 && match.artist) {
+          for (const r of await searchLocal(match.artist, 8)) {
             if (!seen.has(r.song_id)) { merged.push(r); seen.add(r.song_id); }
           }
         }
+        songs = merged.slice(0, limit);
       }
-      for (const r of songs) {
-        if (!seen.has(r.song_id)) { merged.push(r); seen.add(r.song_id); }
-      }
-      if (merged.length < 5 && match.artist) {
-        for (const r of await searchLocal(match.artist, 8)) {
-          if (!seen.has(r.song_id)) { merged.push(r); seen.add(r.song_id); }
-        }
-      }
-      songs = merged.slice(0, limit);
     }
 
     // Check whether the exact recognized song is actually in our results (not just a loose fuzzy match)
@@ -262,19 +292,31 @@ api.get('/songs/smart-search', wrap(async (req, res) => {
         })
       : false;
 
-    // If the recognized song is missing from local DB (or < 2 matches overall), auto-import from YouTube first, then Audius
+    // N01: If the recognized song is missing from local DB (or < 2 matches overall), import via YouTube/Audius
+    // subject to per-user/IP daily quota, holding non-admin imports for review (is_active = false).
     if ((recognized && !hasExactRecognized) || songs.length < 2) {
       const importQuery = recognized ? `${recognized.title} ${recognized.artist}`.trim() : q;
+      const holdForReview = req.user.role !== 'admin';
       const ytImp = await autoImportFromYouTube(importQuery, {
         titleHint: recognized?.title || '',
         artistHint: recognized?.artist || '',
         maxInsert: 3,
+        userId: req.user.id,
+        ip: req.ip,
+        holdForReview,
       });
       autoImported += ytImp.imported || 0;
+      pendingReview += ytImp.pending_review || 0;
 
-      if (autoImported === 0) {
-        const audImp = await autoImportFromAudius(importQuery, { maxInsert: 5 });
+      if (autoImported === 0 && pendingReview === 0 && ytImp.skipped !== 'daily_quota_exceeded') {
+        const audImp = await autoImportFromAudius(importQuery, {
+          maxInsert: 5,
+          userId: req.user.id,
+          ip: req.ip,
+          holdForReview,
+        });
         autoImported += audImp.imported || 0;
+        pendingReview += audImp.pending_review || 0;
       }
 
       if (autoImported > 0) {
@@ -291,7 +333,15 @@ api.get('/songs/smart-search', wrap(async (req, res) => {
     }
   }
 
-  res.json({ query: q, recognized, auto_imported: autoImported, songs });
+  res.json({
+    query: q,
+    recognized,
+    auto_imported: autoImported,
+    pending_review: pendingReview,
+    ai_limit_reached: aiLimitReached,
+    ...(aiLimitMessage ? { ai_limit_message: aiLimitMessage } : {}),
+    songs,
+  });
 }));
 
 /** A14: "Trending on Last.fm in Pakistan" (filled by scripts/enrich-lastfm.mjs). See docs/charts-api.md. */

@@ -17,29 +17,89 @@ const YT_COOLDOWN_MS = 30 * 60 * 1000; // 30 minutes per query to protect YouTub
 const MAX_COOLDOWN_ENTRIES = 500;
 const recentQueries = new Map();
 const recentYtQueries = new Map();
+const importUserDaily = new Map();
+const importIpDaily = new Map();
 
 export function clearAutoImportCooldown() {
   recentQueries.clear();
   recentYtQueries.clear();
+  importUserDaily.clear();
+  importIpDaily.clear();
+}
+
+export function resetImportQuotas() {
+  importUserDaily.clear();
+  importIpDaily.clear();
+}
+
+/**
+ * N01: Daily per-user and per-IP quota for external catalog imports (Audius/YouTube).
+ * Independent of query wording so rephrased searches cannot bypass limits.
+ */
+export function checkAndConsumeImportQuota({ userId = null, ip = 'unknown', now = new Date() } = {}) {
+  const userCap = Math.max(1, parseInt(process.env.AUTO_IMPORT_DAILY_USER_CAP, 10) || 5);
+  const ipCap = Math.max(1, parseInt(process.env.AUTO_IMPORT_DAILY_IP_CAP, 10) || 15);
+  const dayKey = new Date(now).toISOString().slice(0, 10);
+
+  const ipKey = `${dayKey}:ip:${String(ip || 'unknown')}`;
+  const ipCount = importIpDaily.get(ipKey) || 0;
+  if (ipCount >= ipCap) {
+    return { allowed: false, reason: 'ip_daily_cap', message: 'Daily catalog import limit reached for this network.' };
+  }
+
+  let userKey = null;
+  let userCount = 0;
+  if (userId) {
+    userKey = `${dayKey}:u:${userId}`;
+    userCount = importUserDaily.get(userKey) || 0;
+    if (userCount >= userCap) {
+      return { allowed: false, reason: 'user_daily_cap', message: 'You have reached your daily song import limit.' };
+    }
+  }
+
+  importIpDaily.set(ipKey, ipCount + 1);
+  if (userKey) importUserDaily.set(userKey, userCount + 1);
+  return { allowed: true, reason: null, message: null };
 }
 
 /**
  * Searches YouTube Data API v3 (music category, embeddable) for `rawQuery` and saves up to
  * `maxInsert` playable tracks into MoodTide's PostgreSQL catalog (`source: 'youtube'`).
  * Gracefully returns { imported: 0 } if YOUTUBE_API_KEY is unset or quota is reached.
+ * N01: Requires a signed-in userId (unless allowAnonymous: true) and holds non-admin imports
+ * for admin review (is_active = false) by default.
  */
 export async function autoImportFromYouTube(
   rawQuery,
-  { artistHint = '', titleHint = '', maxInsert = 3, timeoutMs = 4500, fetchImpl = fetch, force = false } = {}
+  {
+    artistHint = '',
+    titleHint = '',
+    maxInsert = 3,
+    timeoutMs = 4500,
+    fetchImpl = fetch,
+    force = false,
+    userId = null,
+    ip = 'unknown',
+    allowAnonymous = false,
+    holdForReview = true,
+  } = {}
 ) {
+  if (!allowAnonymous && !userId) {
+    return { imported: 0, pending_review: 0, song_ids: [], skipped: 'auth_required' };
+  }
   const key = String(process.env.YOUTUBE_API_KEY || '').trim();
-  if (!key) return { imported: 0, song_ids: [], skipped: 'no_youtube_key' };
+  if (!key) return { imported: 0, pending_review: 0, song_ids: [], skipped: 'no_youtube_key' };
   if (!force && process.env.AUTO_IMPORT_ON_SEARCH === 'false') {
-    return { imported: 0, song_ids: [], skipped: 'disabled' };
+    return { imported: 0, pending_review: 0, song_ids: [], skipped: 'disabled' };
   }
   const cleanQ = String(rawQuery || '').trim();
   if (cleanQ.length < 3 || cleanQ.length > 120) {
-    return { imported: 0, song_ids: [], skipped: 'query_length' };
+    return { imported: 0, pending_review: 0, song_ids: [], skipped: 'query_length' };
+  }
+
+  const quota = checkAndConsumeImportQuota({ userId, ip });
+  if (!quota.allowed) {
+    return { imported: 0, pending_review: 0, song_ids: [], skipped: 'daily_quota_exceeded', message: quota.message };
   }
 
   const cacheKey = cleanQ.toLowerCase();
@@ -142,6 +202,7 @@ export async function autoImportFromYouTube(
       features: { energy: 0.55, happiness: 0.55, tempo: 105, danceability: 0.55, acousticness: 0.35 },
       featureSource: 'estimated',
       genreIds: defaultGenre ? [defaultGenre.genre_id] : [],
+      isActive: !holdForReview,
     };
 
     try {
@@ -154,24 +215,47 @@ export async function autoImportFromYouTube(
     }
   }
 
-  return { imported: songIds.length, song_ids: songIds };
+  return {
+    imported: holdForReview ? 0 : songIds.length,
+    pending_review: holdForReview ? songIds.length : 0,
+    song_ids: songIds,
+  };
 }
 
 /**
  * Searches Audius's free keyless API for `rawQuery` and saves up to `maxInsert`
  * playable, deduplicated tracks into MoodTide's PostgreSQL catalog.
- * Never throws on network/timeout errors — returns { imported: 0, song_ids: [] }.
+ * Never throws on network/timeout errors — returns { imported: 0, pending_review: 0, song_ids: [] }.
+ * N01: Requires a signed-in userId (unless allowAnonymous: true) and holds non-admin imports
+ * for admin review (is_active = false) by default.
  */
 export async function autoImportFromAudius(
   rawQuery,
-  { maxInsert = 5, timeoutMs = 3000, fetchImpl = fetch, force = false } = {}
+  {
+    maxInsert = 5,
+    timeoutMs = 3000,
+    fetchImpl = fetch,
+    force = false,
+    userId = null,
+    ip = 'unknown',
+    allowAnonymous = false,
+    holdForReview = true,
+  } = {}
 ) {
+  if (!allowAnonymous && !userId) {
+    return { imported: 0, pending_review: 0, song_ids: [], skipped: 'auth_required' };
+  }
   if (!force && process.env.AUTO_IMPORT_ON_SEARCH === 'false') {
-    return { imported: 0, song_ids: [], skipped: 'disabled' };
+    return { imported: 0, pending_review: 0, song_ids: [], skipped: 'disabled' };
   }
   const cleanQ = String(rawQuery || '').trim();
   if (cleanQ.length < 3 || cleanQ.length > 100) {
-    return { imported: 0, song_ids: [], skipped: 'query_length' };
+    return { imported: 0, pending_review: 0, song_ids: [], skipped: 'query_length' };
+  }
+
+  const quota = checkAndConsumeImportQuota({ userId, ip });
+  if (!quota.allowed) {
+    return { imported: 0, pending_review: 0, song_ids: [], skipped: 'daily_quota_exceeded', message: quota.message };
   }
 
   const key = cleanQ.toLowerCase();
@@ -214,7 +298,7 @@ export async function autoImportFromAudius(
   for (let i = 0; i < playable.length && songIds.length < maxInsert; i++) {
     const t = playable[i];
     const streamUrl = `${AUDIUS_API_BASE}/tracks/${encodeURIComponent(t.id)}/stream`;
-    const rec = buildAudiusRecord(t, streamUrl, dbGenres, i);
+    const rec = { ...buildAudiusRecord(t, streamUrl, dbGenres, i), isActive: !holdForReview };
     try {
       const saved = await withTx((tx) => saveSong(tx, index, rec));
       if (saved.action === 'inserted' && saved.songId) {
@@ -232,5 +316,9 @@ export async function autoImportFromAudius(
     ).catch(() => {});
   }
 
-  return { imported: songIds.length, song_ids: songIds };
+  return {
+    imported: holdForReview ? 0 : songIds.length,
+    pending_review: holdForReview ? songIds.length : 0,
+    song_ids: songIds,
+  };
 }

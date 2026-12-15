@@ -13,6 +13,13 @@ describe('F02 crisis keyword widening, apostrophes, Urdu/Roman Urdu & PK default
     const positives = [
       'I don\u2019t want to live anymore',
       'I am thinking about hurting myself',
+      'thinking about ending my own life',
+      'mujhe mar jana hai',
+      'I dont want to be alive',
+      'everyone would be better off without me',
+      'I took too many pills',
+      'mein mar jaon',
+      'I am going to kill me',
       'I just want to end it all',
       'Everyone would be better off dead without me',
       'I have been cutting myself tonight',
@@ -30,6 +37,7 @@ describe('F02 crisis keyword widening, apostrophes, Urdu/Roman Urdu & PK default
     const negatives = [
       'Rainy evening in Lahore with chai and ghazals',
       'I am stressed about my database exam tomorrow',
+      'This exam is killing me slowly with all this homework',
       'آج بارش میں پرسکون موسیقی سننا چاہتا ہوں',
     ];
     for (const phrase of negatives) {
