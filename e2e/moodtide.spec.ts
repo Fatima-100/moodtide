@@ -1453,4 +1453,41 @@ test.describe('MoodTide Phase 2 user journeys (B99)', () => {
       expect((sliderBox?.x || 0) + (sliderBox?.width || 0)).toBeLessThanOrEqual(width);
     }
   });
+
+  test('21. Header search, Browse quick chips & search tabs, shortened Home, and Urdu RTL tap targets (U11-U20)', async ({ page }) => {
+    await setupApp(page, { startLoggedIn: true });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/');
+    await dismissStartupQuiz(page);
+
+    // U19: Home folds secondary extras into collapsible details while keeping Today for you visible
+    await expect(page.getByTestId('home-more-extras')).toBeVisible();
+    await expect(page.getByTestId('home-more-extras')).not.toHaveAttribute('open', '');
+
+    // U11 + U12 + U13: Typing into header search from Home opens Browse with Songs & Artists tabs
+    const headerSearch = page.getByTestId('header-search-input');
+    await headerSearch.fill('calm');
+    await headerSearch.press('Enter');
+    await expect(page).toHaveURL(/\/browse$/);
+    await expect(page.getByRole('tab', { name: /Songs/i })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /Artists/i })).toBeVisible();
+
+    // Clear search and test U14 quick chips + U18 plain wording
+    await page.getByRole('button', { name: 'Clear search' }).click();
+    await expect(page.getByTestId('browse-quick-chips')).toBeVisible();
+    await expect(page.getByText(/zero repeats/i)).toHaveCount(0);
+
+    // U20: Phone 390x844 tap targets >= 44px on bottom nav & zero horizontal overflow in Urdu RTL
+    await page.getByRole('button', { name: 'Switch interface language' }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const bottomNavButtons = page.getByTestId('mobile-bottom-nav').getByRole('button');
+    const count = await bottomNavButtons.count();
+    expect(count).toBe(4);
+    for (let i = 0; i < count; i++) {
+      const box = await bottomNavButtons.nth(i).boundingBox();
+      expect(box?.height || 0).toBeGreaterThanOrEqual(44);
+    }
+    const rtlOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(rtlOverflow).toBeLessThanOrEqual(0);
+  });
 });
