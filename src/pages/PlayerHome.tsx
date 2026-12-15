@@ -479,75 +479,8 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
         </section>
       )}
 
-      {/* 3. PROMPT-TO-PLAYLIST BAR */}
-      <PromptPlaylistBar />
-
-      {/* 4. DETECTED MOOD & MAIN PLAY ACTION */}
-      <section className="lg-shell rounded-[24px] p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-300">
-            <Activity className="w-4 h-4 text-teal-300" /> {t('home.understands')}
-          </div>
-          <p className="mt-1.5 text-base text-white">
-            {t('home.moodLooksPrefix')}{' '}
-            <strong className={moodInfo?.text || 'text-sky-300'}>{t(`mood.${activeMood}`)}</strong>
-            {suggestions.length > 0 ? t('home.moodReady') : t('home.moodPickAbove')}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={playMix}
-            disabled={!suggestions.length}
-            className="lg-pill-green inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm font-bold transition disabled:opacity-50"
-          >
-            <Play className="w-4 h-4 fill-current" /> {t('home.playMoodMix')}
-          </button>
-          <button
-            type="button"
-            onClick={() => setCorrectOpen((o) => !o)}
-            aria-expanded={correctOpen}
-            className="lg-pill-white px-3.5 py-2 rounded-full text-xs font-bold transition"
-          >
-            {t('home.notMyMood')}
-          </button>
-          <button
-            type="button"
-            onClick={() => refresh(runMoodDetection)}
-            disabled={refreshing}
-            className="lg-icon-btn px-3.5 py-2 rounded-full text-xs font-semibold text-white transition disabled:opacity-50"
-          >
-            {t('home.recheckMood')}
-          </button>
-        </div>
-      </section>
-
-      {correctOpen && (
-        <section
-          aria-label={t('home.notMyMood')}
-          className="lg-shell rounded-2xl p-4 flex flex-wrap items-center gap-2"
-        >
-          <span className="text-xs font-semibold text-slate-300 me-1">{t('home.pickActualMood')}</span>
-          {MOODS.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              disabled={correcting}
-              onClick={() => handleCorrectMood(m.id)}
-              className="lg-pill-white px-3.5 py-1.5 rounded-full text-xs font-bold transition disabled:opacity-50"
-            >
-              {t(`mood.${m.id}`)}
-            </button>
-          ))}
-        </section>
-      )}
-
-      {/* Similar tracks (only visible while a song is playing) */}
-      <SimilarTracks />
-
-      {/* 5. TODAY FOR YOU — RANKED SUGGESTIONS */}
-      <section className="lg-shell rounded-[28px] p-5 sm:p-6 space-y-4">
+      {/* 3. TODAY FOR YOU — RANKED SUGGESTIONS FIRST (U19) */}
+      <section className="lg-shell rounded-[26px] p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
@@ -555,30 +488,59 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
               <h2 className="text-lg sm:text-xl font-bold text-white">{t('home.todayForYou')}</h2>
             </div>
             <p className="text-xs text-slate-300 mt-0.5">
-              {suggestions.length === 0 ? t('home.noSongsYet') : t('home.rankedForYou')}
+              {t('home.moodLooksPrefix')}{' '}
+              <strong className={moodInfo?.text || 'text-sky-300'}>{t(`mood.${activeMood}`)}</strong>
+              {suggestions.length > 0 ? t('home.moodReady') : t('home.moodPickAbove')}
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            {onNavigateTab && (
-              <button
-                type="button"
-                onClick={() => onNavigateTab('browse')}
-                className="lg-pill-white px-3.5 py-1.5 rounded-full text-xs font-bold transition"
-              >
-                Open For You Feed →
-              </button>
-            )}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={playMix}
+              disabled={!suggestions.length}
+              className="lg-pill-green inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-full text-xs font-bold transition disabled:opacity-50"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" /> {t('home.playMoodMix')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setCorrectOpen((o) => !o)}
+              aria-expanded={correctOpen}
+              className="lg-pill-white px-3.5 py-2 min-h-[40px] rounded-full text-xs font-bold transition"
+            >
+              {t('home.notMyMood')}
+            </button>
             <button
               type="button"
               onClick={() => refresh(refreshSuggestions)}
               disabled={refreshing}
-              className="lg-icon-btn inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold text-white transition disabled:opacity-60"
+              className="lg-icon-btn inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-full text-xs font-semibold text-white transition disabled:opacity-60"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               {t('home.refreshSimple')}
             </button>
           </div>
         </div>
+
+        {correctOpen && (
+          <div
+            aria-label={t('home.notMyMood')}
+            className="rounded-2xl bg-black/25 border border-white/10 p-3 flex flex-wrap items-center gap-2"
+          >
+            <span className="text-xs font-semibold text-slate-300 me-1">{t('home.pickActualMood')}</span>
+            {MOODS.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                disabled={correcting}
+                onClick={() => handleCorrectMood(m.id)}
+                className="lg-pill-white px-3.5 py-1.5 rounded-full text-xs font-bold transition disabled:opacity-50"
+              >
+                {t(`mood.${m.id}`)}
+              </button>
+            ))}
+          </div>
+        )}
 
         {genres.length > 1 && (
           <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
@@ -723,8 +685,20 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
         )}
       </section>
 
+      {/* Similar tracks (only visible while a song is playing) */}
+      <SimilarTracks />
+
+      {/* 4. PROMPT-TO-PLAYLIST BAR (below ranked songs so songs stay at the top, U19) */}
+      <PromptPlaylistBar />
+
+      {/* 5. EXTRAS FOLDED AWAY BY DEFAULT (Continue listening, Trending in Pakistan, Breaks & AI Brief — U19) */}
+      <details data-testid="home-more-extras" className="lg-shell rounded-[24px] p-4 sm:p-5 space-y-4">
+        <summary className="cursor-pointer text-sm font-bold text-white select-none flex items-center justify-between">
+          <span>More on Home — Continue listening, Trending in Pakistan &amp; Calm breaks</span>
+        </summary>
+        <div className="pt-4 space-y-5">
       {/* 6. CONTINUE LISTENING & TRENDING IN PAKISTAN (Clean 2-tab glass shelf) */}
-      <section className="lg-shell rounded-[28px] p-5 sm:p-6 space-y-4">
+      <section className="rounded-[24px] bg-black/20 border border-white/10 p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <button type="button" onClick={() => setShelfTab('history')} className={chip(shelfTab === 'history')}>
@@ -903,6 +877,8 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
       </section>
 
       <CentralAiCard onNavigateTab={onNavigateTab} />
+        </div>
+      </details>
     </div>
   );
 };

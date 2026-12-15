@@ -105,6 +105,7 @@ import { HabitConsentBanner } from '../components/HabitConsentBanner';
 import { MobileBottomNav } from '../components/MobileBottomNav';
 import { Header } from '../components/Header';
 import { ThemeProvider } from '../lib/theme';
+import { BrowsePage } from '../pages/BrowsePage';
 import { formatCardNumber, isValidLuhn } from '../lib/cardUtils';
 import { buildJourneyStops, interpolateHex } from '../lib/journeyCard';
 import {
@@ -1946,6 +1947,109 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
       globalThis.fetch = origFetch;
       setToken(null);
       localStorage.clear();
+    }
+  });
+
+  it('79. Header search navigates to Browse and dispatches moodtide:header-search (U11)', () => {
+    const onTabChange = vi.fn();
+    const events: string[] = [];
+    const listener = (ev: Event) => {
+      events.push((ev as CustomEvent<{ query?: string }>).detail?.query || '');
+    };
+    window.addEventListener('moodtide:header-search', listener);
+    try {
+      render(
+        <ThemeProvider>
+          <I18nProvider>
+            <AppProvider>
+              <Header currentTab="player" onTabChange={onTabChange} onOpenAuth={vi.fn()} />
+            </AppProvider>
+          </I18nProvider>
+        </ThemeProvider>
+      );
+      const input = screen.getByTestId('header-search-input');
+      fireEvent.change(input, { target: { value: 'calm' } });
+      fireEvent.submit(input.closest('form')!);
+      expect(onTabChange).toHaveBeenCalledWith('browse');
+      expect(events).toContain('calm');
+    } finally {
+      window.removeEventListener('moodtide:header-search', listener);
+    }
+  });
+
+  it('80. BrowsePage renders quick chips, hides empty shelves, shows plain wording, and offers Songs/Artists search tabs (U13-U18)', async () => {
+    clearBrowseCache();
+    localStorage.clear();
+    setToken('tok_browse_u14');
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return new Response(JSON.stringify({ user_id: 'usr_1', username: 'browse_u' }), { status: 200 });
+      }
+      if (url.includes('/browse/shelves')) {
+        return new Response(JSON.stringify({ shelves: [{ id: 's1', title: 'Empty Shelf', items: [] }] }), { status: 200 });
+      }
+      if (url.includes('/feed')) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              { song_id: 'sng_1', title: 'Calm Rain', artist: 'Fuzon', genre: 'Indie', language: 'urdu', mix_bucket: 'related' },
+            ],
+            next_cursor: null,
+            has_more: false,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/songs/smart-search')) {
+        return new Response(
+          JSON.stringify({
+            songs: [
+              { song_id: 'sng_2', title: 'Quiet Night', artist: 'Atif Aslam', genre: 'Pop', language: 'urdu' },
+            ],
+            recognized: null,
+            auto_imported: 0,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/genres')) {
+        return new Response(JSON.stringify([{ genre_id: 'gen_1', name: 'Lo-Fi' }]), { status: 200 });
+      }
+      if (url.endsWith('/artists')) {
+        return new Response(JSON.stringify([{ artist_id: 'art_1', name: 'Atif Aslam' }]), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      render(
+        <I18nProvider>
+          <AppProvider>
+            <BrowsePage />
+          </AppProvider>
+        </I18nProvider>
+      );
+
+      // U14: quick chips visible; U15: empty shelf hidden; U17/U18: plain wording, no '50%' or 'zero repeats'
+      expect(screen.getByTestId('browse-quick-chips')).toBeTruthy();
+      await screen.findByText('Calm Rain');
+      expect(screen.queryByText('Empty Shelf')).toBeNull();
+      expect(screen.queryByText(/zero repeats/i)).toBeNull();
+      expect(screen.queryByText(/50%/)).toBeNull();
+
+      // U13: search shows Songs & Artists tabs
+      const input = screen.getByLabelText('Search songs, artists, or lyrics');
+      fireEvent.change(input, { target: { value: 'Atif' } });
+      fireEvent.submit(input.closest('form')!);
+      await screen.findByRole('tab', { name: /Songs/i });
+      expect(screen.getByRole('tab', { name: /Artists/i })).toBeTruthy();
+    } finally {
+      globalThis.fetch = origFetch;
+      setToken(null);
+      localStorage.clear();
+      clearBrowseCache();
     }
   });
 });

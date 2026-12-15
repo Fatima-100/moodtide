@@ -4,9 +4,10 @@ import { useApp } from '../context/AppContext';
 import {
   Waves, User as UserIcon, Shield, ChevronDown, HelpCircle, LogOut, LogIn, Crown,
   Settings, Mic2, Menu, X, Sun, Moon, Wind, History, BarChart3, HeartHandshake, CalendarCheck, ShieldCheck,
-  Users, Mail, Compass, Radio, BookOpen, Route, Sparkles,
+  Users, Mail, Compass, Radio, BookOpen, Route, Sparkles, Search,
 } from 'lucide-react';
 import { inboxApi } from '../lib/api';
+import { setPendingHeaderSearch } from '../lib/browseCache';
 import { useViewMode } from '../lib/viewMode';
 import { formatLimitMeter } from '../lib/planLimits';
 import { useI18n } from '../i18n';
@@ -37,6 +38,27 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [hoveredTab, setHoveredTab] = useState<string | null>(null);
   const [inboxUnread, setInboxUnread] = useState(0);
+  const [headerQuery, setHeaderQuery] = useState('');
+  const headerSearchTimerRef = useRef<number | null>(null);
+
+  const dispatchHeaderSearch = (raw: string) => {
+    const clean = raw.trim();
+    if (!clean) return;
+    setPendingHeaderSearch(clean);
+    onTabChange('browse');
+    window.dispatchEvent(new CustomEvent('moodtide:header-search', { detail: { query: clean } }));
+  };
+
+  const handleHeaderSearchInput = (val: string) => {
+    setHeaderQuery(val);
+    if (headerSearchTimerRef.current) window.clearTimeout(headerSearchTimerRef.current);
+    const trimmed = val.trim();
+    if (trimmed.length >= 2) {
+      headerSearchTimerRef.current = window.setTimeout(() => {
+        dispatchHeaderSearch(trimmed);
+      }, 380);
+    }
+  };
   const { simple, openGuide } = useViewMode();
   const { language, toggleLanguage, t } = useI18n();
   const { isDark, toggleTheme } = useTheme();
@@ -123,14 +145,14 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
           </div>
           <div className="flex flex-col min-w-0">
             <span className="text-sm sm:text-lg font-extrabold tracking-tight text-white leading-tight">MoodTide</span>
-            <span className="text-[9px] uppercase tracking-wider text-slate-300/75 font-mono hidden sm:block">
+            <span className="text-[9px] uppercase tracking-wider text-slate-300/75 font-mono hidden 2xl:block">
               {simple ? t('brand.taglineSimple') : t('brand.taglineEngine')}
             </span>
           </div>
         </button>
 
         {/* Center: Simplified Desktop Nav without scroll arrows (U08) */}
-        <div className="hidden lg:flex items-center gap-1.5 min-w-0">
+        <div className="hidden lg:flex items-center gap-1.5 shrink-0">
           <nav
             aria-label="Primary navigation"
             onMouseLeave={() => setHoveredTab(null)}
@@ -146,7 +168,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                   type="button"
                   onClick={() => onTabChange(link.id)}
                   onMouseEnter={() => setHoveredTab(link.id)}
-                  className={`relative px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                  className={`relative px-2.5 xl:px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
                     isActive ? 'text-white' : 'text-slate-300/85 hover:text-white'
                   }`}
                 >
@@ -216,6 +238,29 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
             </div>
           </nav>
         </div>
+
+        {/* U11: Global header search (desktop / tablet) */}
+        <form
+          role="search"
+          aria-label="Search MoodTide"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (headerSearchTimerRef.current) window.clearTimeout(headerSearchTimerRef.current);
+            dispatchHeaderSearch(headerQuery);
+          }}
+          className="hidden md:flex items-center relative w-32 xl:w-40 2xl:w-48 shrink-0"
+        >
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 pointer-events-none" />
+          <input
+            type="search"
+            value={headerQuery}
+            onChange={(e) => handleHeaderSearchInput(e.target.value)}
+            placeholder="Search mood, song…"
+            aria-label="Search songs, artists, or moods from any page"
+            data-testid="header-search-input"
+            className="w-full h-8 rounded-full bg-white/10 border border-white/15 ps-8 pe-3 text-xs text-white placeholder:text-slate-300/75 focus:outline-none focus:border-teal-300 focus-visible:ring-2 focus-visible:ring-teal-400"
+          />
+        </form>
 
         {/* Right Controls: compact on 360px/390px phones (U10) */}
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">

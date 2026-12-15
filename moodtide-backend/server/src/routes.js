@@ -37,10 +37,28 @@ import {
 } from './schemas.js';
 const GENRE_APPLY = `LEFT JOIN LATERAL (SELECT g.genre_id, g.name AS genre
   FROM song_genres sg JOIN genres g ON g.genre_id = sg.genre_id WHERE sg.song_id = s.song_id ORDER BY g.genre_id LIMIT 1) gx ON true`;
-const SONG_COLS = `s.song_id, s.region, s.content_type, s.title, s.duration_sec, s.release_year, s.audio_url, s.popularity,
+const SONG_COLS = `s.song_id, s.region, s.language, s.content_type, s.title, s.duration_sec, s.release_year, s.audio_url, s.popularity,
   s.external_id, s.external_url, s.source, s.license, s.attribution_text, s.source_url, s.length_class,
   ar.artist_id, ar.name AS artist, al.title AS album, al.cover_url, gx.genre_id, gx.genre,
   f.energy, f.happiness, f.tempo, f.danceability, f.acousticness`;
+
+// U12: Map mood search terms (English & common synonyms) to audio feature predicates
+const MOOD_QUERY_MAP = [
+  { key: 'happy',     re: /\b(happy|joy|joyful|upbeat|cheerful|bright|feel[\s-]?good|khush)\b/i, sql: '(f.happiness >= 0.60 AND f.energy >= 0.45)' },
+  { key: 'calm',      re: /\b(calm|chill|relax|relaxing|peaceful|soft|gentle|focus|study|sleep|quiet|sukoon)\b/i, sql: '(f.energy <= 0.55 AND f.happiness >= 0.35)' },
+  { key: 'sad',       re: /\b(sad|heartbreak|melancholy|lonely|blue|cry|crying|udaas|gham)\b/i, sql: '(f.happiness <= 0.45 AND f.energy <= 0.58)' },
+  { key: 'energetic', re: /\b(energetic|energy|workout|gym|hype|party|pump|fast|dance)\b/i, sql: '(f.energy >= 0.65)' },
+  { key: 'stressed',  re: /\b(stressed|stress|anxious|anxiety|overwhelmed|unwind|breathe|soothe)\b/i, sql: '(f.energy <= 0.48 AND f.tempo <= 110)' },
+];
+
+export function matchMoodQuery(q) {
+  const clean = String(q || '').trim();
+  if (!clean) return null;
+  for (const m of MOOD_QUERY_MAP) {
+    if (m.re.test(clean)) return m;
+  }
+  return null;
+}
 const SONG_FROM = `FROM Songs s JOIN Artists ar ON ar.artist_id = s.artist_id
   LEFT JOIN Albums al ON al.album_id = s.album_id LEFT JOIN Song_Features f ON f.song_id = s.song_id ${GENRE_APPLY}`;
 
@@ -72,11 +90,13 @@ api.get('/songs', wrap(async (req, res) => {
     off: Math.max(0, +offset || 0),
     lim: Math.min(200, Math.max(1, +limit || 50)),
   };
+  const moodMatch = matchMoodQuery(params.q);
+  const moodClause = moodMatch ? `OR ${moodMatch.sql}` : '';
   const sql = `SELECT ${SONG_COLS} ${SONG_FROM}
      WHERE s.is_active = true
        AND s.content_type = @t
        AND (@q::text = '' OR s.title ILIKE '%' || @q || '%' OR ar.name ILIKE '%' || @q || '%'
-            OR al.title ILIKE '%' || @q || '%' OR gx.genre ILIKE '%' || @q || '%')
+            OR al.title ILIKE '%' || @q || '%' OR gx.genre ILIKE '%' || @q || '%' ${moodClause})
        AND (@g::text IS NULL OR gx.genre_id = @g)
        AND (@a::text IS NULL OR ar.artist_id = @a)
        AND (@y::int IS NULL OR s.release_year = @y)
@@ -130,6 +150,8 @@ api.get('/songs/smart-search', wrap(async (req, res) => {
     const cleanTerm = String(term || '').trim();
     if (!cleanTerm) return [];
     const tokens = cleanTerm.split(/\s+/).filter((t) => t.length >= 2).slice(0, 5);
+    const moodMatch = matchMoodQuery(cleanTerm);
+    const moodClause = moodMatch ? `OR ${moodMatch.sql}` : '';
     const baseSql = `SELECT ${SONG_COLS} ${SONG_FROM}
        WHERE s.is_active = true AND s.content_type = 'music'
          AND (
@@ -138,6 +160,7 @@ api.get('/songs/smart-search', wrap(async (req, res) => {
            OR al.title ILIKE '%' || @q || '%'
            OR gx.genre ILIKE '%' || @q || '%'
            OR (s.title || ' ' || ar.name) ILIKE '%' || @q || '%'
+           ${moodClause}
          )
        ORDER BY
          CASE WHEN lower(s.title) = lower(@q) THEN 0

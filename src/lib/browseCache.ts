@@ -19,6 +19,17 @@ export interface BrowseCacheSnapshot {
 }
 
 let browseCache: BrowseCacheSnapshot | null = null;
+let pendingHeaderSearch: string | null = null;
+
+export function setPendingHeaderSearch(q: string): void {
+  pendingHeaderSearch = q;
+}
+
+export function consumePendingHeaderSearch(): string | null {
+  const val = pendingHeaderSearch;
+  pendingHeaderSearch = null;
+  return val;
+}
 
 export function getBrowseCache(): BrowseCacheSnapshot | null {
   return browseCache;
@@ -40,4 +51,5 @@ export function hasBrowseScrollCache(): boolean {
 
 export function clearBrowseCache(): void {
   browseCache = null;
+  pendingHeaderSearch = null;
 }

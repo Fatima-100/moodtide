@@ -24,6 +24,7 @@ import { GoalSelector } from '../components/GoalSelector';
 import { BrowseCustomizeView, type BrowseSelection } from '../components/BrowseCustomizeView';
 import {
   clearBrowseCache,
+  consumePendingHeaderSearch,
   getBrowseCache,
   setBrowseCache,
   updateBrowseScroll,
@@ -113,23 +114,31 @@ export const BrowsePage: React.FC = () => {
   const hasActiveFilter = Boolean(selectedArtistId || selectedGenreId || selectedEra !== 'all');
   const currentCacheKey = `${isAuthenticated ? '1' : '0'}|${currentMood}|${listeningGoal || ''}|${selectedArtistId || ''}|${selectedGenreId || ''}|${selectedEra}`;
 
+  const pendingHeaderRef = useRef<string | null>(consumePendingHeaderSearch());
   // YouTube-style smart search (songs, artists, moods, or any line of lyrics)
-  const [searchQuery, setSearchQuery] = useState(() => initialCache?.searchQuery || '');
-  const [searchResults, setSearchResults] = useState<any[]>(() => initialCache?.searchResults || []);
+  const [searchQuery, setSearchQuery] = useState(() => pendingHeaderRef.current || initialCache?.searchQuery || '');
+  const [searchResults, setSearchResults] = useState<any[]>(() => (pendingHeaderRef.current ? [] : initialCache?.searchResults || []));
   const [searching, setSearching] = useState(false);
+  const [loadingMoreSearch, setLoadingMoreSearch] = useState(false);
+  const [searchHasMore, setSearchHasMore] = useState(false);
+  const [searchTab, setSearchTab] = useState<'songs' | 'artists'>('songs');
+  const [searchLangFilter, setSearchLangFilter] = useState<string>('all');
+  const [searchGenreFilter, setSearchGenreFilter] = useState<string>('all');
+  const [quickLang, setQuickLang] = useState<string | null>(null);
   const [recognizedSong, setRecognizedSong] = useState<{ title: string; artist: string } | null>(
-    () => initialCache?.recognizedSong ?? null
+    () => (pendingHeaderRef.current ? null : initialCache?.recognizedSong ?? null)
   );
-  const [autoImportedCount, setAutoImportedCount] = useState(() => initialCache?.autoImportedCount || 0);
+  const [autoImportedCount, setAutoImportedCount] = useState(() => (pendingHeaderRef.current ? 0 : initialCache?.autoImportedCount || 0));
   const skipNextResetRef = useRef<boolean>(
     Boolean(
-      initialCache &&
+      !pendingHeaderRef.current &&
+        initialCache &&
         initialCache.key === currentCacheKey &&
         (initialCache.feedItems.length > 0 || initialCache.shelves.length > 0 || initialCache.searchQuery.trim().length > 0)
     )
   );
   const restoredSearchRef = useRef<string | null>(
-    initialCache?.key === currentCacheKey && initialCache.searchQuery.trim() && initialCache.searchResults.length > 0
+    !pendingHeaderRef.current && initialCache?.key === currentCacheKey && initialCache.searchQuery.trim() && initialCache.searchResults.length > 0
       ? initialCache.searchQuery.trim()
       : null
   );
@@ -294,12 +303,22 @@ export const BrowsePage: React.FC = () => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       searchInputRef.current?.focus();
     };
+    const onHeaderSearch = (ev: Event) => {
+      const q = (ev as CustomEvent<{ query?: string }>).detail?.query;
+      if (typeof q === 'string' && q.trim()) {
+        setSearchQuery(q.trim());
+        setSearchTab('songs');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    };
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('moodtide:focus-browse-search', onFocusSearch);
+    window.addEventListener('moodtide:header-search', onHeaderSearch);
     return () => {
       updateBrowseScroll(window.scrollY);
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('moodtide:focus-browse-search', onFocusSearch);
+      window.removeEventListener('moodtide:header-search', onHeaderSearch);
     };
   }, []);
 
@@ -381,16 +400,21 @@ export const BrowsePage: React.FC = () => {
       }
       if (recordHistory) saveRecentSearch(q);
       const res = await catalogApi.smartSearch(q, 30);
-      setSearchResults(Array.isArray(res?.songs) ? res.songs : []);
+      const list = Array.isArray(res?.songs) ? res.songs : [];
+      setSearchResults(list);
+      setSearchHasMore(list.length >= 20);
       setRecognizedSong(res?.recognized || null);
       setAutoImportedCount(Number(res?.auto_imported || 0));
     } catch {
       // Fallback to standard local search if smart-search is unavailable
       try {
         const rows = await catalogApi.songs({ q, limit: 30 });
-        setSearchResults(Array.isArray(rows) ? rows : []);
+        const list = Array.isArray(rows) ? rows : [];
+        setSearchResults(list);
+        setSearchHasMore(list.length >= 20);
       } catch {
         setSearchResults([]);
+        setSearchHasMore(false);
       }
       setRecognizedSong(null);
       setAutoImportedCount(0);
@@ -398,6 +422,32 @@ export const BrowsePage: React.FC = () => {
       setSearching(false);
     }
   }, [habitsEnabled, saveRecentSearch]);
+
+  const handleLoadMoreSearch = async () => {
+    const q = searchQuery.trim();
+    if (!q || loadingMoreSearch) return;
+    setLoadingMoreSearch(true);
+    try {
+      const more = await catalogApi.songs({ q, limit: 30, offset: searchResults.length });
+      const rows = Array.isArray(more) ? more : [];
+      setSearchResults((prev) => {
+        const seen = new Set(prev.map((s) => s.song_id));
+        const next = [...prev];
+        for (const r of rows) {
+          if (r?.song_id && !seen.has(r.song_id)) {
+            seen.add(r.song_id);
+            next.push(r);
+          }
+        }
+        return next;
+      });
+      setSearchHasMore(rows.length >= 30);
+    } catch {
+      setSearchHasMore(false);
+    } finally {
+      setLoadingMoreSearch(false);
+    }
+  };
 
   useEffect(() => {
     const q = searchQuery.trim();
@@ -530,30 +580,81 @@ export const BrowsePage: React.FC = () => {
     selection.era === 'new' ? 'New Releases (2020+)' : selection.era === 'old' ? 'Old & Classic Era' : null,
   ].filter(Boolean);
 
+  // U14/U15/U13 derived lists
+  const nonEmptyShelves = shelves.filter((s) => Array.isArray(s.items) && s.items.length > 0);
+  const displayedFeedItems = quickLang
+    ? feedItems.filter((item) => {
+        const lang = String(item.language || '').toLowerCase();
+        const region = String(item.region || '').toLowerCase();
+        return lang === quickLang || (quickLang === 'urdu' && region === 'pakistani') || (quickLang === 'punjabi' && region === 'punjabi') || (quickLang === 'hindi' && region === 'indian');
+      })
+    : feedItems;
+
+  const availableSearchLanguages = Array.from(
+    new Set(searchResults.map((s) => String(s.language || '').toLowerCase()).filter(Boolean))
+  );
+  const availableSearchGenres = Array.from(
+    new Set(searchResults.map((s) => String(s.genre || '')).filter(Boolean))
+  );
+  const filteredSearchSongs = searchResults.filter((s) => {
+    if (searchLangFilter !== 'all' && String(s.language || '').toLowerCase() !== searchLangFilter) return false;
+    if (searchGenreFilter !== 'all' && String(s.genre || '') !== searchGenreFilter) return false;
+    return true;
+  });
+
+  const matchingArtists = (() => {
+    const qLower = searchQuery.trim().toLowerCase();
+    if (!qLower) return [];
+    const byName = new Map<string, { artist_id?: string; name: string; count: number }>();
+    for (const s of searchResults) {
+      const name = String(s.artist || '').trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      const prev = byName.get(key);
+      byName.set(key, { artist_id: prev?.artist_id || s.artist_id, name, count: (prev?.count || 0) + 1 });
+    }
+    for (const a of artistsList) {
+      if (a.name.toLowerCase().includes(qLower)) {
+        const key = a.name.toLowerCase();
+        if (!byName.has(key)) byName.set(key, { artist_id: a.artist_id, name: a.name, count: a.song_count || 0 });
+      }
+    }
+    return Array.from(byName.values());
+  })();
+
+  const QUICK_MOODS = ['Happy', 'Calm', 'Sad', 'Energetic', 'Stressed'];
+  const QUICK_LANGS = [
+    { id: 'urdu', label: 'Urdu' },
+    { id: 'punjabi', label: 'Punjabi' },
+    { id: 'english', label: 'English' },
+    { id: 'hindi', label: 'Hindi' },
+  ];
+  const hasQuickFilter = Boolean(hasActiveFilter || quickLang || searchQuery.trim());
+
   return (
     <div
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      className="max-w-7xl mx-auto px-4 sm:px-6 py-5 pb-28 space-y-6 overflow-x-clip"
+      className="max-w-7xl mx-auto px-4 sm:px-6 py-4 pb-28 space-y-4 overflow-x-clip"
     >
       {/* B108: Pull-to-refresh indicator */}
       {pullDistance > 10 && (
         <div className="flex justify-center">
           <div className="lg-shell rounded-full px-4 py-1.5 text-xs font-semibold text-white inline-flex items-center gap-2">
             <ArrowDown className={`w-3.5 h-3.5 transition-transform ${pullDistance >= 65 ? 'rotate-180 text-emerald-300' : ''}`} />
-            {pullDistance >= 65 ? 'Release to refresh feed' : 'Pull down to refresh'}
+            {pullDistance >= 65 ? 'Release to refresh' : 'Pull down to refresh'}
           </div>
         </div>
       )}
 
-      {/* Header bar: Search + Show Everything switch (B111) + Refresh (B108) */}
-      <div className="lg-shell rounded-[26px] p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Header bar: Search + Quick Category Chips (U12/U14/U16/U18) */}
+      <div className="lg-shell rounded-[24px] p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">Browse &amp; For You</h1>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">Browse</h1>
             <p className="text-xs text-slate-300 mt-0.5">
-              4 personalised shelves followed by your endless For You feed.
+              Find songs by mood, artist, language, or genre.
             </p>
           </div>
 
@@ -561,10 +662,10 @@ export const BrowsePage: React.FC = () => {
             <button
               type="button"
               onClick={() => setCustomizeOpen(true)}
-              className="lg-pill-white inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold transition"
+              className="lg-pill-white inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-full text-xs font-bold transition"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
-              Customize Selection
+              Customize
             </button>
 
             {isAuthenticated && (
@@ -574,7 +675,7 @@ export const BrowsePage: React.FC = () => {
                 aria-checked={showEverything}
                 disabled={toggleBusy}
                 onClick={handleToggleShowEverything}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-semibold border transition ${
+                className={`inline-flex items-center gap-2 px-3 py-2 min-h-[40px] rounded-full text-xs font-semibold border transition ${
                   showEverything
                     ? 'lg-pill-white border-white'
                     : 'lg-icon-btn text-white'
@@ -596,15 +697,15 @@ export const BrowsePage: React.FC = () => {
               type="button"
               onClick={handleRefreshAll}
               disabled={feedLoading || shelvesLoading}
-              className="lg-pill-green inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold transition disabled:opacity-50"
+              className="lg-pill-green inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-full text-xs font-bold transition disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${feedLoading ? 'animate-spin' : ''}`} />
-              Refresh
+              Refresh list
             </button>
           </div>
         </div>
 
-        {/* YouTube-style smart search bar (song, artist, mood, or any lyric line) */}
+        {/* Smart search bar (songs, artists, moods, or lyrics — U12) */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -619,8 +720,12 @@ export const BrowsePage: React.FC = () => {
                 ref={searchInputRef}
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search any song, artist, or type a line of lyrics..."
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setSearchLangFilter('all');
+                  setSearchGenreFilter('all');
+                }}
+                placeholder="Search songs, artists, moods, or lyrics..."
                 aria-label="Search songs, artists, or lyrics"
                 className="w-full rounded-full bg-black/30 border border-white/15 ps-10 pe-9 py-2.5 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-sky-300"
               />
@@ -631,9 +736,11 @@ export const BrowsePage: React.FC = () => {
                     setSearchQuery('');
                     setRecognizedSong(null);
                     setAutoImportedCount(0);
+                    setSearchLangFilter('all');
+                    setSearchGenreFilter('all');
                   }}
                   aria-label="Clear search"
-                  className="absolute end-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                  className="absolute end-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-1"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -642,7 +749,7 @@ export const BrowsePage: React.FC = () => {
             <button
               type="submit"
               disabled={!searchQuery.trim() || searching}
-              className="lg-pill-green px-4 py-2.5 rounded-full text-xs font-bold shrink-0 inline-flex items-center gap-1.5 disabled:opacity-50"
+              className="lg-pill-green px-4 py-2.5 min-h-[44px] rounded-full text-xs font-bold shrink-0 inline-flex items-center gap-1.5 disabled:opacity-50"
             >
               {searching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
               Search
@@ -668,50 +775,133 @@ export const BrowsePage: React.FC = () => {
           )}
         </form>
 
-        <GoalSelector
-          value={listeningGoal}
-          onChange={setListeningGoal}
-          compact
-          loading={feedLoading}
-          label="Listening goal for For You feed"
-        />
+        {/* U14: One-tap category chips (mood, language, era, genre) */}
+        <div
+          data-testid="browse-quick-chips"
+          aria-label="Quick category filters"
+          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+        >
+          {QUICK_MOODS.map((m) => {
+            const active = searchQuery.trim().toLowerCase() === m.toLowerCase();
+            return (
+              <button
+                key={`mood-${m}`}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSearchQuery(active ? '' : m)}
+                className={`px-3 py-1.5 min-h-[36px] rounded-full text-xs font-semibold border whitespace-nowrap shrink-0 transition ${
+                  active ? 'lg-pill-green border-emerald-400' : 'lg-icon-btn text-slate-200 hover:text-white'
+                }`}
+              >
+                {m}
+              </button>
+            );
+          })}
+
+          {QUICK_LANGS.map((l) => {
+            const active = quickLang === l.id;
+            return (
+              <button
+                key={`lang-${l.id}`}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setQuickLang(active ? null : l.id)}
+                className={`px-3 py-1.5 min-h-[36px] rounded-full text-xs font-semibold border whitespace-nowrap shrink-0 transition ${
+                  active ? 'lg-pill-white border-white' : 'lg-icon-btn text-slate-200 hover:text-white'
+                }`}
+              >
+                {l.label}
+              </button>
+            );
+          })}
+
+          {(['old', 'new'] as const).map((eraKey) => {
+            const active = selection.era === eraKey;
+            const label = eraKey === 'old' ? 'Classic' : 'New';
+            return (
+              <button
+                key={`era-${eraKey}`}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSelection((prev) => ({ ...prev, era: active ? 'all' : eraKey }))}
+                className={`px-3 py-1.5 min-h-[36px] rounded-full text-xs font-semibold border whitespace-nowrap shrink-0 transition ${
+                  active ? 'lg-pill-white border-white' : 'lg-icon-btn text-slate-200 hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+
+          {genresList.slice(0, 4).map((g) => {
+            const active = selection.genreId === g.genre_id;
+            return (
+              <button
+                key={g.genre_id}
+                type="button"
+                aria-pressed={active}
+                onClick={() =>
+                  setSelection((prev) => ({
+                    ...prev,
+                    genreId: active ? null : g.genre_id,
+                    genreName: active ? null : g.name,
+                  }))
+                }
+                className={`px-3 py-1.5 min-h-[36px] rounded-full text-xs font-semibold border whitespace-nowrap shrink-0 transition ${
+                  active ? 'lg-pill-white border-white' : 'lg-icon-btn text-slate-200 hover:text-white'
+                }`}
+              >
+                {g.name}
+              </button>
+            );
+          })}
+
+          {hasQuickFilter && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setQuickLang(null);
+                setSelection({
+                  genreId: null,
+                  genreName: null,
+                  artistId: null,
+                  artistName: null,
+                  era: 'all',
+                  imageUrl: null,
+                  gradient: undefined,
+                });
+              }}
+              className="px-3 py-1.5 min-h-[36px] rounded-full text-xs font-semibold border border-rose-400/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25 whitespace-nowrap shrink-0 transition"
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Active Customize Selection Box on Main Browse Page */}
+      {/* Active Customize Selection Box */}
       {hasActiveFilter && (
         <section
           aria-label="Active browse selection"
-          className="lg-shell rounded-[26px] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-emerald-400/35"
+          className="lg-shell rounded-[22px] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-emerald-400/35"
         >
-          <div className="flex items-center gap-4 min-w-0">
-            <div className="relative w-16 h-16 rounded-2xl overflow-hidden shrink-0 border border-white/20 shadow-md">
-              {selection.imageUrl ? (
-                <img src={selection.imageUrl} alt="" className="w-full h-full object-cover" />
-              ) : (
-                <div className="w-full h-full bg-gradient-to-br from-sky-500/60 to-emerald-500/50" />
-              )}
-              {selection.gradient && <div className={`absolute inset-0 bg-gradient-to-t ${selection.gradient} opacity-65`} />}
-            </div>
-            <div className="min-w-0">
-              <p className="text-[11px] font-mono uppercase tracking-wider text-emerald-300">
-                Customized Browse Selection
-              </p>
-              <h2 className="text-base sm:text-lg font-extrabold text-white truncate">
-                {selectionSummaryParts.join(' · ')}
-              </h2>
-              <p className="text-xs text-slate-300 mt-0.5">
-                <strong>50%</strong> matched to your selection &amp; listening/browsing habits · <strong>50%</strong> similar-vibe discovery
-              </p>
-            </div>
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-base font-extrabold text-white truncate">
+              {selectionSummaryParts.join(' · ')}
+            </h2>
+            <p className="text-xs text-slate-300 mt-0.5">
+              Mix of your picks and similar songs.
+            </p>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setCustomizeOpen(true)}
-              className="lg-pill-white px-4 py-2 rounded-full text-xs font-bold transition"
+              className="lg-pill-white px-3.5 py-2 rounded-full text-xs font-bold transition"
             >
-              Change Selection
+              Change filter
             </button>
             <button
               type="button"
@@ -734,26 +924,87 @@ export const BrowsePage: React.FC = () => {
         </section>
       )}
 
-      {/* Prompt-to-Playlist */}
-      <PromptPlaylistBar />
-
-      {/* Search results mode */}
+      {/* Search results mode (U13: Songs/Artists tabs, Language/Genre filters, Load more, helpful empty state) */}
       {searchQuery.trim() ? (
-        <section className="lg-shell rounded-[26px] p-4 sm:p-5 space-y-4">
+        <section className="lg-shell rounded-[24px] p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-bold text-white">
-              Search results for &ldquo;{searchQuery.trim()}&rdquo;
+              Results for &ldquo;{searchQuery.trim()}&rdquo;
             </h2>
             {autoImportedCount > 0 && (
               <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
-                <Sparkles className="w-3 h-3" /> +{autoImportedCount} newly discovered
+                <Sparkles className="w-3 h-3" /> +{autoImportedCount} new tracks added
               </span>
             )}
           </div>
+
+          {/* U13: Tabs + Language/Genre filters */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div role="tablist" aria-label="Search result type" className="inline-flex rounded-full bg-black/30 p-1 border border-white/10">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={searchTab === 'songs'}
+                onClick={() => setSearchTab('songs')}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition ${
+                  searchTab === 'songs' ? 'lg-pill-white' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Songs ({filteredSearchSongs.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={searchTab === 'artists'}
+                onClick={() => setSearchTab('artists')}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition ${
+                  searchTab === 'artists' ? 'lg-pill-white' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Artists ({matchingArtists.length})
+              </button>
+            </div>
+
+            {searchTab === 'songs' && (availableSearchLanguages.length > 0 || availableSearchGenres.length > 0) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {availableSearchLanguages.length > 0 && (
+                  <select
+                    aria-label="Filter search by language"
+                    value={searchLangFilter}
+                    onChange={(e) => setSearchLangFilter(e.target.value)}
+                    className="rounded-full bg-zinc-900 border border-white/15 px-3 py-1.5 text-xs text-white"
+                  >
+                    <option value="all">All languages</option>
+                    {availableSearchLanguages.map((l) => (
+                      <option key={l} value={l}>
+                        {l.charAt(0).toUpperCase() + l.slice(1)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {availableSearchGenres.length > 0 && (
+                  <select
+                    aria-label="Filter search by genre"
+                    value={searchGenreFilter}
+                    onChange={(e) => setSearchGenreFilter(e.target.value)}
+                    className="rounded-full bg-zinc-900 border border-white/15 px-3 py-1.5 text-xs text-white"
+                  >
+                    <option value="all">All genres</option>
+                    {availableSearchGenres.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
+          </div>
+
           {recognizedSong && (
             <div className="rounded-2xl border border-teal-400/35 bg-teal-500/10 px-3.5 py-2.5 text-xs text-teal-200 flex flex-wrap items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-teal-300 shrink-0" />
-              <span>Recognized from lyrics:</span>
+              <span>Matched from lyrics:</span>
               <strong className="text-white">{recognizedSong.title}</strong>
               {recognizedSong.artist && (
                 <>
@@ -763,85 +1014,261 @@ export const BrowsePage: React.FC = () => {
               )}
             </div>
           )}
+
           {searching ? (
             <div className="flex items-center gap-2 text-xs text-slate-300">
-              <Loader2 className="w-4 h-4 animate-spin" /> Matching songs &amp; lyrics...
+              <Loader2 className="w-4 h-4 animate-spin" /> Searching songs, artists &amp; moods...
             </div>
-          ) : searchResults.length === 0 ? (
-            <p className="text-xs text-slate-400">No matching tracks found. Try another lyric line or artist name.</p>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {searchResults.map((song) => {
-                const playingNow = currentSong?.song_id === song.song_id && isPlaying;
-                return (
-                  <div
-                    key={song.song_id}
-                    className={`lg-card cv-auto group rounded-2xl p-2.5 flex items-center gap-3 ${
-                      playingNow ? 'ring-1 ring-emerald-400/75' : ''
-                    }`}
+          ) : searchTab === 'artists' ? (
+            matchingArtists.length === 0 ? (
+              <p className="text-xs text-slate-400">No artists matched &ldquo;{searchQuery.trim()}&rdquo;.</p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {matchingArtists.map((a) => (
+                  <button
+                    key={a.artist_id || a.name}
+                    type="button"
+                    onClick={() => openArtistPage({ artistId: a.artist_id || null, artistName: a.name })}
+                    className="lg-card rounded-2xl p-3 flex items-center justify-between gap-2 text-start hover:border-teal-400/50 transition"
                   >
-                    <button
-                      type="button"
-                      onClick={() => handlePlayFeedCard(song, 'search')}
-                      aria-label={playingNow ? `Pause ${song.title}` : `Play ${song.title}`}
-                      className="relative w-14 h-14 rounded-xl overflow-hidden bg-slate-900 border border-white/15 shrink-0 flex items-center justify-center"
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-white truncate" dir="auto">{a.name}</p>
+                      <p className="text-xs text-slate-400">
+                        {a.count > 0 ? `${a.count} track${a.count === 1 ? '' : 's'}` : 'Open artist page'}
+                      </p>
+                    </div>
+                    <span className="text-xs font-semibold text-teal-300 shrink-0">View →</span>
+                  </button>
+                ))}
+              </div>
+            )
+          ) : filteredSearchSongs.length === 0 ? (
+            <div className="space-y-2.5">
+              <p className="text-xs text-slate-300">
+                No matching songs found. Try one of these instead:
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {['Calm', 'Happy', 'Lo-Fi', 'Ghazal', 'Coke Studio'].map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    onClick={() => {
+                      setSearchLangFilter('all');
+                      setSearchGenreFilter('all');
+                      setSearchQuery(suggestion);
+                    }}
+                    className="px-3 py-1.5 rounded-full lg-icon-btn text-xs font-semibold text-white hover:border-teal-400 transition"
+                  >
+                    Try &ldquo;{suggestion}&rdquo;
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {filteredSearchSongs.map((song) => {
+                  const playingNow = currentSong?.song_id === song.song_id && isPlaying;
+                  return (
+                    <div
+                      key={song.song_id}
+                      className={`lg-card cv-auto group rounded-2xl p-2.5 flex items-center gap-3 ${
+                        playingNow ? 'ring-1 ring-emerald-400/75' : ''
+                      }`}
                     >
-                      <CoverArt
-                        src={song.cover_url}
-                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                        iconClassName="w-5 h-5 text-slate-400"
-                      />
-                      <span
-                        className={`absolute inset-0 flex items-center justify-center bg-black/45 transition-opacity ${
-                          playingNow ? 'opacity-100' : 'opacity-80 group-hover:opacity-100'
-                        }`}
-                      >
-                        <span className="w-8 h-8 rounded-full lg-pill-green flex items-center justify-center shadow-lg">
-                          {playingNow ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ms-0.5" />}
-                        </span>
-                      </span>
-                    </button>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-bold text-white truncate" dir="auto">{song.title}</p>
                       <button
                         type="button"
-                        onClick={() => openArtistPage({ artistId: song.artist_id, artistName: song.artist })}
-                        className="text-xs text-slate-300 hover:underline truncate block max-w-full text-start"
-                        dir="auto"
+                        onClick={() => handlePlayFeedCard(song, 'search')}
+                        aria-label={playingNow ? `Pause ${song.title}` : `Play ${song.title}`}
+                        className="relative w-14 h-14 rounded-xl overflow-hidden bg-slate-900 border border-white/15 shrink-0 flex items-center justify-center"
                       >
-                        {song.artist}
-                      </button>
-                      {song.genre && (
-                        <span className="inline-block mt-1 text-[10px] font-mono text-teal-300/90 truncate max-w-full">
-                          {song.genre}
+                        <CoverArt
+                          src={song.cover_url}
+                          className="w-full h-full object-cover"
+                          iconClassName="w-5 h-5 text-slate-400"
+                        />
+                        <span
+                          className={`absolute inset-0 flex items-center justify-center bg-black/45 transition-opacity ${
+                            playingNow ? 'opacity-100' : 'opacity-80 group-hover:opacity-100'
+                          }`}
+                        >
+                          <span className="w-8 h-8 rounded-full lg-pill-green flex items-center justify-center shadow-lg">
+                            {playingNow ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ms-0.5" />}
+                          </span>
                         </span>
-                      )}
+                      </button>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-bold text-white truncate" dir="auto">{song.title}</p>
+                        <button
+                          type="button"
+                          onClick={() => openArtistPage({ artistId: song.artist_id, artistName: song.artist })}
+                          className="text-xs text-slate-300 hover:underline truncate block max-w-full text-start"
+                          dir="auto"
+                        >
+                          {song.artist}
+                        </button>
+                        {song.genre && (
+                          <span className="inline-block mt-0.5 text-[11px] text-slate-400 truncate max-w-full">
+                            {song.genre}
+                          </span>
+                        )}
+                      </div>
+                      <AddToPlaylistButton song={song} />
                     </div>
-                    <AddToPlaylistButton song={song} />
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+
+              {searchHasMore && (
+                <div className="text-center pt-1">
+                  <button
+                    type="button"
+                    disabled={loadingMoreSearch}
+                    onClick={() => void handleLoadMoreSearch()}
+                    className="lg-pill-white px-5 py-2.5 min-h-[44px] rounded-full text-xs font-bold transition disabled:opacity-50"
+                  >
+                    {loadingMoreSearch ? 'Loading more…' : 'Load more results'}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </section>
       ) : (
         <>
-          {/* B106: 4 Personalised Shelves */}
-          <section className="space-y-5" aria-label="Personalised shelves">
+          {/* U16 + U17 + U18: Songs FIRST on Browse in clean cover rows (no '50%' tags or jargon) */}
+          <section className="lg-shell rounded-[24px] p-4 sm:p-5 space-y-3" aria-label="For you songs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base sm:text-lg font-extrabold text-white">For You</h2>
+                <p className="text-xs text-slate-300">
+                  Picked for your mood ({displayedFeedItems.length} songs)
+                </p>
+              </div>
+              {habitsEnabled && (
+                <span className="text-[11px] rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3 py-1 text-emerald-200 font-medium">
+                  Learning from your plays
+                </span>
+              )}
+            </div>
+
+            {feedLoading && displayedFeedItems.length === 0 ? (
+              <div className="space-y-2.5">
+                <SkeletonCard lines={2} />
+                <SkeletonCard lines={2} />
+                <SkeletonCard lines={2} />
+              </div>
+            ) : displayedFeedItems.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                {isAuthenticated
+                  ? 'No songs match this filter yet. Tap Clear filters to see all songs.'
+                  : 'Sign in to see songs picked for your mood.'}
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {displayedFeedItems.map((item, idx) => {
+                  const playingNow = currentSong?.song_id === item.song_id && isPlaying;
+                  const isTriggerRow = idx === triggerIndex;
+                  const metaLine = [item.genre, item.language ? item.language.charAt(0).toUpperCase() + item.language.slice(1) : null]
+                    .filter(Boolean)
+                    .join(' · ');
+                  return (
+                    <React.Fragment key={item.song_id}>
+                      {isTriggerRow && <div ref={triggerSentinelRef} aria-hidden="true" className="sr-only" />}
+                      <article
+                        data-feed-song-id={item.song_id}
+                        className={`lg-card cv-auto group rounded-2xl p-2.5 flex items-center gap-3 ${
+                          playingNow ? 'ring-2 ring-emerald-400/80' : ''
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handlePlayFeedCard(item, 'feed')}
+                          aria-label={playingNow ? `Pause ${item.title}` : `Play ${item.title}`}
+                          className="relative w-14 h-14 rounded-xl overflow-hidden bg-slate-900 border border-white/15 shrink-0 flex items-center justify-center"
+                        >
+                          <CoverArt
+                            src={item.cover_url}
+                            className="w-full h-full object-cover"
+                            iconClassName="w-5 h-5 text-slate-400"
+                          />
+                          <span
+                            className={`absolute inset-0 flex items-center justify-center bg-black/45 transition-opacity ${
+                              playingNow ? 'opacity-100' : 'opacity-80 group-hover:opacity-100'
+                            }`}
+                          >
+                            <span className="w-9 h-9 rounded-full lg-pill-green flex items-center justify-center shadow-lg">
+                              {playingNow ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ms-0.5" />}
+                            </span>
+                          </span>
+                        </button>
+
+                        <div className="min-w-0 flex-1">
+                          <h3 className="text-sm font-bold text-white truncate" dir="auto" title={item.title}>
+                            {item.title}
+                          </h3>
+                          <button
+                            type="button"
+                            onClick={() => openArtistPage({ artistId: item.artist_id, artistName: item.artist })}
+                            className="text-xs text-slate-300 hover:underline truncate block max-w-full text-start"
+                            dir="auto"
+                          >
+                            {item.artist}
+                          </button>
+                          {metaLine && (
+                            <p className="text-[11px] text-slate-400 truncate mt-0.5">{metaLine}</p>
+                          )}
+                        </div>
+
+                        <AddToPlaylistButton song={item} />
+                      </article>
+                    </React.Fragment>
+                  );
+                })}
+              </div>
+            )}
+
+            {feedLoadingMore && (
+              <div className="flex items-center justify-center gap-2 py-2 text-xs text-slate-300">
+                <Loader2 className="w-4 h-4 animate-spin text-sky-300" /> Loading more songs...
+              </div>
+            )}
+
+            {!feedLoadingMore && feedHasMore && (
+              <div className="text-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => void loadFeedPage({ reset: false, cursor: feedCursor })}
+                  className="lg-pill-white px-5 py-2.5 min-h-[44px] rounded-full text-xs font-bold transition"
+                >
+                  Load more songs
+                </button>
+              </div>
+            )}
+          </section>
+
+          {/* U15: Non-empty Personalised Shelves only (or one short line for new accounts) */}
+          <section className="space-y-4" aria-label="Personalised shelves">
             {shelvesLoading && shelves.length === 0 ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <SkeletonCard lines={3} />
-                <SkeletonCard lines={3} />
+                <SkeletonCard lines={2} />
+                <SkeletonCard lines={2} />
               </div>
+            ) : nonEmptyShelves.length === 0 ? (
+              isAuthenticated ? (
+                <p className="text-xs text-slate-400 px-1">
+                  Play a few songs to unlock personal shelves here.
+                </p>
+              ) : null
             ) : (
-              shelves.map((shelf) => (
-                <div key={shelf.id} className="lg-shell rounded-[26px] p-4 sm:p-5 space-y-3">
+              nonEmptyShelves.map((shelf) => (
+                <div key={shelf.id} className="lg-shell rounded-[24px] p-4 sm:p-5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                    <h2 className="text-base font-bold text-white flex items-center gap-2">
                       <Sparkles className="w-4 h-4 text-sky-300" />
                       {shelf.title}
                     </h2>
-                    <span className="text-[11px] font-mono text-slate-400">{shelf.items.length} tracks</span>
+                    <span className="text-xs text-slate-400">{shelf.items.length} songs</span>
                   </div>
 
                   <div className="flex gap-3 overflow-x-auto pb-2 no-scrollbar">
@@ -850,7 +1277,7 @@ export const BrowsePage: React.FC = () => {
                       return (
                         <div
                           key={`${shelf.id}-${item.song_id}`}
-                          className="lg-card rounded-2xl p-3 w-56 sm:w-60 shrink-0 flex flex-col justify-between gap-2.5"
+                          className="lg-card rounded-2xl p-3 w-56 shrink-0 flex flex-col justify-between gap-2.5"
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <button
@@ -874,8 +1301,6 @@ export const BrowsePage: React.FC = () => {
                             </div>
                           </div>
 
-                          {item.reason && <ReasonChip text={item.reason} />}
-
                           <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-white/10">
                             <div className="flex items-center gap-1">
                               <button
@@ -883,7 +1308,7 @@ export const BrowsePage: React.FC = () => {
                                 disabled={feedbackBusy === `${item.song_id}:more`}
                                 onClick={() => handleTasteFeedback(item, 'more')}
                                 aria-label="More like this"
-                                className={`p-1.5 rounded-full border text-xs transition ${
+                                className={`p-2 rounded-full border text-xs transition ${
                                   boostedIds.has(item.song_id)
                                     ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
                                     : 'border-white/15 bg-white/5 text-slate-300 hover:text-white'
@@ -896,7 +1321,7 @@ export const BrowsePage: React.FC = () => {
                                 disabled={feedbackBusy === `${item.song_id}:less`}
                                 onClick={() => handleTasteFeedback(item, 'less')}
                                 aria-label="Less like this"
-                                className="p-1.5 rounded-full border border-white/15 bg-white/5 text-slate-300 hover:text-rose-300 transition"
+                                className="p-2 rounded-full border border-white/15 bg-white/5 text-slate-300 hover:text-rose-300 transition"
                               >
                                 <ThumbsDown className="w-3 h-3" />
                               </button>
@@ -904,7 +1329,7 @@ export const BrowsePage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => handlePlayFeedCard(item, 'shelf')}
-                              className="lg-pill-green px-3 py-1 rounded-full text-[11px] font-bold inline-flex items-center gap-1"
+                              className="lg-pill-green px-3 py-1.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1"
                             >
                               {playingNow ? <Pause className="w-3 h-3 fill-current" /> : <Play className="w-3 h-3 fill-current" />}
                               {playingNow ? 'Pause' : 'Play'}
@@ -919,151 +1344,22 @@ export const BrowsePage: React.FC = () => {
             )}
           </section>
 
-          {/* B106 + B107: Endless "For You" Feed below the 4 shelves (NO grid) */}
-          <section className="lg-shell rounded-[26px] p-4 sm:p-5 space-y-4" aria-label="For you endless feed">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-lg font-extrabold text-white">For You Feed</h2>
-                <p className="text-xs text-slate-300">
-                  Ranked for your mood and language preferences · {feedItems.length} loaded with zero repeats
-                </p>
-              </div>
-              {habitsEnabled && (
-                <span className="text-[11px] rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3 py-1 text-emerald-200 font-medium">
-                  Learned preferences active
-                </span>
-              )}
+          {/* U16: Prompt box & Listening goal folded cleanly below songs */}
+          <details className="lg-shell rounded-2xl p-4 space-y-4">
+            <summary className="cursor-pointer text-xs sm:text-sm font-bold text-white select-none">
+              Playlist prompt &amp; listening goal
+            </summary>
+            <div className="pt-3 space-y-4">
+              <GoalSelector
+                value={listeningGoal}
+                onChange={setListeningGoal}
+                compact
+                loading={feedLoading}
+                label="Listening goal"
+              />
+              <PromptPlaylistBar />
             </div>
-
-            {feedLoading && feedItems.length === 0 ? (
-              <div className="space-y-3">
-                <SkeletonCard lines={2} />
-                <SkeletonCard lines={2} />
-                <SkeletonCard lines={2} />
-              </div>
-            ) : feedItems.length === 0 ? (
-              <p className="text-xs text-slate-400">Sign in to see your personalised For You feed.</p>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {feedItems.map((item, idx) => {
-                  const playingNow = currentSong?.song_id === item.song_id && isPlaying;
-                  const isTriggerRow = idx === triggerIndex;
-                  return (
-                    <React.Fragment key={item.song_id}>
-                      {isTriggerRow && <div ref={triggerSentinelRef} aria-hidden="true" className="sr-only" />}
-                      <article
-                        data-feed-song-id={item.song_id}
-                        className={`lg-card cv-auto group rounded-[22px] overflow-hidden flex flex-col justify-between ${
-                          playingNow ? 'ring-2 ring-emerald-400/80' : ''
-                        }`}
-                      >
-                        {/* Visual artwork header with hover zoom & floating badges */}
-                        <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-900">
-                          <CoverArt
-                            src={item.cover_url}
-                            className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
-                            iconClassName="w-10 h-10 text-slate-500"
-                          />
-                          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/25 to-transparent pointer-events-none" />
-
-                          {/* Top badges: year, language, 50/50 mix */}
-                          <div className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-1.5">
-                            <div className="flex items-center gap-1 flex-wrap">
-                              {item.release_year ? (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-black/55 backdrop-blur-md text-white border border-white/15">
-                                  {item.release_year}
-                                </span>
-                              ) : null}
-                              {item.language && (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-black/55 backdrop-blur-md text-sky-200 border border-white/15 capitalize">
-                                  {item.language}
-                                </span>
-                              )}
-                            </div>
-                            {item.mix_bucket === 'related' && (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/80 backdrop-blur-md text-white">
-                                Related · 50%
-                              </span>
-                            )}
-                            {item.mix_bucket === 'different' && (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/85 backdrop-blur-md text-slate-950">
-                                Discover · 50%
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Floating Play / Pause CTA + live equalizer bars */}
-                          <div className="absolute bottom-2.5 inset-x-2.5 flex items-end justify-between gap-2">
-                            {playingNow ? (
-                              <div className="inline-flex items-end gap-0.5 h-4 px-2 py-1 rounded-full bg-emerald-500/90 backdrop-blur-md">
-                                <span className="w-0.5 h-full bg-white rounded-full mv-eq-bar" />
-                                <span className="w-0.5 h-full bg-white rounded-full mv-eq-bar" style={{ animationDelay: '0.2s' }} />
-                                <span className="w-0.5 h-full bg-white rounded-full mv-eq-bar" style={{ animationDelay: '0.4s' }} />
-                                <span className="text-[10px] font-bold text-white ms-1 leading-none">Playing</span>
-                              </div>
-                            ) : (
-                              <span className="text-[11px] font-medium text-white/90 truncate max-w-[70%] drop-shadow">
-                                {item.genre || 'Music'}
-                              </span>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => handlePlayFeedCard(item, 'feed')}
-                              aria-label={playingNow ? `Pause ${item.title}` : `Play ${item.title}`}
-                              className="w-11 h-11 rounded-full lg-pill-green flex items-center justify-center shrink-0 shadow-xl transition-transform duration-200 group-hover:scale-105"
-                            >
-                              {playingNow ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ms-0.5" />}
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Card body */}
-                        <div className="p-3.5 flex items-start justify-between gap-2 flex-1">
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <h3 className="text-sm font-bold text-white truncate" dir="auto" title={item.title}>
-                              {item.title}
-                            </h3>
-                            <button
-                              type="button"
-                              onClick={() => openArtistPage({ artistId: item.artist_id, artistName: item.artist })}
-                              className="text-xs text-slate-300 hover:underline truncate block max-w-full text-start"
-                              dir="auto"
-                            >
-                              {item.artist}
-                            </button>
-                            {item.reason && (
-                              <p className="text-[11px] text-teal-300/90 truncate" title={item.reason}>
-                                {item.reason}
-                              </p>
-                            )}
-                          </div>
-                          <AddToPlaylistButton song={item} />
-                        </div>
-                      </article>
-                    </React.Fragment>
-                  );
-                })}
-              </div>
-            )}
-
-            {feedLoadingMore && (
-              <div className="flex items-center justify-center gap-2 py-3 text-xs text-slate-300">
-                <Loader2 className="w-4 h-4 animate-spin text-sky-300" /> Loading next 20 tracks...
-              </div>
-            )}
-
-            {!feedLoadingMore && feedHasMore && (
-              <div className="text-center pt-1">
-                <button
-                  type="button"
-                  onClick={() => void loadFeedPage({ reset: false, cursor: feedCursor })}
-                  className="lg-pill-white px-5 py-2 rounded-full text-xs font-bold transition"
-                >
-                  Load more songs
-                </button>
-              </div>
-            )}
-          </section>
+          </details>
         </>
       )}
     </div>
