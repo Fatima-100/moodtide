@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { useApp } from '../context/AppContext';
 import {
-  Waves, User as UserIcon, Shield, ChevronDown, ChevronLeft, ChevronRight, HelpCircle, LogOut, LogIn, Crown,
+  Waves, User as UserIcon, Shield, ChevronDown, HelpCircle, LogOut, LogIn, Crown,
   Settings, Mic2, Menu, X, Sun, Moon, Wind, History, BarChart3, HeartHandshake, CalendarCheck, ShieldCheck,
   Users, Mail, Compass, Radio, BookOpen, Route, Sparkles,
 } from 'lucide-react';
@@ -21,20 +21,23 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenAuth }) => {
   const { currentUser, isAuthenticated, currentMood, planInfo, logout } = useApp();
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   useEffect(() => {
-    if (!userDropdownOpen) return;
+    if (!userDropdownOpen && !moreOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setUserDropdownOpen(false);
+      if (e.key === 'Escape') {
+        setUserDropdownOpen(false);
+        setMoreOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [userDropdownOpen]);
+  }, [userDropdownOpen, moreOpen]);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [hoveredTab, setHoveredTab] = useState<string | null>(null);
   const [inboxUnread, setInboxUnread] = useState(0);
-  const navScrollRef = useRef<HTMLDivElement | null>(null);
-  const { simple, setMode, openGuide } = useViewMode();
+  const { simple, openGuide } = useViewMode();
   const { language, toggleLanguage, t } = useI18n();
   const { isDark, toggleTheme } = useTheme();
 
@@ -63,27 +66,16 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
   }, [isAuthenticated, currentTab]);
 
   useEffect(() => {
-    if (!mobileNavOpen) return;
+    if (!mobileNavOpen && !moreOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileNavOpen(false);
+      if (e.key === 'Escape') {
+        setMobileNavOpen(false);
+        setMoreOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mobileNavOpen]);
-
-  // Auto-glide the active pill into view on tab change
-  useEffect(() => {
-    const container = navScrollRef.current;
-    if (!container) return;
-    const activeEl = container.querySelector<HTMLElement>(`[data-nav-id="${currentTab}"]`);
-    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
-      activeEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-    }
-  }, [currentTab]);
-
-  const slideNav = (dir: -1 | 1) => {
-    navScrollRef.current?.scrollBy({ left: dir * 200, behavior: 'smooth' });
-  };
+  }, [mobileNavOpen, moreOpen]);
 
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role_id === 'rol_1';
   const isPremium = planInfo?.plan?.plan_id === 'plan_premium';
@@ -96,62 +88,55 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
     stressed: 'text-violet-300 border-violet-400/35 bg-violet-500/15',
   };
 
-  const navLinks = [
+  // U08: 5 primary desktop links always visible without arrows; secondary pages sit under "More"
+  const primaryLinks = [
     { id: 'player', label: t('nav.home') },
-    { id: 'conversation', label: 'Mood Quiz' },
     { id: 'browse', label: t('nav.browse') },
-    { id: 'clips', label: t('nav.clips') },
     { id: 'playlists', label: t('nav.playlists') },
-    ...(isAuthenticated ? [{ id: 'history', label: 'History' }] : []),
+    { id: 'conversation', label: 'Mood Quiz' },
     { id: 'islamic', label: t('nav.islamic') },
-    ...(isAdmin ? [{ id: 'admin', label: t('nav.admin') }, { id: 'admin_debug', label: 'Debug' }] : []),
   ];
 
-  const mobileLinks = [
-    ...navLinks,
+  const moreLinks = [
+    { id: 'clips', label: t('nav.clips') },
+    ...(isAuthenticated ? [{ id: 'history', label: 'History' }] : []),
     { id: 'journey', label: t('nav.journey') },
     { id: 'diary', label: t('nav.diary') },
     { id: 'creator', label: t('nav.creator') },
     { id: 'pricing', label: t('nav.pricing') },
+    ...(isAdmin ? [{ id: 'admin', label: t('nav.admin') }, { id: 'admin_debug', label: 'Debug' }] : []),
   ];
 
+  const mobileLinks = [...primaryLinks, ...moreLinks];
+  const isMoreActive = moreLinks.some((l) => l.id === currentTab);
+
   return (
-    <header className="sticky top-0 z-50 w-full px-3 sm:px-5 pt-3 pb-2 pointer-events-none">
-      <div className="pointer-events-auto max-w-[1400px] mx-auto lg-nav-bar rounded-full px-3 sm:px-4 py-2 flex items-center justify-between gap-2 sm:gap-3">
+    <header className="sticky top-0 z-50 w-full px-2 sm:px-5 pt-3 pb-2 pointer-events-none">
+      <div className="pointer-events-auto max-w-[1400px] mx-auto lg-nav-bar rounded-full px-2.5 sm:px-4 py-2 flex items-center justify-between gap-1 sm:gap-3">
         {/* Brand */}
         <button
           onClick={() => onTabChange('player')}
-          className="flex items-center gap-2.5 text-start shrink-0 ps-1 group"
+          className="flex items-center gap-2 text-start shrink-0 ps-0.5 sm:ps-1 group min-w-0"
         >
-          <div className="w-9 h-9 rounded-full lg-icon-btn flex items-center justify-center shrink-0 group-hover:scale-105 transition">
+          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full lg-icon-btn flex items-center justify-center shrink-0 group-hover:scale-105 transition">
             <Waves className="w-4 h-4 text-sky-300" />
           </div>
-          <div className="flex flex-col">
-            <span className="text-base sm:text-lg font-extrabold tracking-tight text-white leading-tight">MoodTide</span>
+          <div className="flex flex-col min-w-0">
+            <span className="text-sm sm:text-lg font-extrabold tracking-tight text-white leading-tight">MoodTide</span>
             <span className="text-[9px] uppercase tracking-wider text-slate-300/75 font-mono hidden sm:block">
               {simple ? t('brand.taglineSimple') : t('brand.taglineEngine')}
             </span>
           </div>
         </button>
 
-        {/* Center: Liquidy Slidy Pill Track */}
-        <div className="hidden lg:flex items-center gap-1 min-w-0 flex-1 max-w-2xl mx-2">
-          <button
-            type="button"
-            onClick={() => slideNav(-1)}
-            aria-label="Slide navigation left"
-            className="w-7 h-7 rounded-full lg-icon-btn flex items-center justify-center text-slate-300 hover:text-white shrink-0"
-          >
-            <ChevronLeft className="w-3.5 h-3.5" />
-          </button>
-
+        {/* Center: Simplified Desktop Nav without scroll arrows (U08) */}
+        <div className="hidden lg:flex items-center gap-1.5 min-w-0">
           <nav
-            ref={navScrollRef}
             aria-label="Primary navigation"
             onMouseLeave={() => setHoveredTab(null)}
-            className="lg-nav-track rounded-full p-1 flex items-center gap-0.5 overflow-x-auto no-scrollbar scroll-smooth min-w-0 flex-1"
+            className="lg-nav-track rounded-full p-1 flex items-center gap-0.5"
           >
-            {navLinks.map((link) => {
+            {primaryLinks.map((link) => {
               const isActive = currentTab === link.id;
               const isHovered = hoveredTab === link.id && !isActive;
               return (
@@ -183,20 +168,57 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                 </button>
               );
             })}
-          </nav>
 
-          <button
-            type="button"
-            onClick={() => slideNav(1)}
-            aria-label="Slide navigation right"
-            className="w-7 h-7 rounded-full lg-icon-btn flex items-center justify-center text-slate-300 hover:text-white shrink-0"
-          >
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setMoreOpen((o) => !o)}
+                aria-expanded={moreOpen}
+                aria-haspopup="menu"
+                data-testid="nav-more-btn"
+                className={`relative flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                  isMoreActive ? 'lg-nav-active-pill text-white' : 'text-slate-300/85 hover:text-white'
+                }`}
+              >
+                <span>More</span>
+                <ChevronDown className="w-3 h-3" />
+              </button>
+
+              {moreOpen && (
+                <>
+                  <div className="fixed inset-0 z-[55]" onClick={() => setMoreOpen(false)} />
+                  <div
+                    role="menu"
+                    aria-label="More pages"
+                    className="absolute start-0 mt-2 w-48 lg-dropdown rounded-2xl p-1.5 z-[65] text-start"
+                  >
+                    {moreLinks.map((link) => (
+                      <button
+                        key={link.id}
+                        role="menuitem"
+                        type="button"
+                        onClick={() => {
+                          setMoreOpen(false);
+                          onTabChange(link.id);
+                        }}
+                        className={`w-full px-3 py-2 rounded-xl text-xs font-medium text-start transition ${
+                          currentTab === link.id
+                            ? 'bg-teal-500/20 text-teal-200 font-semibold'
+                            : 'text-slate-100 hover:bg-white/10'
+                        }`}
+                      >
+                        {link.label}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          </nav>
         </div>
 
-        {/* Right Controls: Liquid Glass Circular Pills */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* Right Controls: compact on 360px/390px phones (U10) */}
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setMobileNavOpen((o) => !o)}
@@ -207,7 +229,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
             {mobileNavOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
           </button>
 
-          {isAuthenticated && planInfo && (
+          {isAuthenticated && planInfo?.plan && (
             <button
               type="button"
               onClick={() => onTabChange('pricing')}
@@ -235,7 +257,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
             onClick={toggleTheme}
             aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
             title={isDark ? 'Light mode' : 'Dark mode'}
-            className="w-8 h-8 rounded-full lg-icon-btn flex items-center justify-center text-white shrink-0"
+            className="hidden sm:flex w-8 h-8 rounded-full lg-icon-btn items-center justify-center text-white shrink-0"
           >
             {isDark ? <Sun className="w-3.5 h-3.5 text-amber-300" /> : <Moon className="w-3.5 h-3.5 text-sky-400" />}
           </button>
@@ -244,7 +266,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
             type="button"
             onClick={toggleLanguage}
             aria-label={t('lang.toggleAria')}
-            className="h-8 px-2.5 rounded-full lg-icon-btn text-[11px] font-semibold text-white shrink-0"
+            className="h-8 px-2 sm:px-2.5 rounded-full lg-icon-btn text-[11px] font-semibold text-white shrink-0"
           >
             {language === 'ur' ? 'EN' : 'اردو'}
           </button>
@@ -259,14 +281,14 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
             <HelpCircle className="w-3.5 h-3.5" />
           </button>
 
-          {/* Inbox unread badge button */}
+          {/* Inbox unread badge button (desktop / tablet; moved to drawer on small phones) */}
           {isAuthenticated && (
             <button
               type="button"
               onClick={() => onTabChange('inbox')}
               aria-label="Sharing Inbox"
               title="Sharing Inbox"
-              className={`relative w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition ${
+              className={`hidden sm:flex relative w-8 h-8 rounded-full items-center justify-center shrink-0 transition ${
                 currentTab === 'inbox'
                   ? 'lg-nav-active-pill text-white'
                   : 'lg-icon-btn text-slate-200 hover:text-white'
@@ -306,15 +328,15 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         <p className="font-bold text-white truncate">{currentUser.username}</p>
                         <p className="text-slate-300/80 text-[11px] truncate">{currentUser.email}</p>
                       </div>
-                      {planInfo && (
+                      {planInfo?.plan && (
                         <span className="text-[10px] text-sky-300 font-mono shrink-0 px-2 py-0.5 rounded-full bg-white/10 border border-white/15">
-                          {planInfo.plan.name} · {formatLimitMeter({ metric: 'skips', used: planInfo.usage.skips, limit: planInfo.limits.skips })}
+                          {planInfo.plan.name} · {formatLimitMeter({ metric: 'skips', used: planInfo.usage?.skips ?? 0, limit: planInfo.limits?.skips ?? null })}
                         </span>
                       )}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                       <div className="space-y-0.5">
-                        <p className="px-2.5 pt-0.5 pb-1 text-[10px] font-mono uppercase tracking-wider text-slate-400">Music &amp; Social</p>
+                        <p className="px-2.5 pt-0.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">My music</p>
                         <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('onboarding'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-sky-200 hover:bg-white/10 rounded-xl text-start">
                           <Waves className="w-3.5 h-3.5 shrink-0" /> {t('nav.tasteQuiz')}
                         </button>
@@ -333,6 +355,11 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('discover'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
                           <Compass className="w-3.5 h-3.5 text-sky-300 shrink-0" /> Discover Playlists
                         </button>
+                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('creator'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
+                          <Mic2 className="w-3.5 h-3.5 text-sky-300 shrink-0" /> {t('nav.creator')}
+                        </button>
+
+                        <p className="px-2.5 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-t border-white/10 mt-1">Social</p>
                         <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('inbox'); }} className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
                           <span className="flex items-center gap-2"><Mail className="w-3.5 h-3.5 text-sky-300 shrink-0" /> Sharing Inbox</span>
                           {inboxUnread > 0 && <span className="px-1.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[10px] font-bold">{inboxUnread}</span>}
@@ -343,18 +370,15 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('rooms'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
                           <Radio className="w-3.5 h-3.5 text-sky-300 shrink-0" /> Listening Rooms
                         </button>
-                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('creator'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
-                          <Mic2 className="w-3.5 h-3.5 text-sky-300 shrink-0" /> {t('nav.creator')}
-                        </button>
                       </div>
 
                       <div className="space-y-0.5 sm:border-s sm:border-white/10 sm:ps-2">
-                        <p className="px-2.5 pt-0.5 pb-1 text-[10px] font-mono uppercase tracking-wider text-slate-400">Wellbeing &amp; Account</p>
-                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('support-chat'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
-                          <Sparkles className="w-3.5 h-3.5 text-teal-300 shrink-0" /> Support Companion
-                        </button>
+                        <p className="px-2.5 pt-0.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Wellbeing</p>
                         <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('wellbeing'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
                           <HeartHandshake className="w-3.5 h-3.5 text-sky-300 shrink-0" /> Wellbeing Check
+                        </button>
+                        <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('support-chat'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
+                          <Sparkles className="w-3.5 h-3.5 text-teal-300 shrink-0" /> Support Companion
                         </button>
                         <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('breathing'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
                           <Wind className="w-3.5 h-3.5 text-sky-300 shrink-0" /> Breathing Break
@@ -365,6 +389,8 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                         <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('safety'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-emerald-300 hover:bg-white/10 rounded-xl text-start">
                           <HeartHandshake className="w-3.5 h-3.5 shrink-0" /> I need help now
                         </button>
+
+                        <p className="px-2.5 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-t border-white/10 mt-1">Account</p>
                         <button type="button" onClick={() => { setUserDropdownOpen(false); onTabChange('privacy'); }} className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-100 hover:bg-white/10 rounded-xl text-start">
                           <ShieldCheck className="w-3.5 h-3.5 text-sky-300 shrink-0" /> Privacy &amp; Data
                         </button>
@@ -392,7 +418,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
           ) : (
             <button
               onClick={onOpenAuth}
-              className="lg-pill-white flex items-center gap-1.5 px-4 py-1.5 min-h-[36px] text-xs font-bold rounded-full transition"
+              className="lg-pill-white flex items-center gap-1.5 px-3 sm:px-4 py-1.5 min-h-[36px] text-xs font-bold rounded-full transition shrink-0"
             >
               <LogIn className="w-3.5 h-3.5" /> {t('nav.signIn')}
             </button>
@@ -415,7 +441,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                   onTabChange(link.id);
                   setMobileNavOpen(false);
                 }}
-                className={`min-h-[42px] px-3 py-2 rounded-2xl text-xs font-semibold text-start transition ${
+                className={`min-h-[44px] px-3 py-2 rounded-2xl text-xs font-semibold text-start transition ${
                   currentTab === link.id
                     ? 'lg-nav-active-pill text-white'
                     : 'lg-icon-btn text-slate-200'
@@ -424,6 +450,30 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
                 {link.label}
               </button>
             ))}
+            {isAuthenticated && (
+              <button
+                type="button"
+                onClick={() => {
+                  onTabChange('inbox');
+                  setMobileNavOpen(false);
+                }}
+                className="min-h-[44px] px-3 py-2 rounded-2xl text-xs font-semibold text-start lg-icon-btn text-slate-200 flex items-center justify-between"
+              >
+                <span>Sharing Inbox</span>
+                {inboxUnread > 0 && <span className="px-1.5 py-0.5 rounded-full bg-emerald-400 text-slate-950 text-[10px] font-bold">{inboxUnread}</span>}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                toggleTheme();
+                setMobileNavOpen(false);
+              }}
+              className="min-h-[44px] px-3 py-2 rounded-2xl text-xs font-semibold text-start lg-icon-btn text-slate-200 flex items-center gap-2"
+            >
+              {isDark ? <Sun className="w-3.5 h-3.5 text-amber-300" /> : <Moon className="w-3.5 h-3.5 text-sky-400" />}
+              <span>{isDark ? 'Light mode' : 'Dark mode'}</span>
+            </button>
           </div>
           <button
             type="button"
@@ -431,7 +481,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
               onTabChange('safety');
               setMobileNavOpen(false);
             }}
-            className="w-full lg-pill-green flex items-center justify-center gap-2 rounded-full px-3 py-2 text-xs font-bold"
+            className="w-full min-h-[44px] lg-pill-green flex items-center justify-center gap-2 rounded-full px-3 py-2 text-xs font-bold"
           >
             <HeartHandshake className="w-3.5 h-3.5" /> I need help now
           </button>

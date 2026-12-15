@@ -13,14 +13,19 @@ import { FeedbackWidget } from './components/FeedbackWidget';
 import { PlayerHome } from './pages/PlayerHome';
 import { SafetyHelpPage } from './pages/SafetyHelpPage';
 import { MOOD_COORDINATES } from './lib/mood';
-import { ArtistTarget, parseArtistTargetFromSearch } from './lib/creator';
-import { parseInviteTokenFromPath } from './lib/qrSvg';
+import { ArtistTarget } from './lib/creator';
 import { parsePublicPlaylistSlug } from './lib/publicLinks';
+import { pathForTab, tabFromLocation } from './lib/routes';
+import { hasBrowseScrollCache } from './lib/browseCache';
+import { useViewMode } from './lib/viewMode';
 import { I18nProvider } from './i18n';
 import { ThemeProvider } from './lib/theme';
 import { InstallPromptBanner } from './components/InstallPromptBanner';
 import { HabitConsentBanner } from './components/HabitConsentBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { MobileBottomNav } from './components/MobileBottomNav';
+
+const STARTUP_QUIZ_SESSION_KEY = 'moodtide_startup_quiz_seen_v1';
 
 const SqlModal = lazy(() => import('./components/SqlModal').then((m) => ({ default: m.SqlModal })));
 const TourGuide = lazy(() => import('./components/TourGuide').then((m) => ({ default: m.TourGuide })));
@@ -68,79 +73,107 @@ const RouteFallback: React.FC = () => (
 );
 
 const MainLayout: React.FC = () => {
-  const { currentMood, currentUser, isLoading } = useApp();
+  const { currentMood, currentUser, isLoading, tourStep } = useApp();
+  const { guideOpen } = useViewMode();
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.dataset.mood = currentMood;
     }
   }, [currentMood]);
-  const initialArtist = typeof window !== 'undefined' ? parseArtistTargetFromSearch(window.location.search) : null;
-  const initialInviteToken = typeof window !== 'undefined' ? parseInviteTokenFromPath(window.location.pathname) : null;
-  const initialPublicSlug = typeof window !== 'undefined' ? parsePublicPlaylistSlug(window.location.pathname) : null;
-  const initialResetToken =
-    typeof window !== 'undefined' && window.location.pathname === '/reset-password'
-      ? new URLSearchParams(window.location.search).get('token')
-      : null;
-  const isResetRoute =
-    typeof window !== 'undefined' && window.location.pathname === '/reset-password';
-  const [inviteToken, setInviteToken] = useState<string | null>(initialInviteToken);
-  const [publicSlug, setPublicSlug] = useState<string | null>(initialPublicSlug);
-  const [resetLinkToken, setResetLinkToken] = useState<string | null>(initialResetToken);
-  const [currentTab, setCurrentTab] = useState<string>(
-    initialArtist
-      ? 'artist'
-      : initialInviteToken
-        ? 'friends'
-        : initialPublicSlug
-          ? 'public_playlist'
-          : 'player'
-  );
+  const initialParsed =
+    typeof window !== 'undefined'
+      ? tabFromLocation(window.location.pathname, window.location.search)
+      : { tab: 'player', artist: null, inviteToken: null, publicSlug: null, resetToken: null, isResetRoute: false };
+  const [inviteToken, setInviteToken] = useState<string | null>(initialParsed.inviteToken);
+  const [publicSlug, setPublicSlug] = useState<string | null>(initialParsed.publicSlug);
+  const [resetLinkToken, setResetLinkToken] = useState<string | null>(initialParsed.resetToken);
+  const [currentTab, setCurrentTab] = useState<string>(initialParsed.tab);
+  const [searchFocused, setSearchFocused] = useState<boolean>(false);
   const [previousTab, setPreviousTab] = useState<string>('browse');
-  const [selectedArtist, setSelectedArtist] = useState<ArtistTarget | null>(initialArtist);
-  const [authModalOpen, setAuthModalOpen] = useState<boolean>(isResetRoute);
+  const [selectedArtist, setSelectedArtist] = useState<ArtistTarget | null>(initialParsed.artist);
+  const [authModalOpen, setAuthModalOpen] = useState<boolean>(Boolean(initialParsed.isResetRoute));
   const [startupQuizOpen, setStartupQuizOpen] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     // Skip auto-popup when opening a deep link (shared playlist, friend invite, artist page, or reset link)
-    if (initialArtist || initialInviteToken || initialPublicSlug || isResetRoute) return false;
-    // Always show on every fresh start / page reload
+    if (initialParsed.artist || initialParsed.inviteToken || initialParsed.publicSlug || initialParsed.isResetRoute) {
+      return false;
+    }
+    try {
+      if (window.sessionStorage.getItem(STARTUP_QUIZ_SESSION_KEY) === '1') return false;
+    } catch {
+      // ignore storage errors
+    }
     return true;
   });
 
-  // Also show the mood quiz on every sign-in or new account registration
+  // U03: show mood check-in at most once per browser session (always reachable from Mood Quiz)
   useEffect(() => {
-    const onSignedIn = () => setStartupQuizOpen(true);
+    const onSignedIn = () => {
+      try {
+        if (window.sessionStorage.getItem(STARTUP_QUIZ_SESSION_KEY) === '1') return;
+      } catch {
+        // ignore storage errors
+      }
+      setStartupQuizOpen(true);
+    };
     window.addEventListener('moodtide:signed-in', onSignedIn);
     return () => window.removeEventListener('moodtide:signed-in', onSignedIn);
   }, []);
 
   const closeStartupQuiz = () => {
+    try {
+      window.sessionStorage.setItem(STARTUP_QUIZ_SESSION_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
     setStartupQuizOpen(false);
   };
 
   const openPublicPlaylist = (slug: string) => {
     setPublicSlug(slug);
     setPreviousTab(currentTab);
+    setSearchFocused(false);
     setCurrentTab('public_playlist');
     if (typeof window !== 'undefined') {
-      window.history.pushState(null, '', `/p/${encodeURIComponent(slug)}`);
+      window.history.pushState({ tab: 'public_playlist', slug }, '', `/p/${encodeURIComponent(slug)}`);
     }
   };
 
-  const handleTabChange = (tab: string) => {
-    if (tab !== 'artist' && typeof window !== 'undefined') {
-      const qs = new URLSearchParams(window.location.search);
-      if (qs.get('page') === 'artist') {
-        window.history.replaceState(null, '', window.location.pathname);
-      }
-      if (tab !== 'public_playlist' && parsePublicPlaylistSlug(window.location.pathname)) {
-        window.history.replaceState(null, '', '/');
+  const handleTabChange = (tab: string, opts?: { focusSearch?: boolean }) => {
+    const nextSearchFocus = Boolean(tab === 'browse' && opts?.focusSearch);
+    setSearchFocused(nextSearchFocus);
+    if (typeof window !== 'undefined' && tab !== 'artist' && tab !== 'public_playlist') {
+      const targetUrl = pathForTab(tab);
+      const currentUrl = `${window.location.pathname}${window.location.search}`;
+      if (currentUrl !== targetUrl) {
+        window.history.pushState({ tab }, '', targetUrl);
       }
     }
     if (currentTab !== 'artist') {
       setPreviousTab(currentTab);
     }
     setCurrentTab(tab);
+    if (nextSearchFocus && typeof window !== 'undefined') {
+      window.setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('moodtide:focus-browse-search'));
+      }, 60);
+    }
   };
+
+  useEffect(() => {
+    const onPopState = () => {
+      const next = tabFromLocation(window.location.pathname, window.location.search);
+      setSelectedArtist(next.artist);
+      setInviteToken(next.inviteToken);
+      setPublicSlug(next.publicSlug);
+      setResetLinkToken(next.resetToken);
+      setAuthModalOpen(Boolean(next.isResetRoute));
+      setSearchFocused(false);
+      setCurrentTab(next.tab);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   useEffect(() => {
     const onOpenArtist = (ev: Event) => {
@@ -148,14 +181,15 @@ const MainLayout: React.FC = () => {
       if (!detail || (!detail.artistId && !detail.artistName)) return;
       setSelectedArtist({ artistId: detail.artistId || null, artistName: detail.artistName || null });
       setPreviousTab((prev) => (currentTab !== 'artist' ? currentTab : prev));
+      setSearchFocused(false);
       setCurrentTab('artist');
       const qs = new URLSearchParams({ page: 'artist' });
       if (detail.artistId) qs.set('artist', detail.artistId);
       if (detail.artistName) qs.set('artistName', detail.artistName);
-      window.history.replaceState(null, '', `${window.location.pathname}?${qs.toString()}`);
+      window.history.pushState({ tab: 'artist' }, '', `/?${qs.toString()}`);
     };
     window.addEventListener('moodtide:open-artist', onOpenArtist);
-    const onOpenSafety = () => setCurrentTab('safety');
+    const onOpenSafety = () => handleTabChange('safety');
     window.addEventListener('moodtide:open-safety', onOpenSafety);
     return () => {
       window.removeEventListener('moodtide:open-artist', onOpenArtist);
@@ -175,10 +209,11 @@ const MainLayout: React.FC = () => {
     }
   }, [currentTab, isAdmin]);
 
-  // Start each page at the top
+  // Start each page at the top (skip when restoring Browse scroll position, U06)
   useEffect(() => {
+    if (currentTab === 'browse' && !searchFocused && hasBrowseScrollCache()) return;
     window.scrollTo(0, 0);
-  }, [currentTab]);
+  }, [currentTab, searchFocused]);
 
   return (
     <div className="min-h-screen lg-cosmic-bg text-zinc-100 flex flex-col font-sans relative selection:bg-sky-400/30 selection:text-sky-100">
@@ -199,10 +234,11 @@ const MainLayout: React.FC = () => {
         onOpenAuth={() => setAuthModalOpen(true)}
       />
 
-      <main id="main-content" tabIndex={-1} className="flex-1 relative z-10 pb-40 sm:pb-28">
+      <main id="main-content" tabIndex={-1} className="flex-1 relative z-10 pb-48 lg:pb-28">
         <div role="status" aria-live="polite" className="sr-only">
           Viewing {currentTab}
         </div>
+        <HabitConsentBanner />
         <Suspense fallback={<RouteFallback />}>
           {currentTab === 'player' && <PlayerHome onNavigateTab={handleTabChange} />}
           {currentTab === 'clips' && <ClipsFeedPage />}
@@ -300,14 +336,14 @@ const MainLayout: React.FC = () => {
 
       <Footer onNavigateTab={handleTabChange} />
       <PlayerBar />
+      <MobileBottomNav currentTab={currentTab} searchFocused={searchFocused} onSelectTab={handleTabChange} />
       <FeedbackWidget page={currentTab} />
       <Suspense fallback={null}>
-        <UpgradeModal onSeePremium={() => setCurrentTab('pricing')} />
+        <UpgradeModal onSeePremium={() => handleTabChange('pricing')} />
         {isAdmin && <SqlModal />}
         <HowItWorks />
-        <TourGuide onNavigateTab={setCurrentTab} />
+        <TourGuide onNavigateTab={handleTabChange} />
       </Suspense>
-      <HabitConsentBanner />
 
       <AuthModal
         isOpen={authModalOpen}
@@ -328,7 +364,7 @@ const MainLayout: React.FC = () => {
       <InstallPromptBanner />
       <Suspense fallback={null}>
         <MoodCheckinStartupModal
-          isOpen={startupQuizOpen && !isLoading && !authModalOpen}
+          isOpen={startupQuizOpen && !isLoading && !authModalOpen && !guideOpen && !tourStep}
           onClose={closeStartupQuiz}
           onOpenSafety={() => {
             closeStartupQuiz();

@@ -37,7 +37,7 @@ function writeStorage(key: string, value: string): void {
 
 let state: ViewState = {
   mode: readStorage(MODE_KEY) === 'technical' ? 'technical' : 'simple',
-  guideOpen: readStorage(SEEN_KEY) !== '1', // opens by itself the very first time
+  guideOpen: false, // U01: never auto-stack over startup mood check-in; reachable anytime via Help (?)
 };
 
 const listeners = new Set<() => void>();

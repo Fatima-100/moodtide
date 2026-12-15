@@ -345,7 +345,7 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
 
         {/* Energy + Region row */}
         <div className="pt-2 border-t border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3 text-xs text-slate-300">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 text-xs text-slate-300 w-full md:w-auto min-w-0">
             <label htmlFor="energy" className="shrink-0">
               {t('home.energyPrompt')}{' '}
               <strong className="text-white">{t(`energy.${energy}`)}</strong>
@@ -357,7 +357,7 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
               max={5}
               value={energy}
               onChange={(e) => setEnergy(Number(e.target.value))}
-              className="w-40 sm:w-48 accent-emerald-400 cursor-pointer"
+              className="w-full sm:w-48 max-w-full accent-emerald-400 cursor-pointer"
             />
           </div>
 
