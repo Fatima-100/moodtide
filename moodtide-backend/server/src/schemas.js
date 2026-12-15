@@ -42,7 +42,20 @@ export const checkinSchema = z.object({
   mood: z.enum(['happy', 'calm', 'sad', 'energetic', 'stressed'], {
     errorMap: () => ({ message: 'mood must be one of happy, calm, sad, energetic, stressed' }),
   }),
-  energy: z.number().int('energy must be an integer').min(1, 'energy must be between 1 and 5').max(5, 'energy must be between 1 and 5').optional(),
+  energy: z.number().min(0, 'energy must be between 0 and 100').max(100, 'energy must be between 0 and 100').optional(),
+  source: z.enum(['manual', 'voice', 'camera']).optional().default('manual'),
+}).strict().superRefine((data, ctx) => {
+  if (data.energy === undefined) return;
+  // Legacy manual check-ins use integer 1-5; camera/voice check-ins (FM15) accept 0-100
+  if (data.source === 'manual') {
+    if (!Number.isInteger(data.energy) || data.energy < 1 || data.energy > 5) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['energy'],
+        message: 'energy must be an integer between 1 and 5',
+      });
+    }
+  }
 });
 
 export const moodCorrectSchema = z.object({

@@ -8,7 +8,7 @@ import { Router } from 'express';
 import { query, withTx } from './db.js';
 import { createSignedRead, SIGNED_READ_TTL_SEC } from './storage.js';
 import { requireAuth, requireAdmin, optionalAuth } from './auth.js';
-import { searchLimiter } from './ratelimit.js';
+import { searchLimiter, checkinLimiter } from './ratelimit.js';
 import { HttpError, audit, clamp, newId, wrap } from './util.js';
 import * as engine from './engine.js';
 import { parseEvents, insertEvents } from './events.js';
@@ -638,24 +638,47 @@ api.get('/mood/history', wrap(async (req, res) => res.json(await query(
 api.post('/mood/detect', wrap(async (req, res) =>
   res.json(await withTx((tx) => engine.detectMood(req.user.id, tx, { preferCheckin: false })))));
 
-api.get('/mood/checkins', wrap(async (req, res) => res.json(await query(
-  'SELECT checkin_id, mood_label, energy_level, checked_at FROM Mood_Checkins WHERE user_id = @u ORDER BY checked_at DESC LIMIT 50', { u: req.user.id }))));
+/** FM15: Normalize check-in energy (accepts legacy 1-5 integer OR 0-100 scale) into DB energy_level (1-5). */
+export function normalizeCheckinEnergy(raw) {
+  if (raw === undefined || raw === null) return 3;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0 || n > 100) {
+    throw new HttpError(400, 'energy must be a number between 0 and 100');
+  }
+  if (Number.isInteger(n) && n >= 1 && n <= 5) return n;
+  return Math.max(1, Math.min(5, Math.round(1 + (n / 100) * 4)));
+}
 
-/** Manual check-in, then auto-detect mood and refresh suggestions in ONE transaction */
-api.post('/checkins', validateBody(checkinSchema), wrap(async (req, res) => {
+api.get('/mood/checkins', wrap(async (req, res) => res.json(await query(
+  'SELECT checkin_id, mood_label, energy_level, source, checked_at FROM Mood_Checkins WHERE user_id = @u ORDER BY checked_at DESC LIMIT 50', { u: req.user.id }))));
+
+/** Manual, voice, or on-device camera check-in (FM03/FM15), then auto-detect mood and refresh suggestions in ONE transaction */
+api.post('/checkins', checkinLimiter, validateBody(checkinSchema), wrap(async (req, res) => {
   const goal = activeGoal(req.body.goal);
-  const { mood, energy = 3 } = req.body || {};
+  const { mood, energy = 3, source = 'manual' } = req.body || {};
   if (!engine.MOOD_COORDINATES[mood]) throw new HttpError(400, `mood must be one of ${Object.keys(engine.MOOD_COORDINATES).join(', ')}`);
-  if (!Number.isInteger(energy) || energy < 1 || energy > 5) throw new HttpError(400, 'energy must be an integer 1-5');
+  const energyLevel = normalizeCheckinEnergy(energy);
+
+  // FM03: Camera mood check-ins require 18+ account and accepted camera privacy notice
+  if (source === 'camera') {
+    const [prof] = await query(
+      'SELECT age_band, camera_mood_notice_accepted FROM user_profile WHERE user_id = @u',
+      { u: req.user.id }
+    );
+    if (prof?.age_band === 'under_18' || !prof?.camera_mood_notice_accepted) {
+      throw new HttpError(403, 'Face Mood DJ requires an 18+ account and accepted camera privacy notice');
+    }
+  }
+
   const out = await withTx(async (tx) => {
     const id = newId('chk');
     await query(
-      'INSERT INTO Mood_Checkins (checkin_id, user_id, mood_label, energy_level, checked_at) VALUES (@id, @u, @m, @e, now())',
-      { id, u: req.user.id, m: mood, e: energy }, tx);
-    await audit(tx, req.user.id, 'Mood_Checkins', id, 'INSERT', null, { mood, energy });
+      'INSERT INTO Mood_Checkins (checkin_id, user_id, mood_label, energy_level, source, checked_at) VALUES (@id, @u, @m, @e, @s, now())',
+      { id, u: req.user.id, m: mood, e: energyLevel, s: source }, tx);
+    await audit(tx, req.user.id, 'Mood_Checkins', id, 'INSERT', null, { mood, energy: energyLevel, source });
     const detected = await engine.detectMood(req.user.id, tx);
     const batchId = await engine.generateSuggestions(req.user.id, tx, goal);
-    return { checkin_id: id, detected, batch_id: batchId, goal };
+    return { checkin_id: id, source, energy_level: energyLevel, detected, batch_id: batchId, goal };
   });
   invalidateShelfCache(req.user.id);
   res.status(201).json(out);

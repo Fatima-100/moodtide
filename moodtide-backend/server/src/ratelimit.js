@@ -86,3 +86,21 @@ export const searchLimiter = rateLimit({
   },
   validate: { trustProxy: false, keyGeneratorIpFallback: false },
 });
+
+/**
+ * FM15: Per-account mood check-in rate limit (12 check-ins per minute)
+ * to prevent automated flooding from Live DJ or scripted requests.
+ */
+export const checkinLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  limit: 12,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => (req.user?.id ? `u:${req.user.id}` : `ip:${req.ip || 'unknown'}`),
+  skip: () => isTest || loadTestMode,
+  message: {
+    error: 'Too many mood check-ins. Please wait a moment before checking in again.',
+    code: 'CHECKIN_RATE_LIMIT_EXCEEDED',
+  },
+  validate: { trustProxy: false, keyGeneratorIpFallback: false },
+});

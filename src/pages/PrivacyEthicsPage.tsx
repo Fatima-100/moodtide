@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShieldCheck, Lock, HeartHandshake, Cpu, Phone, SlidersHorizontal } from 'lucide-react';
+import { ShieldCheck, Lock, HeartHandshake, Cpu, Phone, SlidersHorizontal, Camera } from 'lucide-react';
 import { GlassCard, Button } from '../components/ui';
 
 interface PrivacyEthicsPageProps {
@@ -72,6 +72,27 @@ export const PrivacyEthicsPage: React.FC<PrivacyEthicsPageProps> = ({
             controls. Voice check-ins transcribe speech on-device first, only optional text is sent to
             detect mood, and you can export all your JSON data or delete your account anytime.
           </p>
+        </GlassCard>
+
+        <GlassCard className="p-5 space-y-3 md:col-span-2" data-testid="face-mood-privacy-rules">
+          <div className="flex items-center gap-2 text-cyan-300 font-semibold text-sm">
+            <Camera className="w-4 h-4" />
+            Face Mood DJ — On-Device Camera Privacy Rules (English &amp; اردو)
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs sm:text-sm text-zinc-300 leading-relaxed">
+            <ul className="list-disc pl-5 space-y-1.5">
+              <li><strong>Asks every time:</strong> Camera access requires your explicit permission before each session.</li>
+              <li><strong>No pictures saved or sent:</strong> Expressions are read locally on your device; only a mood label and energy number are sent when you confirm.</li>
+              <li><strong>No identifying people &amp; no recording:</strong> Zero face recognition, zero video recording, and the camera turns off immediately when you leave.</li>
+              <li><strong>18+ &amp; opt-in only:</strong> Off by default for <code className="text-teal-300">under_18</code> accounts and anyone who has not accepted the camera notice.</li>
+            </ul>
+            <ul dir="rtl" lang="ur" className="list-disc pr-5 space-y-1.5 text-right text-zinc-200">
+              <li><strong>ہر بار اجازت:</strong> کیمرہ صرف آپ کی واضح اجازت کے بعد ہی شروع ہوتا ہے۔</li>
+              <li><strong>کوئی تصویر محفوظ یا ارسال نہیں ہوتی:</strong> تاثرات صرف آپ کے آلے پر پڑھے جاتے ہیں؛ تصدیق کے بعد صرف موڈ کا نام اور انرجی نمبر بھیجا جاتا ہے۔</li>
+              <li><strong>کوئی شناخت یا ریکارڈنگ نہیں:</strong> چہرے کی شناخت یا ویڈیو ریکارڈنگ نہیں کی جاتی، اور صفحہ چھوڑتے ہی کیمرہ فوراً بند ہو جاتا ہے۔</li>
+              <li><strong>صرف 18+ اور اختیاری:</strong> 18 سال سے کم عمر اکاؤنٹس اور کیمرہ نوٹس قبول نہ کرنے والوں کے لیے یہ سہولت خودکار طور پر بند رہتی ہے۔</li>
+            </ul>
+          </div>
         </GlassCard>
       </div>
 
