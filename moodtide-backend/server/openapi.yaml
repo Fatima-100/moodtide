@@ -4365,6 +4365,89 @@ paths:
               example: {route: SELF_CARE, activity_id: PAUSE, actions: [PAUSE, GROUNDING], reply: Would you like to pause for a moment?}
         "429": {description: Account budget reached}
         "503": {description: Chat disabled}
+  /api/ai/brief:
+    get:
+      tags:
+        - Suggestions
+      summary: Get personalized Central AI brief with live pgvector and peer recommendations
+      operationId: getCentralAiBrief
+      security: [{bearerAuth: []}]
+      responses:
+        "200":
+          description: Cached or fresh Central AI brief and vector-matched tracks (or paused state if learning is disabled)
+          content:
+            application/json:
+              example:
+                learning_enabled: true
+                cached: false
+                model_version: central_ai_pgvector_v1
+                brief:
+                  headline: Evening calm flow, tuned to you
+                  analysis: Your recent listening leans calm with Lo-Fi leading your queue.
+                  community_insight: Across MoodTide in the evening, listeners complete 82% of tracks around 92 BPM.
+                  recommended_goal: settle
+                  action_label: Start a settling mix
+                  ai_assisted: true
+                recommendations: []
+  /api/ai/brief/refresh:
+    post:
+      tags:
+        - Suggestions
+      summary: Regenerate the Central AI brief on demand
+      operationId: refreshCentralAiBrief
+      security: [{bearerAuth: []}]
+      responses:
+        "200":
+          description: Newly generated Central AI brief and tracks
+          content:
+            application/json:
+              example:
+                learning_enabled: true
+                cached: false
+                model_version: central_ai_pgvector_v1
+                brief:
+                  headline: Evening calm flow, tuned to you
+                  analysis: Your recent listening leans calm.
+                  community_insight: Your live taste vector is learning from every play.
+                  recommended_goal: settle
+                  action_label: Start a settling mix
+                  ai_assisted: false
+                recommendations: []
+  /api/ai/ask:
+    post:
+      tags:
+        - Suggestions
+      summary: Ask Central AI for habit analysis or custom track picks
+      operationId: askCentralAi
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - question
+              properties:
+                question:
+                  type: string
+                  minLength: 2
+                  maxLength: 300
+            example:
+              question: Analyze my week and suggest calm late-night tracks
+      responses:
+        "200":
+          description: Personalized Central AI response with playable tracks (or urgent safety response on crisis text)
+          content:
+            application/json:
+              example:
+                reply: Based on your calm evening vibe, here are five gentle acoustic and lo-fi picks.
+                recommended_goal: settle
+                ai_assisted: true
+                learning_enabled: true
+                model_version: central_ai_pgvector_v1
+                recommendations: []
+        "400": {description: Invalid question length}
   /api/next:
     post:
       tags:

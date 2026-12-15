@@ -675,18 +675,36 @@ export const BrowsePage: React.FC = () => {
           ) : searchResults.length === 0 ? (
             <p className="text-xs text-slate-400">No matching tracks found. Try another lyric line or artist name.</p>
           ) : (
-            <div className="space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {searchResults.map((song) => {
                 const playingNow = currentSong?.song_id === song.song_id && isPlaying;
                 return (
-                  <div key={song.song_id} className="lg-card rounded-2xl p-3 flex items-center gap-3">
+                  <div
+                    key={song.song_id}
+                    className={`lg-card cv-auto group rounded-2xl p-2.5 flex items-center gap-3 ${
+                      playingNow ? 'ring-1 ring-emerald-400/75' : ''
+                    }`}
+                  >
                     <button
                       type="button"
                       onClick={() => handlePlayFeedCard(song, 'search')}
                       aria-label={playingNow ? `Pause ${song.title}` : `Play ${song.title}`}
-                      className="w-10 h-10 rounded-full lg-pill-green flex items-center justify-center shrink-0"
+                      className="relative w-14 h-14 rounded-xl overflow-hidden bg-slate-900 border border-white/15 shrink-0 flex items-center justify-center"
                     >
-                      {playingNow ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ms-0.5" />}
+                      <CoverArt
+                        src={song.cover_url}
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        iconClassName="w-5 h-5 text-slate-400"
+                      />
+                      <span
+                        className={`absolute inset-0 flex items-center justify-center bg-black/45 transition-opacity ${
+                          playingNow ? 'opacity-100' : 'opacity-80 group-hover:opacity-100'
+                        }`}
+                      >
+                        <span className="w-8 h-8 rounded-full lg-pill-green flex items-center justify-center shadow-lg">
+                          {playingNow ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ms-0.5" />}
+                        </span>
+                      </span>
                     </button>
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-bold text-white truncate" dir="auto">{song.title}</p>
@@ -698,6 +716,11 @@ export const BrowsePage: React.FC = () => {
                       >
                         {song.artist}
                       </button>
+                      {song.genre && (
+                        <span className="inline-block mt-1 text-[10px] font-mono text-teal-300/90 truncate max-w-full">
+                          {song.genre}
+                        </span>
+                      )}
                     </div>
                     <AddToPlaylistButton song={song} />
                   </div>
@@ -826,69 +849,101 @@ export const BrowsePage: React.FC = () => {
             ) : feedItems.length === 0 ? (
               <p className="text-xs text-slate-400">Sign in to see your personalised For You feed.</p>
             ) : (
-              <div className="space-y-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {feedItems.map((item, idx) => {
                   const playingNow = currentSong?.song_id === item.song_id && isPlaying;
                   const isTriggerRow = idx === triggerIndex;
                   return (
                     <React.Fragment key={item.song_id}>
-                      {isTriggerRow && <div ref={triggerSentinelRef} aria-hidden="true" className="h-px" />}
+                      {isTriggerRow && <div ref={triggerSentinelRef} aria-hidden="true" className="sr-only" />}
                       <article
                         data-feed-song-id={item.song_id}
-                        className={`lg-card rounded-2xl p-3 sm:p-3.5 flex items-center gap-3 ${
-                          playingNow ? 'ring-1 ring-emerald-400/70' : ''
+                        className={`lg-card cv-auto group rounded-[22px] overflow-hidden flex flex-col justify-between ${
+                          playingNow ? 'ring-2 ring-emerald-400/80' : ''
                         }`}
                       >
-                        <button
-                          type="button"
-                          onClick={() => handlePlayFeedCard(item, 'feed')}
-                          aria-label={playingNow ? `Pause ${item.title}` : `Play ${item.title}`}
-                          className="w-11 h-11 rounded-full lg-pill-green flex items-center justify-center shrink-0"
-                        >
-                          {playingNow ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ms-0.5" />}
-                        </button>
+                        {/* Visual artwork header with hover zoom & floating badges */}
+                        <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-900">
+                          <CoverArt
+                            src={item.cover_url}
+                            className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+                            iconClassName="w-10 h-10 text-slate-500"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/25 to-transparent pointer-events-none" />
 
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                            <h3 className="text-sm font-bold text-white truncate" dir="auto">
-                              {item.title}
-                            </h3>
+                          {/* Top badges: year, language, 50/50 mix */}
+                          <div className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-1.5">
+                            <div className="flex items-center gap-1 flex-wrap">
+                              {item.release_year ? (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-black/55 backdrop-blur-md text-white border border-white/15">
+                                  {item.release_year}
+                                </span>
+                              ) : null}
+                              {item.language && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-black/55 backdrop-blur-md text-sky-200 border border-white/15 capitalize">
+                                  {item.language}
+                                </span>
+                              )}
+                            </div>
                             {item.mix_bucket === 'related' && (
-                              <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/35 shrink-0">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/80 backdrop-blur-md text-white">
                                 Related · 50%
                               </span>
                             )}
                             {item.mix_bucket === 'different' && (
-                              <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/35 shrink-0">
-                                Different · 50%
-                              </span>
-                            )}
-                            {item.release_year ? (
-                              <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full text-[10px] font-mono bg-white/10 text-slate-200 border border-white/15 shrink-0">
-                                {item.release_year}
-                              </span>
-                            ) : null}
-                            {item.language && (
-                              <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full text-[10px] font-medium bg-white/10 text-slate-200 border border-white/15 shrink-0 capitalize">
-                                {item.language}
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/85 backdrop-blur-md text-slate-950">
+                                Discover · 50%
                               </span>
                             )}
                           </div>
-                          <p className="text-xs text-slate-300 truncate mt-0.5">
+
+                          {/* Floating Play / Pause CTA + live equalizer bars */}
+                          <div className="absolute bottom-2.5 inset-x-2.5 flex items-end justify-between gap-2">
+                            {playingNow ? (
+                              <div className="inline-flex items-end gap-0.5 h-4 px-2 py-1 rounded-full bg-emerald-500/90 backdrop-blur-md">
+                                <span className="w-0.5 h-full bg-white rounded-full mv-eq-bar" />
+                                <span className="w-0.5 h-full bg-white rounded-full mv-eq-bar" style={{ animationDelay: '0.2s' }} />
+                                <span className="w-0.5 h-full bg-white rounded-full mv-eq-bar" style={{ animationDelay: '0.4s' }} />
+                                <span className="text-[10px] font-bold text-white ms-1 leading-none">Playing</span>
+                              </div>
+                            ) : (
+                              <span className="text-[11px] font-medium text-white/90 truncate max-w-[70%] drop-shadow">
+                                {item.genre || 'Music'}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handlePlayFeedCard(item, 'feed')}
+                              aria-label={playingNow ? `Pause ${item.title}` : `Play ${item.title}`}
+                              className="w-11 h-11 rounded-full lg-pill-green flex items-center justify-center shrink-0 shadow-xl transition-transform duration-200 group-hover:scale-105"
+                            >
+                              {playingNow ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ms-0.5" />}
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Card body */}
+                        <div className="p-3.5 flex items-start justify-between gap-2 flex-1">
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <h3 className="text-sm font-bold text-white truncate" dir="auto" title={item.title}>
+                              {item.title}
+                            </h3>
                             <button
                               type="button"
                               onClick={() => openArtistPage({ artistId: item.artist_id, artistName: item.artist })}
-                              className="hover:underline text-start"
+                              className="text-xs text-slate-300 hover:underline truncate block max-w-full text-start"
                               dir="auto"
                             >
                               {item.artist}
                             </button>
-                            {item.genre ? ` · ${item.genre}` : ''}
-                            {item.reason ? ` · ${item.reason}` : ''}
-                          </p>
+                            {item.reason && (
+                              <p className="text-[11px] text-teal-300/90 truncate" title={item.reason}>
+                                {item.reason}
+                              </p>
+                            )}
+                          </div>
+                          <AddToPlaylistButton song={item} />
                         </div>
-
-                        <AddToPlaylistButton song={item} />
                       </article>
                     </React.Fragment>
                   );
