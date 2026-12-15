@@ -45,7 +45,7 @@ export const apiLimiter = rateLimit({
   limit: 300,                // 300 requests per window
   standardHeaders: true,
   legacyHeaders: false,
-  skip: (req) => isTest || loadTestMode || req.path.startsWith('/rooms'),
+  skip: (req) => isTest || loadTestMode || req.path.startsWith('/rooms') || req.path.startsWith('/class-rooms'),
   message: {
     error: 'Too many requests from this IP, please try again after 15 minutes.',
     code: 'RATE_LIMIT_EXCEEDED',
@@ -103,4 +103,21 @@ export const checkinLimiter = rateLimit({
     code: 'CHECKIN_RATE_LIMIT_EXCEEDED',
   },
   validate: { trustProxy: false, keyGeneratorIpFallback: false },
+});
+
+/**
+ * CR09: High-ceiling limiter for Class Mood Room live updates & voting
+ * so 60 phones on shared classroom Wi-Fi never hit the 300/15m general API cap.
+ */
+export const classRoomLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 6000,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => isTest || loadTestMode,
+  message: {
+    error: 'Class room traffic limit reached — retrying momentarily.',
+    code: 'CLASS_ROOM_RATE_LIMIT_EXCEEDED',
+  },
+  validate: { trustProxy: false },
 });
