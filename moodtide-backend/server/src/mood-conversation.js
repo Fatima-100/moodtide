@@ -1,5 +1,5 @@
 import { learningPolicy } from './privacy-policy.js';
-import { safetyResponse } from './support-routing.js';
+import { resolveUserCountry, safetyResponse } from './support-routing.js';
 // Adaptive AI Mood Conversation Engine (tasks A71 & A72):
 //   POST /api/mood/conversation/start        -> starts 3-5 question adaptive session
 //   POST /api/mood/conversation/:id/answer   -> applies 4D delta, checks safety, returns next question or result
@@ -229,12 +229,14 @@ moodConversationRouter.post('/:id/answer', wrap(async (req, res) => {
 
   if (!skipped && answer_value != null && answer_value !== '') {
     if (question.answer_type === 'text') {
-      const safety = safetyResponse({text:String(answer_value)});
-      if (safety) return res.json({...safety,done:true});
-      const scored = await scoreFreeText(String(answer_value),false);
+      const [uLoc] = await query('SELECT tz, region_pref FROM users WHERE user_id = @u', { u: userId });
+      const targetCountry = resolveUserCountry(req.body?.country, uLoc);
+      const safety = safetyResponse({ text: String(answer_value), country: targetCountry });
+      if (safety) return res.json({ ...safety, done: true });
+      const scored = await scoreFreeText(String(answer_value), false);
       if (scored.safety_triggered) {
         // Safety path: stop immediately, do NOT log to analytics
-        return res.json({ safety_triggered: true, done: true });
+        return res.json({ ...safetyResponse({ safety: 'unsafe', country: targetCountry }), done: true });
       }
       if (scored.ai_assisted) aiAssisted = true;
       for (const d of DIMENSIONS) {
