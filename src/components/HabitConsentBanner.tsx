@@ -55,6 +55,9 @@ export const HabitConsentBanner: React.FC = () => {
     setBusy(true);
     try {
       await habitsApi.setEnabled(true);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('moodtide:habits-updated', { detail: { enabled: true } }));
+      }
       addToast({
         type: 'success',
         title: 'Learned preferences enabled',

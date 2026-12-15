@@ -18,6 +18,7 @@ import { getFlags } from './lib/flags.js';
 import { query, withTx } from '../src/db.js';
 import * as engine from '../src/engine.js';
 import { computeTransitions } from '../src/transitions.js';
+import { refreshCohortPatterns } from '../src/central-ai.js';
 import { adaptiveExploreJob } from '../src/adaptive-explore.js';
 import { purgeExpiredSearchText } from '../src/phase3-habits.js';
 import { streamsToCheck, markDead } from './lib/report.js';
@@ -76,11 +77,19 @@ async function retentionCleanupJob(log) {
   return { ok: true, detail: `${prunedEvents.length} events, ${cleanedTokens} tokens` };
 }
 
+async function cohortPatternsJob(log) {
+  if (DRY_RUN) return { ok: true, detail: 'dry run, skipped' };
+  const r = await refreshCohortPatterns();
+  log(`  updated ${r.cohorts_updated} anonymized cohort patterns`);
+  return { ok: true, detail: `${r.cohorts_updated} cohort buckets` };
+}
+
 async function main() {
   console.log(`MoodTide nightly jobs, ${new Date().toISOString()}${DRY_RUN ? '  (dry run)' : ''}`);
   const results = await runJobs([
     { name: 'User similarity', run: similarityJob },
     { name: 'Song state transitions (A63)', run: transitionsJob },
+    { name: 'Central AI cohort patterns', run: cohortPatternsJob },
     { name: 'Adaptive 80/20 explore rates (A67)', run: adaptiveExploreNightly },
     { name: 'Retention & token cleanup (A95)', run: retentionCleanupJob },
     { name: 'Metric views and table stats', run: (log) => metricsJob({ query, log }) },

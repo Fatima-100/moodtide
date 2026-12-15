@@ -36,10 +36,11 @@ export const FeedbackWidget: React.FC<{ page: string }> = ({ page }) => {
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Send feedback"
-        className="fixed bottom-24 right-4 z-30 flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-900/95 px-3.5 py-2 text-xs font-medium text-zinc-200 shadow-lg backdrop-blur hover:border-teal-400 hover:text-teal-300 transition"
+        title="Send feedback"
+        className="group fixed bottom-24 left-3 sm:bottom-20 sm:left-4 z-20 flex items-center gap-1.5 rounded-full border border-white/15 bg-zinc-900/90 px-2.5 py-2 text-xs font-medium text-zinc-200 shadow-lg backdrop-blur-md hover:border-teal-400 hover:text-teal-300 hover:px-3.5 transition-all duration-200"
       >
-        <MessageSquarePlus className="w-4 h-4 text-teal-400" />
-        <span>Feedback</span>
+        <MessageSquarePlus className="w-4 h-4 text-teal-400 shrink-0" />
+        <span className="max-w-0 overflow-hidden whitespace-nowrap group-hover:max-w-[70px] transition-all duration-200">Feedback</span>
       </button>
 
       <Modal open={open} onClose={() => setOpen(false)} title="Send Feedback">

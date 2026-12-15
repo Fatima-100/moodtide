@@ -1,5 +1,6 @@
 import { assessmentRouter } from './support-routing.js';
 import { chatRouter } from './support-chat.js';
+import { centralAiRouter } from './central-ai.js';
 // The Express app, without starting a server. index.js starts it; the tests (supertest) import it.
 import { config } from './config.js';
 import express from 'express';
@@ -88,6 +89,7 @@ app.use('/api/mood', requireAuth, voiceCheckinRouter);
 app.use('/api/playlists', requireAuth, promptPlaylistRouter);
 app.use('/api/wellbeing', requireAuth, assessmentRouter, wellbeingRouter);
 app.use('/api/support', requireAuth, chatRouter);
+app.use('/api/ai', requireAuth, centralAiRouter);
 app.use('/api/wellbeing', requireAuth, wellbeingSignalRouter);
 app.use('/api/feed', requireAuth, feedRouter);
 app.use('/api/me', requireAuth, languageProfileRouter);
