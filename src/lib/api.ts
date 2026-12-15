@@ -79,10 +79,14 @@ export const authApi = {
       method: 'POST',
       body: JSON.stringify({ email, password, stay_signed_in: staySignedIn, tz: browserTz() }),
     }),
-  register: (username: string, email: string, password: string) =>
+  register: (username: string, email: string, password: string, inviteCode?: string) =>
     request<{ token: string; user: any }>('/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ username, email, password, tz: browserTz() }),
+      body: JSON.stringify(
+        inviteCode?.trim()
+          ? { username, email, password, invite_code: inviteCode.trim(), tz: browserTz() }
+          : { username, email, password, tz: browserTz() },
+      ),
     }),
   forgotPassword: (email: string) =>
     request<{ ok: boolean; message: string }>('/auth/forgot-password', {
@@ -777,12 +781,20 @@ export const moodConversationApi = {
 };
 
 export interface PromptPlaylistResponse {
-  title: string;
+  title?: string;
   parsed_intent?: Record<string, any>;
-  ai_assisted: boolean;
-  playlist_id: string | null;
+  ai_assisted?: boolean;
+  playlist_id?: string | null;
   usage?: any;
-  songs: any[];
+  songs?: any[];
+  safety_triggered?: boolean;
+  route?: string;
+  reason_code?: string;
+  message?: string;
+  disclaimer?: string;
+  country?: string;
+  emergency_number?: string;
+  helplines?: Array<{ name: string; phone?: string | null; hours?: string; source_url?: string }>;
 }
 
 export const promptPlaylistApi = {

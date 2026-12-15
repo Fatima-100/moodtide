@@ -3,15 +3,32 @@ import { z } from 'zod';
 import { query } from './db.js';
 import { HttpError, wrap } from './util.js';
 import { getSafetyResources, isSafetyTriggered } from './safety.js';
+import { normalizeCrisisText } from './ai-provider.js';
 
 export const safetyFields = {
   safety: z.enum(['safe','unsure','unsafe']).optional(),
-  country: z.string().trim().regex(/^[a-z]{2}$|^INTL$/i).optional(),
+  country: z.string().trim().regex(/^[a-z]{2}(-[a-z]{2})?$|^INTL$/i).optional(),
 };
-export function safetyResponse({ safety, text = '', country = 'INTL' }) {
-  if (safety === 'unsafe' || isSafetyTriggered({text})) return getSafetyResources(country);
-  if (safety === 'unsure' || /can't go on|cannot go on|wish i could disappear|better off without me|not sure i.m safe/i.test(text)) {
-    return { ...getSafetyResources(country), route:'CLARIFY_SAFETY', reason_code:'UNCERTAIN_SAFETY',
+
+export function resolveUserCountry(explicitCountry, user = null) {
+  if (explicitCountry && String(explicitCountry).trim()) return String(explicitCountry).trim().toUpperCase();
+  const reg = String(user?.region_pref || '').toLowerCase();
+  const tz = String(user?.tz || '').toLowerCase();
+  if (reg === 'pakistani' || reg === 'punjabi' || tz.includes('karachi')) return 'PK';
+  if (reg === 'international') return 'INTL';
+  return 'PK';
+}
+
+export function safetyResponse({ safety, text = '', country = 'PK' }) {
+  const targetCountry = country || 'PK';
+  const clean = normalizeCrisisText(text);
+  if (safety === 'unsafe' || isSafetyTriggered({ text: clean })) return getSafetyResources(targetCountry);
+  if (
+    safety === 'unsure' ||
+    /\b(can'?t\s+go\s+on|cannot\s+go\s+on|wish\s+i\s+could\s+disappear|better\s+off\s+without\s+me|not\s+sure\s+i'?m\s+safe|don'?t\s+know\s+if\s+i'?m\s+safe|might\s+hurt\s+myself)\b/i.test(clean) ||
+    /(غائب\s+ہو\s+جانا|خود\s+کو\s+سنبھال\s+نہیں\s+پا)/.test(clean)
+  ) {
+    return { ...getSafetyResources(targetCountry), route:'CLARIFY_SAFETY', reason_code:'UNCERTAIN_SAFETY',
       message:'Are you in immediate danger or thinking about hurting yourself right now?',
       actions:['ANSWER_SAFETY','RESOURCES','TRUSTED_PERSON'] };
   }

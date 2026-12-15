@@ -65,6 +65,22 @@ export interface AdminReportRow {
   created_at: string;
 }
 
+export interface AdminSocialReportRow {
+  report_id: string;
+  reporter_id: string;
+  reporter_username: string;
+  target_type: 'playlist' | 'user' | 'inbox_item';
+  target_id: string;
+  reason: string;
+  note: string | null;
+  status: 'open' | 'resolved' | 'dismissed';
+  created_at: string;
+  playlist_name?: string | null;
+  playlist_is_public?: boolean | null;
+  playlist_is_hidden?: boolean | null;
+  playlist_report_count?: number | null;
+}
+
 export interface Phase2RankerRow {
   cohort: string;
   decisions: number;
@@ -137,6 +153,18 @@ export const adminApi = {
       method: 'PUT',
       body: { status },
     }),
+  socialReports: (status: 'open' | 'resolved' | 'dismissed' | 'all' = 'open') =>
+    api<{ total: number; reports: AdminSocialReportRow[] }>(
+      `/admin/social-reports?status=${encodeURIComponent(status)}`
+    ),
+  moderateSocialReport: (
+    id: string,
+    body: { status: 'resolved' | 'dismissed'; unhide_playlist?: boolean }
+  ) =>
+    api<{ report: AdminSocialReportRow; restored: boolean }>(
+      `/admin/social-reports/${encodeURIComponent(id)}`,
+      { method: 'PUT', body }
+    ),
   phase2Experiments: () => api<Phase2ExperimentsResponse>('/admin/experiments/phase2'),
   wordFilterList: () => api<WordFilterResponse>('/admin/word-filter'),
   wordFilterAdd: (word: string, lang: 'en' | 'ur' = 'en') =>

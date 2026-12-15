@@ -1367,4 +1367,41 @@ test.describe('MoodTide Phase 2 user journeys (B99)', () => {
     await page.setViewportSize({ width: 768, height: 1024 });
     await assertFitsWidth(768);
   });
+
+  test('19. Prompt safety card, reset-password deep link, and invite code field work cleanly (F01/F11/F12)', async ({ page }) => {
+    await setupApp(page, { startLoggedIn: true });
+    await page.route('**/api/playlists/from-prompt', (route) =>
+      route.fulfill({
+        status: 200,
+        json: {
+          safety_triggered: true,
+          country: 'PK',
+          emergency_number: '1122',
+          helplines: [{ name: 'Umang Pakistan', phone: '0311-7786264', hours: '24/7' }],
+          message: 'Support resources are right here whenever you need them.',
+          disclaimer: 'Supportive resources — not medical advice.',
+        },
+      })
+    );
+
+    await page.goto('/');
+    await dismissStartupQuiz(page);
+
+    const promptInput = page.getByPlaceholder(/Rainy evening in Lahore/i);
+    await promptInput.fill('I want to hurt myself tonight');
+    await page.getByRole('button', { name: /Generate mix/i }).click();
+
+    await expect(page.getByTestId('prompt-safety-card')).toBeVisible();
+    await expect(page.getByTestId('prompt-safety-card')).toContainText('1122');
+
+    // F11: deep link to /reset-password?token=... opens Reset password modal pre-filled
+    await setupApp(page, { startLoggedIn: false });
+    await page.goto('/reset-password?token=e2e_reset_tok');
+    await expect(page.getByPlaceholder('Paste reset token')).toHaveValue('e2e_reset_tok');
+
+    // F12: sign-up displays Invite code field
+    await page.getByRole('button', { name: 'Back to sign in' }).click();
+    await page.getByRole('button', { name: /Create an account/i }).click();
+    await expect(page.getByLabel('Invite code')).toBeVisible();
+  });
 });

@@ -9,9 +9,12 @@ import { COPY } from '../copy';
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
+  initialView?: ModalView;
+  initialResetToken?: string | null;
 }
 
-type ModalView = 'auth' | 'forgot' | 'reset';
+export type AuthModalView = 'auth' | 'forgot' | 'reset';
+type ModalView = AuthModalView;
 
 const STRENGTH_BAR_COLORS = [
   'bg-zinc-700',
@@ -21,23 +24,39 @@ const STRENGTH_BAR_COLORS = [
   'bg-teal-400',
 ];
 
-export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
+export const AuthModal: React.FC<AuthModalProps> = ({
+  isOpen,
+  onClose,
+  initialView = 'auth',
+  initialResetToken = null,
+}) => {
   const { login, register } = useApp();
   const { t } = useI18n();
 
-  const [view, setView] = useState<ModalView>('auth');
+  const [view, setView] = useState<ModalView>(initialView);
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [staySignedIn, setStaySignedIn] = useState(true);
-  const [resetToken, setResetToken] = useState('');
+  const [resetToken, setResetToken] = useState(initialResetToken || '');
   const [newPassword, setNewPassword] = useState('');
   const [noticeMsg, setNoticeMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [rateLimitSec, setRateLimitSec] = useState(0);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (initialResetToken) {
+      setView('reset');
+      setResetToken(initialResetToken);
+    } else {
+      setView(initialView);
+    }
+  }, [isOpen, initialView, initialResetToken]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -122,7 +141,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     setLoading(true);
     try {
       const ok = isSignUp
-        ? await register(username.trim(), email.trim(), password)
+        ? await register(username.trim(), email.trim(), password, inviteCode.trim() || undefined)
         : await login(email.trim(), password, staySignedIn);
       if (ok) onClose();
     } catch (err: any) {
@@ -275,6 +294,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                       placeholder={t('auth.usernamePlaceholder')}
                     />
                   </div>
+                </div>
+              )}
+
+              {isSignUp && (
+                <div>
+                  <label htmlFor="auth-invite-code" className="text-xs font-medium text-zinc-300 block mb-1">
+                    Invite code <span className="text-zinc-500">(optional unless beta invite is active)</span>
+                  </label>
+                  <input
+                    id="auth-invite-code"
+                    type="text"
+                    value={inviteCode}
+                    onChange={(e) => setInviteCode(e.target.value)}
+                    aria-label="Invite code"
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono text-zinc-200 outline-none focus:border-teal-400"
+                    placeholder="e.g. BETA-2026"
+                  />
                 </div>
               )}
 

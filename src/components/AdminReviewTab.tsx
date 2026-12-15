@@ -11,7 +11,7 @@ import {
   Upload,
   XCircle,
 } from 'lucide-react';
-import { adminApi, AdminReportRow, AdminUploadRow } from '../lib/adminApi';
+import { adminApi, AdminReportRow, AdminSocialReportRow, AdminUploadRow } from '../lib/adminApi';
 import { catalogApi } from '../lib/api';
 import { formatBytes } from '../lib/creator';
 import { Badge, Button, Skeleton } from './ui';
@@ -38,6 +38,7 @@ export const AdminReviewTab: React.FC = () => {
   const [uploadsTotal, setUploadsTotal] = useState(0);
   const [reports, setReports] = useState<AdminReportRow[]>([]);
   const [reportsTotal, setReportsTotal] = useState(0);
+  const [socialReports, setSocialReports] = useState<AdminSocialReportRow[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -62,14 +63,16 @@ export const AdminReviewTab: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [upRes, repRes] = await Promise.all([
+      const [upRes, repRes, socRes] = await Promise.all([
         adminApi.uploads(uploadStatus, 50, 0),
         adminApi.reports(reportStatus, 50, 0),
+        adminApi.socialReports(reportStatus).catch(() => ({ total: 0, reports: [] })),
       ]);
       setUploads(upRes.uploads || []);
       setUploadsTotal(upRes.total || 0);
       setReports(repRes.reports || []);
       setReportsTotal(repRes.total || 0);
+      setSocialReports(socRes.reports || []);
     } catch (err: any) {
       setError(err?.message || 'Failed to load moderation queue.');
     } finally {
@@ -533,6 +536,81 @@ export const AdminReviewTab: React.FC = () => {
                     </div>
                   );
                 })}
+              </div>
+            )}
+          </section>
+
+          {/* F05: Social & Playlist Reports Queue (with restore/unhide) */}
+          <section aria-labelledby="social-reports-heading" className="space-y-3 pt-2 border-t border-zinc-800/80">
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 text-teal-400" />
+              <h3 id="social-reports-heading" className="text-sm font-semibold text-white">
+                Social &amp; Playlist Reports
+              </h3>
+              <Badge tone="neutral">{socialReports.length}</Badge>
+            </div>
+
+            {socialReports.length === 0 ? (
+              <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-4 text-xs text-zinc-400">
+                No {reportStatus === 'all' ? '' : `${reportStatus} `}social or playlist reports.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {socialReports.map((sr) => (
+                  <div
+                    key={sr.report_id}
+                    className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-white truncate">
+                          {sr.playlist_name || `${sr.target_type}: ${sr.target_id}`}
+                        </span>
+                        <Badge tone={sr.status === 'open' ? 'amber' : 'neutral'}>{sr.status}</Badge>
+                        {sr.playlist_is_hidden && <Badge tone="rose">Hidden</Badge>}
+                      </div>
+                      <p className="text-xs text-zinc-400">
+                        Reason: <span className="text-zinc-200">{sr.reason}</span> · Reporter @{sr.reporter_username}
+                        {sr.note ? ` · "${sr.note}"` : ''}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2 shrink-0">
+                      {(sr.status === 'open' || sr.playlist_is_hidden) && (
+                        <>
+                          {sr.playlist_is_hidden && (
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              onClick={async () => {
+                                await adminApi.moderateSocialReport(sr.report_id, {
+                                  status: 'dismissed',
+                                  unhide_playlist: true,
+                                });
+                                addToast({ type: 'success', title: 'Playlist restored', message: 'Hidden flag cleared.' });
+                                void loadAll();
+                              }}
+                            >
+                              Dismiss &amp; Unhide
+                            </Button>
+                          )}
+                          {sr.status === 'open' && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={async () => {
+                                await adminApi.moderateSocialReport(sr.report_id, { status: 'resolved' });
+                                addToast({ type: 'info', title: 'Report resolved', message: 'Social report marked as resolved.' });
+                                void loadAll();
+                              }}
+                            >
+                              Resolve
+                            </Button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </section>

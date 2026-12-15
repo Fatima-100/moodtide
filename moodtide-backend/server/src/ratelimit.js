@@ -2,8 +2,16 @@
    Location: moodtide-backend/server/src/ratelimit.js */
 import rateLimit from 'express-rate-limit';
 
-// Detect whether we are running tests (NODE_ENV === 'test' or under node:test runner)
-const isTest = process.env.NODE_ENV === 'test' || process.argv.some((arg) => arg.includes('test'));
+// Detect whether we are running tests (NODE_ENV === 'test' or node --test runner).
+// Avoid scanning script file paths (process.argv) so production deploy paths containing "test" never bypass limits.
+export function isTestRuntime(env = process.env, execArgv = process.execArgv) {
+  return (
+    env.NODE_ENV === 'test' ||
+    Boolean(env.NODE_TEST_CONTEXT) ||
+    (Array.isArray(execArgv) && execArgv.includes('--test'))
+  );
+}
+const isTest = isTestRuntime();
 
 // A43: for load tests only. One computer sending 50 users' traffic looks like one IP, so the limits would block
 // the test at once. Set RATE_LIMIT_DISABLED=true on the server for the length of the test, then REMOVE it.
@@ -37,9 +45,26 @@ export const apiLimiter = rateLimit({
   limit: 300,                // 300 requests per window
   standardHeaders: true,
   legacyHeaders: false,
-  skip: () => isTest || loadTestMode,
+  skip: (req) => isTest || loadTestMode || req.path.startsWith('/rooms'),
   message: {
     error: 'Too many requests from this IP, please try again after 15 minutes.',
+    code: 'RATE_LIMIT_EXCEEDED',
+  },
+  validate: { trustProxy: false },
+});
+
+/**
+ * F09: Dedicated higher-ceiling limiter for active Listening Room polling/sync
+ * so rooms remain open smoothly for 30+ minutes without hitting the general API cap.
+ */
+export const roomLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 1200,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => isTest || loadTestMode,
+  message: {
+    error: 'Room sync rate limit reached — retrying momentarily.',
     code: 'RATE_LIMIT_EXCEEDED',
   },
   validate: { trustProxy: false },

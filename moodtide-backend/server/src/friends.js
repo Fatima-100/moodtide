@@ -168,6 +168,7 @@ friendsRouter.get('/', wrap(async (req, res) => {
 friendsRouter.delete('/:id', wrap(async (req, res) => {
   const me = req.user.id;
   const target = req.params.id;
+  if (target === me) throw new HttpError(400, 'Cannot remove yourself as a friend');
   const rows = await query(
     `DELETE FROM friendships
      WHERE (friendship_id = @t OR requester_id = @t OR addressee_id = @t)
@@ -248,6 +249,29 @@ blocksRouter.post('/', wrap(async (req, res) => {
     await query(
       `DELETE FROM inbox_items
        WHERE (sender_id = @me AND recipient_id = @t) OR (sender_id = @t AND recipient_id = @me)`,
+      { me, t: target }, tx
+    );
+    // F03: Also revoke Mood Buddies, collaborative playlist editors, and active Listening Room membership
+    await query(
+      `DELETE FROM mood_buddies WHERE user_a = LEAST(@me, @t) AND user_b = GREATEST(@me, @t)`,
+      { me, t: target }, tx
+    );
+    await query(
+      `DELETE FROM playlist_collaborators
+       WHERE (user_id = @t AND playlist_id IN (SELECT playlist_id FROM playlists WHERE user_id = @me))
+          OR (user_id = @me AND playlist_id IN (SELECT playlist_id FROM playlists WHERE user_id = @t))`,
+      { me, t: target }, tx
+    );
+    await query(
+      `UPDATE listening_rooms
+       SET members = COALESCE((SELECT jsonb_agg(m) FROM jsonb_array_elements_text(members) AS m WHERE m <> @t), '[]'::jsonb)
+       WHERE host_user_id = @me AND is_active = true AND members ? @t`,
+      { me, t: target }, tx
+    );
+    await query(
+      `UPDATE listening_rooms
+       SET members = COALESCE((SELECT jsonb_agg(m) FROM jsonb_array_elements_text(members) AS m WHERE m <> @me), '[]'::jsonb)
+       WHERE host_user_id = @t AND is_active = true AND members ? @me`,
       { me, t: target }, tx
     );
   });

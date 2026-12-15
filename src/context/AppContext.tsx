@@ -29,7 +29,7 @@ interface AppContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (email: string, password: string, staySignedIn?: boolean) => Promise<boolean>;
-  register: (username: string, email: string, password: string) => Promise<boolean>;
+  register: (username: string, email: string, password: string, inviteCode?: string) => Promise<boolean>;
   logout: () => Promise<void>;
   // Playback
   currentSong: any | null;
@@ -220,9 +220,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const register = async (username: string, email: string, password: string) => {
+  const register = async (username: string, email: string, password: string, inviteCode?: string) => {
     try {
-      const { token, user } = await authApi.register(username, email, password);
+      const { token, user } = await authApi.register(username, email, password, inviteCode);
       setToken(token);
       setCurrentUser(user);
       await loadUserData();
