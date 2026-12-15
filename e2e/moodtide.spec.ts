@@ -846,19 +846,24 @@ async function dismissStartupQuiz(page: Page) {
 }
 
 test.describe('MoodTide core user journeys (B48)', () => {
-  test('0. startup mood quiz opens on load, dismisses cleanly, and reopens on reload', async ({ page }) => {
+  test('0. startup mood quiz opens once per session without stacked tour, stays closed on reload (U01/U03)', async ({ page }) => {
     await setupApp(page, { startLoggedIn: true });
     await page.goto('/');
 
+    // U01: only one popup visible (no welcome tour stacked on top)
+    await expect(page.getByRole('dialog')).toHaveCount(1);
     const dialog = page.getByRole('dialog', { name: /How are you feeling/i });
     await expect(dialog).toBeVisible();
     await dismissStartupQuiz(page);
     await expect(dialog).toHaveCount(0);
 
+    // U03: reload within same session does not re-open startup quiz
     await page.reload();
-    await expect(dialog).toBeVisible();
-    await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
+
+    // Still reachable anytime from Mood Quiz tab
+    await page.getByRole('button', { name: 'Mood Quiz' }).first().click();
+    await expect(page).toHaveURL(/\/mood-quiz$/);
   });
 
   test('1. register and login', async ({ page }) => {
@@ -874,7 +879,6 @@ test.describe('MoodTide core user journeys (B48)', () => {
     await signUpDialog.getByPlaceholder('you@example.com').fill('zara@example.com');
     await signUpDialog.getByPlaceholder('••••••••').fill('secret123');
     await signUpDialog.getByRole('button', { name: 'Create account' }).click();
-    await dismissStartupQuiz(page);
 
     const accountBtn = page.getByRole('button', { name: 'Account menu' });
     await expect(accountBtn).toContainText('zara_test');
@@ -893,7 +897,6 @@ test.describe('MoodTide core user journeys (B48)', () => {
     await loginDialog.getByPlaceholder('you@example.com').fill('zara@example.com');
     await loginDialog.getByPlaceholder('••••••••').fill('secret123');
     await loginDialog.getByRole('button', { name: 'Sign In', exact: true }).click();
-    await dismissStartupQuiz(page);
 
     await expect(page.getByRole('button', { name: 'Account menu' })).toContainText('zara_test');
   });
@@ -1336,7 +1339,6 @@ test.describe('MoodTide Phase 2 user journeys (B99)', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto('/');
-    await dismissStartupQuiz(page);
 
     await page.getByRole('link', { name: 'Skip to main content' }).focus();
     await page.keyboard.press('Tab');
@@ -1403,5 +1405,52 @@ test.describe('MoodTide Phase 2 user journeys (B99)', () => {
     await page.getByRole('button', { name: 'Back to sign in' }).click();
     await page.getByRole('button', { name: /Create an account/i }).click();
     await expect(page.getByLabel('Invite code')).toBeVisible();
+  });
+
+  test('20. Per-page URL routing, Browse persistence, desktop More menu, and 360px/390px phone layout (U05/U06/U07/U08/U10)', async ({ page }) => {
+    await setupApp(page, { startLoggedIn: true });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/');
+    await dismissStartupQuiz(page);
+
+    // U08: desktop nav has no scroll arrows and More menu opens cleanly
+    await expect(page.getByRole('button', { name: 'Slide navigation left' })).toHaveCount(0);
+    await page.getByTestId('nav-more-btn').click();
+    await expect(page.getByRole('menu', { name: 'More pages' })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // U05 + U06: navigate to Browse, enter search text, switch to Playlists, then Back restores /browse + search text
+    await page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('button', { name: 'Browse' }).click();
+    await expect(page).toHaveURL(/\/browse$/);
+    const browseSearch = page.getByLabel('Search songs, artists, or lyrics');
+    await browseSearch.fill('calm');
+
+    await page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('button', { name: 'Playlists' }).click();
+    await expect(page).toHaveURL(/\/playlists$/);
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/browse$/);
+    await expect(page.getByLabel('Search songs, artists, or lyrics')).toHaveValue('calm');
+
+    // Reload stays on /browse
+    await page.reload();
+    await expect(page).toHaveURL(/\/browse$/);
+
+    // U07 + U10: 360px and 390px phone checks (bottom bar visible, zero clipping on account button and energy slider)
+    for (const width of [360, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto('/');
+      await expect(page.getByTestId('mobile-bottom-nav')).toBeVisible();
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
+
+      const acctBox = await page.getByRole('button', { name: 'Account menu' }).boundingBox();
+      expect(acctBox).not.toBeNull();
+      expect((acctBox?.x || 0) + (acctBox?.width || 0)).toBeLessThanOrEqual(width);
+
+      const sliderBox = await page.locator('#energy').boundingBox();
+      expect(sliderBox).not.toBeNull();
+      expect((sliderBox?.x || 0) + (sliderBox?.width || 0)).toBeLessThanOrEqual(width);
+    }
   });
 });

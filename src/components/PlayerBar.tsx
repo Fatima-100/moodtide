@@ -171,7 +171,7 @@ export const PlayerBar: React.FC = () => {
   };
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-40 bg-zinc-950/95 border-t border-zinc-800/80 backdrop-blur-xl shadow-2xl px-4 pt-3 safe-bottom">
+    <div className="fixed bottom-14 lg:bottom-0 left-0 right-0 z-40 bg-zinc-950/95 border-t border-zinc-800/80 backdrop-blur-xl shadow-2xl px-4 pt-3 safe-bottom">
       {upNext?.next_song && (
         <UpNextCard
           compact

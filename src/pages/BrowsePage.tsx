@@ -22,6 +22,12 @@ import { AddToPlaylistButton } from '../components/AddToPlaylistButton';
 import { CoverArt } from '../components/CoverArt';
 import { GoalSelector } from '../components/GoalSelector';
 import { BrowseCustomizeView, type BrowseSelection } from '../components/BrowseCustomizeView';
+import {
+  clearBrowseCache,
+  getBrowseCache,
+  setBrowseCache,
+  updateBrowseScroll,
+} from '../lib/browseCache';
 import { ReasonChip, SkeletonCard } from '../components/ui';
 import {
   Search,
@@ -52,20 +58,24 @@ export const BrowsePage: React.FC = () => {
     addToast,
   } = useApp();
 
+  const initialCacheRef = useRef(getBrowseCache());
+  const initialCache = initialCacheRef.current;
+
   // B106: 4 shelves above the For You feed
-  const [shelves, setShelves] = useState<BrowseShelf[]>([]);
+  const [shelves, setShelves] = useState<BrowseShelf[]>(() => initialCache?.shelves || []);
   const [shelvesLoading, setShelvesLoading] = useState(false);
   const [boostedIds, setBoostedIds] = useState<Set<string>>(() => new Set());
   const [feedbackBusy, setFeedbackBusy] = useState<string | null>(null);
 
   // B107: Endless "For You" feed with zero repeats per session
-  const [feedItems, setFeedItems] = useState<FeedItem[]>([]);
-  const [feedCursor, setFeedCursor] = useState<string | null>(null);
-  const [feedHasMore, setFeedHasMore] = useState(false);
+  const [feedItems, setFeedItems] = useState<FeedItem[]>(() => initialCache?.feedItems || []);
+  const [feedCursor, setFeedCursor] = useState<string | null>(() => initialCache?.feedCursor ?? null);
+  const [feedHasMore, setFeedHasMore] = useState<boolean>(() => Boolean(initialCache?.feedHasMore));
   const [feedLoading, setFeedLoading] = useState(false);
   const [feedLoadingMore, setFeedLoadingMore] = useState(false);
-  const shownIdsRef = useRef<Set<string>>(new Set());
+  const shownIdsRef = useRef<Set<string>>(new Set(initialCache?.shownIds || []));
   const triggerSentinelRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   // B108: Touch pull-to-refresh state
   const touchStartYRef = useRef<number | null>(null);
@@ -78,33 +88,51 @@ export const BrowsePage: React.FC = () => {
   const scrollLoggedRef = useRef<Set<string>>(new Set());
 
   // B111: "Show everything" language hold-back switch
-  const [showEverything, setShowEverything] = useState(false);
+  const [showEverything, setShowEverything] = useState<boolean>(() => Boolean(initialCache?.showEverything));
   const [toggleBusy, setToggleBusy] = useState(false);
 
   // Customize Selection page state (Category, Old/New, Singer -> 50% habits+selection / 50% similar-vibe different)
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [artistsList, setArtistsList] = useState<Array<{ artist_id: string; name: string; song_count?: number }>>([]);
   const [genresList, setGenresList] = useState<Array<{ genre_id: string; name: string }>>([]);
-  const [selection, setSelection] = useState<BrowseSelection>({
-    genreId: null,
-    genreName: null,
-    artistId: null,
-    artistName: null,
-    era: 'all',
-    imageUrl: null,
-    gradient: undefined,
-  });
+  const [selection, setSelection] = useState<BrowseSelection>(
+    () =>
+      initialCache?.selection || {
+        genreId: null,
+        genreName: null,
+        artistId: null,
+        artistName: null,
+        era: 'all',
+        imageUrl: null,
+        gradient: undefined,
+      }
+  );
   const selectedArtistId = selection.artistId;
   const selectedGenreId = selection.genreId;
   const selectedEra = selection.era;
   const hasActiveFilter = Boolean(selectedArtistId || selectedGenreId || selectedEra !== 'all');
+  const currentCacheKey = `${isAuthenticated ? '1' : '0'}|${currentMood}|${listeningGoal || ''}|${selectedArtistId || ''}|${selectedGenreId || ''}|${selectedEra}`;
 
   // YouTube-style smart search (songs, artists, moods, or any line of lyrics)
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<any[]>([]);
+  const [searchQuery, setSearchQuery] = useState(() => initialCache?.searchQuery || '');
+  const [searchResults, setSearchResults] = useState<any[]>(() => initialCache?.searchResults || []);
   const [searching, setSearching] = useState(false);
-  const [recognizedSong, setRecognizedSong] = useState<{ title: string; artist: string } | null>(null);
-  const [autoImportedCount, setAutoImportedCount] = useState(0);
+  const [recognizedSong, setRecognizedSong] = useState<{ title: string; artist: string } | null>(
+    () => initialCache?.recognizedSong ?? null
+  );
+  const [autoImportedCount, setAutoImportedCount] = useState(() => initialCache?.autoImportedCount || 0);
+  const skipNextResetRef = useRef<boolean>(
+    Boolean(
+      initialCache &&
+        initialCache.key === currentCacheKey &&
+        (initialCache.feedItems.length > 0 || initialCache.shelves.length > 0 || initialCache.searchQuery.trim().length > 0)
+    )
+  );
+  const restoredSearchRef = useRef<string | null>(
+    initialCache?.key === currentCacheKey && initialCache.searchQuery.trim() && initialCache.searchResults.length > 0
+      ? initialCache.searchQuery.trim()
+      : null
+  );
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
     if (typeof window === 'undefined') return [];
     try {
@@ -202,11 +230,22 @@ export const BrowsePage: React.FC = () => {
     });
   }, []);
 
-  // Initial load: shelves, endless feed, language profile, and habit consent flag
+  // Initial load (skip wiping state when restoring cached Browse session, U06)
   useEffect(() => {
-    void loadShelves();
-    void loadFeedPage({ reset: true });
-    if (!isAuthenticated) return;
+    const restored = skipNextResetRef.current && initialCacheRef.current?.key === currentCacheKey;
+    if (restored) {
+      skipNextResetRef.current = false;
+      const y = initialCacheRef.current?.scrollY || 0;
+      if (y > 0 && typeof window !== 'undefined') {
+        window.requestAnimationFrame(() => window.scrollTo(0, y));
+      }
+      if (!isAuthenticated) return;
+    } else {
+      skipNextResetRef.current = false;
+      void loadShelves();
+      void loadFeedPage({ reset: true });
+      if (!isAuthenticated) return;
+    }
     languageProfileApi
       .get()
       .then((lp) => setShowEverything(Boolean(lp.show_everything)))
@@ -215,7 +254,54 @@ export const BrowsePage: React.FC = () => {
       .get()
       .then((h) => setHabitsEnabled(Boolean(h.habit_learning_enabled)))
       .catch(() => {});
-  }, [isAuthenticated, currentMood, loadShelves, loadFeedPage]);
+  }, [isAuthenticated, currentMood, currentCacheKey, loadShelves, loadFeedPage]);
+
+  // U06: Persist Browse state in memory across tab switches & record scrollY
+  useEffect(() => {
+    setBrowseCache({
+      key: currentCacheKey,
+      searchQuery,
+      searchResults,
+      recognizedSong,
+      autoImportedCount,
+      selection,
+      feedItems,
+      feedCursor,
+      feedHasMore,
+      shelves,
+      showEverything,
+      scrollY: typeof window !== 'undefined' ? window.scrollY : 0,
+      shownIds: Array.from(shownIdsRef.current),
+    });
+  }, [
+    currentCacheKey,
+    searchQuery,
+    searchResults,
+    recognizedSong,
+    autoImportedCount,
+    selection,
+    feedItems,
+    feedCursor,
+    feedHasMore,
+    shelves,
+    showEverything,
+  ]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onScroll = () => updateBrowseScroll(window.scrollY);
+    const onFocusSearch = () => {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('moodtide:focus-browse-search', onFocusSearch);
+    return () => {
+      updateBrowseScroll(window.scrollY);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('moodtide:focus-browse-search', onFocusSearch);
+    };
+  }, []);
 
   // B110: Re-fetch shelves right after a play ends
   useEffect(() => {
@@ -282,6 +368,7 @@ export const BrowsePage: React.FC = () => {
   const runSmartSearch = useCallback(async (raw: string, recordHistory = false) => {
     const q = raw.trim();
     if (!q) {
+      restoredSearchRef.current = null;
       setSearchResults([]);
       setRecognizedSong(null);
       setAutoImportedCount(0);
@@ -315,9 +402,14 @@ export const BrowsePage: React.FC = () => {
   useEffect(() => {
     const q = searchQuery.trim();
     if (!q) {
+      restoredSearchRef.current = null;
       setSearchResults([]);
       setRecognizedSong(null);
       setAutoImportedCount(0);
+      return;
+    }
+    if (restoredSearchRef.current === q) {
+      restoredSearchRef.current = null;
       return;
     }
     const id = window.setTimeout(() => {
@@ -340,6 +432,7 @@ export const BrowsePage: React.FC = () => {
           ? 'International English songs are now shown at full weight.'
           : 'Prioritising your local listening languages.',
       });
+      clearBrowseCache();
       await Promise.all([loadShelves(), loadFeedPage({ reset: true })]);
     } catch {
       addToast({ type: 'error', title: 'Update failed', message: 'Could not save language setting.' });
@@ -349,6 +442,7 @@ export const BrowsePage: React.FC = () => {
   };
 
   const handleRefreshAll = async () => {
+    clearBrowseCache();
     await Promise.all([loadShelves(), loadFeedPage({ reset: true })]);
   };
 
@@ -522,6 +616,7 @@ export const BrowsePage: React.FC = () => {
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
+                ref={searchInputRef}
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}

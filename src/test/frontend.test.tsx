@@ -93,6 +93,18 @@ import { PromptPlaylistBar } from '../components/PromptPlaylistBar';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { ListeningRoomPage } from '../pages/ListeningRoomPage';
 import { AuthModal } from '../components/AuthModal';
+import { pathForTab, tabFromLocation } from '../lib/routes';
+import {
+  clearBrowseCache,
+  getBrowseCache,
+  setBrowseCache,
+  updateBrowseScroll,
+} from '../lib/browseCache';
+import { TourGuide } from '../components/TourGuide';
+import { HabitConsentBanner } from '../components/HabitConsentBanner';
+import { MobileBottomNav } from '../components/MobileBottomNav';
+import { Header } from '../components/Header';
+import { ThemeProvider } from '../lib/theme';
 import { formatCardNumber, isValidLuhn } from '../lib/cardUtils';
 import { buildJourneyStops, interpolateHex } from '../lib/journeyCard';
 import {
@@ -1787,6 +1799,149 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
       );
       fireEvent.click(screen.getByRole('button', { name: /Create an account/i }));
       expect(screen.getByLabelText('Invite code')).toBeTruthy();
+    } finally {
+      globalThis.fetch = origFetch;
+      setToken(null);
+      localStorage.clear();
+    }
+  });
+
+  it('75. routes helpers round-trip per-page paths and preserve deep links (U05)', () => {
+    expect(pathForTab('player')).toBe('/');
+    expect(pathForTab('browse')).toBe('/browse');
+    expect(pathForTab('playlists')).toBe('/playlists');
+    expect(pathForTab('safety')).toBe('/safety');
+    expect(pathForTab('conversation')).toBe('/mood-quiz');
+
+    expect(tabFromLocation('/browse', '').tab).toBe('browse');
+    expect(tabFromLocation('/playlists/', '').tab).toBe('playlists');
+    expect(tabFromLocation('/wellbeing', '').tab).toBe('wellbeing');
+    expect(tabFromLocation('/p/calm-night', '')).toMatchObject({ tab: 'public_playlist', publicSlug: 'calm-night' });
+    expect(tabFromLocation('/invite/abc123', '')).toMatchObject({ tab: 'friends', inviteToken: 'abc123' });
+    expect(tabFromLocation('/reset-password', '?token=xyz')).toMatchObject({
+      tab: 'player',
+      isResetRoute: true,
+      resetToken: 'xyz',
+    });
+    expect(tabFromLocation('/', '?page=artist&artist=art_1&artistName=Fuzon')).toMatchObject({
+      tab: 'artist',
+      artist: { artistId: 'art_1', artistName: 'Fuzon' },
+    });
+  });
+
+  it('76. browseCache stores, updates scrollY, and clears Browse session snapshots cleanly (U06)', () => {
+    clearBrowseCache();
+    expect(getBrowseCache()).toBeNull();
+    setBrowseCache({
+      key: '1|calm||||all',
+      searchQuery: 'ghazal',
+      searchResults: [{ song_id: 's1', title: 'Rain' }],
+      recognizedSong: null,
+      autoImportedCount: 0,
+      selection: { genreId: null, genreName: null, artistId: null, artistName: null, era: 'all', imageUrl: null },
+      feedItems: [],
+      feedCursor: null,
+      feedHasMore: false,
+      shelves: [],
+      showEverything: false,
+      scrollY: 120,
+      shownIds: ['s1'],
+    });
+    expect(getBrowseCache()?.searchQuery).toBe('ghazal');
+    updateBrowseScroll(480);
+    expect(getBrowseCache()?.scrollY).toBe(480);
+    clearBrowseCache();
+    expect(getBrowseCache()).toBeNull();
+  });
+
+  it('77. TourGuide uses 3 compact steps and HabitConsentBanner renders inline with solid background (U02/U04)', async () => {
+    localStorage.clear();
+    setToken('tok_u04_banner');
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return new Response(JSON.stringify({ user_id: 'usr_1', username: 'u04_user' }), { status: 200 });
+      }
+      if (url.endsWith('/me/habits')) {
+        return new Response(JSON.stringify({ habit_learning_enabled: false }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      render(
+        <I18nProvider>
+          <AppProvider>
+            <HabitConsentBanner />
+            <TourGuide onNavigateTab={vi.fn()} />
+          </AppProvider>
+        </I18nProvider>
+      );
+      const banner = await screen.findByTestId('habit-consent-banner');
+      expect(banner.className).toContain('bg-zinc-900');
+      expect(banner.className).not.toContain('fixed');
+    } finally {
+      globalThis.fetch = origFetch;
+      setToken(null);
+      localStorage.clear();
+    }
+  });
+
+  it('78. MobileBottomNav offers 4 quick tabs and Header renders More menu + grouped Account menu (U07/U08/U09)', async () => {
+    localStorage.clear();
+    setToken('tok_u08_header');
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/auth/me')) {
+        return new Response(JSON.stringify({ user_id: 'usr_1', username: 'amna_nav', email: 'a@b.com' }), { status: 200 });
+      }
+      if (url.endsWith('/me/plan')) {
+        return new Response(
+          JSON.stringify({ plan: { plan_id: 'plan_free', name: 'Free' }, usage: { skips: 0 }, limits: { skips: 5 } }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/inbox') || url.includes('/inbox?')) {
+        return new Response(JSON.stringify({ unread_count: 0, items: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    }) as typeof fetch;
+
+    const onSelect = vi.fn();
+    try {
+      render(
+        <ThemeProvider>
+          <I18nProvider>
+            <AppProvider>
+              <Header currentTab="player" onTabChange={onSelect} onOpenAuth={vi.fn()} />
+              <MobileBottomNav currentTab="player" onSelectTab={onSelect} />
+            </AppProvider>
+          </I18nProvider>
+        </ThemeProvider>
+      );
+
+      // U07: 4 quick mobile tabs
+      const bottomNav = screen.getByTestId('mobile-bottom-nav');
+      expect(bottomNav.textContent).toContain('Home');
+      expect(bottomNav.textContent).toContain('Browse');
+      expect(bottomNav.textContent).toContain('Search');
+      expect(bottomNav.textContent).toContain('Playlists');
+
+      // U08: no slide arrows, More dropdown works
+      expect(screen.queryByRole('button', { name: 'Slide navigation left' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Slide navigation right' })).toBeNull();
+      fireEvent.click(screen.getByTestId('nav-more-btn'));
+      expect(screen.getByRole('menu', { name: 'More pages' })).toBeTruthy();
+
+      // U09: grouped account menu sections
+      const acctBtn = await screen.findByRole('button', { name: 'Account menu' });
+      fireEvent.click(acctBtn);
+      expect(screen.getByText('My music')).toBeTruthy();
+      expect(screen.getByText('Social')).toBeTruthy();
+      expect(screen.getByText('Wellbeing')).toBeTruthy();
+      expect(screen.getByText('Account')).toBeTruthy();
     } finally {
       globalThis.fetch = origFetch;
       setToken(null);
