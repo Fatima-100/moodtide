@@ -6,7 +6,7 @@ import { Modal, Button } from './ui';
 
 /** Floating tester feedback button + modal (task B20). */
 export const FeedbackWidget: React.FC<{ page: string }> = ({ page }) => {
-  const { isAuthenticated, addToast } = useApp();
+  const { isAuthenticated, currentSong, addToast } = useApp();
   const [open, setOpen] = useState(false);
   const [rating, setRating] = useState(5);
   const [text, setText] = useState('');
@@ -36,7 +36,7 @@ export const FeedbackWidget: React.FC<{ page: string }> = ({ page }) => {
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Send feedback"
-        className="fixed bottom-24 right-4 z-30 flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-900/95 px-3.5 py-2 text-xs font-medium text-zinc-200 shadow-lg backdrop-blur hover:border-teal-400 hover:text-teal-300 transition"
+        className={`fixed ${currentSong ? 'bottom-36 lg:bottom-24' : 'bottom-20 lg:bottom-6'} right-4 z-30 flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-900/95 px-3.5 py-2 text-xs font-medium text-zinc-200 shadow-lg backdrop-blur hover:border-teal-400 hover:text-teal-300 transition`}
       >
         <MessageSquarePlus className="w-4 h-4 text-teal-400" />
         <span>Feedback</span>
