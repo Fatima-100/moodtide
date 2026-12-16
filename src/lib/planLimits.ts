@@ -4,6 +4,18 @@
  */
 export type LimitMetric = 'skips' | 'refreshes' | 'journeys' | 'playlists';
 
+// CR17: Class Mood Room daily hosting allowance (Free: 1/day, Premium: unlimited)
+export const CLASS_ROOM_PLAN_LIMITS = {
+  metric: 'class_rooms_per_day' as const,
+  freeDailyLimit: 1,
+  premiumDailyLimit: null as number | null,
+};
+
+export function formatClassRoomLimit(used: number, isPremium: boolean): string {
+  if (isPremium) return 'Unlimited class rooms today';
+  return `${used} of ${CLASS_ROOM_PLAN_LIMITS.freeDailyLimit} class room today`;
+}
+
 export interface PlanUsage {
   metric: LimitMetric;
   used: number;

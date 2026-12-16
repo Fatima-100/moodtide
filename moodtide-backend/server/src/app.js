@@ -1,6 +1,7 @@
 import { assessmentRouter } from './support-routing.js';
 import { chatRouter } from './support-chat.js';
 import { centralAiRouter } from './central-ai.js';
+import { classRoomsRouter } from './class-rooms.js';
 // The Express app, without starting a server. index.js starts it; the tests (supertest) import it.
 import { config } from './config.js';
 import express from 'express';
@@ -10,7 +11,7 @@ import { authRouter, requireAuth } from './auth.js';
 import { api, admin } from './routes.js';
 import { dbHealth } from './health.js';
 import { requestLogger, errorLine } from './logger.js';
-import { authLimiter, apiLimiter, roomLimiter } from './ratelimit.js';
+import { authLimiter, apiLimiter, roomLimiter, classRoomLimiter } from './ratelimit.js';
 import { onboardingRouter } from './onboarding.js';
 import { profileRouter } from './profile.js';
 import { homeRouter } from './home.js';
@@ -116,6 +117,7 @@ app.use('/api/admin/word-filter', requireAuth, wordFilterAdminRouter);
 app.use('/api/admin', requireAuth, adminPhase2Router);
 app.use('/api/buddies', requireAuth, buddiesRouter);
 app.use('/api/rooms', roomLimiter, requireAuth, roomsRouter);
+app.use('/api/class-rooms', classRoomLimiter, classRoomsRouter);
 app.use('/api/creator', requireAuth, creatorRouter);
 app.use('/api', api);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));

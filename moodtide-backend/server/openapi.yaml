@@ -6102,6 +6102,270 @@ paths:
                 latest_suggestions: []
         "403":
           $ref: "#/components/responses/AdminOnly"
+  /api/class-rooms:
+    post:
+      tags:
+        - Class Mood Room
+      summary: Create a 90-minute Class Mood Room (host)
+      operationId: createClassRoom
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            example:
+              max_guests: 60
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                room_id: crm_abc123
+                code: K7P4M9
+                join_path: /join/K7P4M9
+                status: open
+                max_guests: 60
+                expires_at: 2026-12-15T18:30:00.000Z
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/LimitReached"
+  /api/class-rooms/code/{code}:
+    get:
+      tags:
+        - Class Mood Room
+      summary: Public Class Mood Room status by 6-char code
+      operationId: getClassRoomByCode
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                room_id: crm_abc123
+                code: K7P4M9
+                status: open
+                max_guests: 60
+                vote_count: 5
+                waiting_for_more: false
+                expires_at: 2026-12-15T18:30:00.000Z
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/class-rooms/code/{code}/join:
+    post:
+      tags:
+        - Class Mood Room
+      summary: Join an open Class Mood Room anonymously and get a 2h guest token
+      operationId: joinClassRoomByCode
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "201":
+          description: Joined
+          content:
+            application/json:
+              example:
+                room_id: crm_abc123
+                code: K7P4M9
+                guest_id: gst_xyz789
+                guest_name: Calm Otter
+                guest_token: example_guest_jwt_placeholder
+                expires_at: 2026-12-15T18:30:00.000Z
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/class-rooms/{id}/vote:
+    post:
+      tags:
+        - Class Mood Room
+      summary: Submit or update anonymous guest mood vote (1 per 2s)
+      operationId: voteClassRoom
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              mood: calm
+              energy: 65
+              emoji: "🌊"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                guest_id: gst_xyz789
+                room_id: crm_abc123
+                vote_count: 4
+                waiting_for_more: false
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/class-rooms/{id}/state:
+    get:
+      tags:
+        - Class Mood Room
+      summary: Get live Class Mood Room aggregate state and group blend (ETag supported)
+      operationId: getClassRoomState
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                room_id: crm_abc123
+                code: K7P4M9
+                status: open
+                max_guests: 60
+                vote_count: 4
+                waiting_for_more: false
+                blend:
+                  mood: calm
+                  avg_energy: 62
+                  class_satisfaction: 88
+                recommended_songs: []
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/class-rooms/{id}/events:
+    get:
+      tags:
+        - Class Mood Room
+      summary: Subscribe to Server-Sent Events (SSE) for Class Mood Room updates
+      operationId: streamClassRoomEvents
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: SSE event stream
+          content:
+            text/event-stream:
+              example: "event: state\ndata: {\"room_id\":\"crm_abc123\",\"vote_count\":4}\n\n"
+            application/json:
+              example:
+                event: state
+                room_id: crm_abc123
+                vote_count: 4
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/class-rooms/{id}/lock:
+    post:
+      tags:
+        - Class Mood Room
+      summary: Lock or unlock a Class Mood Room (host only)
+      operationId: lockClassRoom
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              locked: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                status: locked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/class-rooms/{id}/guests/{guestId}:
+    delete:
+      tags:
+        - Class Mood Room
+      summary: Remove a guest and revoke their vote/token (host only)
+      operationId: removeClassRoomGuest
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: guestId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                removed_guest_id: gst_xyz789
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/class-rooms/{id}/end:
+    post:
+      tags:
+        - Class Mood Room
+      summary: End a Class Mood Room and invalidate its code (host only)
+      operationId: endClassRoom
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                room_id: crm_abc123
+                status: ended
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 components:
   securitySchemes:
     bearerAuth:
