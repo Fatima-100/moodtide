@@ -3,7 +3,7 @@ import { chatRouter } from './support-chat.js';
 import { centralAiRouter } from './central-ai.js';
 import { classRoomsRouter } from './class-rooms.js';
 // The Express app, without starting a server. index.js starts it; the tests (supertest) import it.
-import { config } from './config.js';
+import { config, getFeatureFlags } from './config.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -57,6 +57,7 @@ app.use(express.json({ limit: '100kb' }));                                   // 
 
 // A45: health checks come before the rate limiter, so the uptime monitor is never answered 429
 app.get('/api/health/live', (_req, res) => res.set('Cache-Control', 'no-store').json({ ok: true }));
+app.get('/api/features', (_req, res) => res.set('Cache-Control', 'no-store').json(getFeatureFlags()));
 app.get('/api/health', async (_req, res) => {
   const h = await dbHealth.check();
   res.set('Cache-Control', 'no-store');

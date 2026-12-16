@@ -1,4 +1,4 @@
-import { describe, test, beforeEach } from 'node:test';
+import { describe, test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,9 +20,38 @@ import {
 
 const ROOT = path.resolve(process.cwd(), '..', '..');
 
-describe('Class Mood Room (CR02-CR11, CR17, CR18)', () => {
+describe('Class Mood Room (CR02-CR11, CR17, CR18) & Feature Switches (BF01)', () => {
+  const prevClassFlag = process.env.FEATURE_CLASS_MOOD_ROOM;
+  const prevFaceFlag = process.env.FEATURE_FACE_MOOD_DJ;
+
   beforeEach(() => {
     resetClassRoomGuards();
+    process.env.FEATURE_CLASS_MOOD_ROOM = 'true';
+  });
+
+  afterEach(() => {
+    if (prevClassFlag === undefined) delete process.env.FEATURE_CLASS_MOOD_ROOM;
+    else process.env.FEATURE_CLASS_MOOD_ROOM = prevClassFlag;
+    if (prevFaceFlag === undefined) delete process.env.FEATURE_FACE_MOOD_DJ;
+    else process.env.FEATURE_FACE_MOOD_DJ = prevFaceFlag;
+  });
+
+  test('BF01: feature switches default to false, hide Class Mood Room with 503 when off, and expose true when enabled', async () => {
+    delete process.env.FEATURE_FACE_MOOD_DJ;
+    delete process.env.FEATURE_CLASS_MOOD_ROOM;
+
+    const offFlags = await request(app).get('/api/features');
+    assert.equal(offFlags.status, 200);
+    assert.deepEqual(offFlags.body, { face_mood_dj: false, class_mood_room: false });
+
+    const blockedRoom = await request(app).get('/api/class-rooms/code/ABCDEF');
+    assert.equal(blockedRoom.status, 503);
+
+    process.env.FEATURE_FACE_MOOD_DJ = 'true';
+    process.env.FEATURE_CLASS_MOOD_ROOM = 'true';
+    const onFlags = await request(app).get('/api/features');
+    assert.equal(onFlags.status, 200);
+    assert.deepEqual(onFlags.body, { face_mood_dj: true, class_mood_room: true });
   });
 
   test('CR08: room codes are 6 chars without look-alike letters (0/O/1/I)', () => {

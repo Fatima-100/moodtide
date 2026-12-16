@@ -8,6 +8,7 @@ import { Router } from 'express';
 import { query, withTx } from './db.js';
 import { createSignedRead, SIGNED_READ_TTL_SEC } from './storage.js';
 import { requireAuth, requireAdmin, optionalAuth } from './auth.js';
+import { isFeatureEnabled } from './config.js';
 import { searchLimiter, checkinLimiter } from './ratelimit.js';
 import { HttpError, audit, clamp, newId, wrap } from './util.js';
 import * as engine from './engine.js';
@@ -659,8 +660,11 @@ api.post('/checkins', checkinLimiter, validateBody(checkinSchema), wrap(async (r
   if (!engine.MOOD_COORDINATES[mood]) throw new HttpError(400, `mood must be one of ${Object.keys(engine.MOOD_COORDINATES).join(', ')}`);
   const energyLevel = normalizeCheckinEnergy(energy);
 
-  // FM03: Camera mood check-ins require 18+ account and accepted camera privacy notice
+  // BF01 & FM03: Camera mood check-ins require feature switch enabled, 18+ account, and accepted camera privacy notice
   if (source === 'camera') {
+    if (!isFeatureEnabled('FEATURE_FACE_MOOD_DJ')) {
+      throw new HttpError(503, 'Face Mood DJ is currently disabled');
+    }
     const [prof] = await query(
       'SELECT age_band, camera_mood_notice_accepted FROM user_profile WHERE user_id = @u',
       { u: req.user.id }

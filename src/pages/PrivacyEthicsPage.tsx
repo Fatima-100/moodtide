@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShieldCheck, Lock, HeartHandshake, Cpu, Phone, SlidersHorizontal, Camera } from 'lucide-react';
+import { ShieldCheck, Lock, HeartHandshake, Cpu, Phone, SlidersHorizontal, Camera, Users } from 'lucide-react';
 import { GlassCard, Button } from '../components/ui';
 
 interface PrivacyEthicsPageProps {
@@ -93,6 +93,19 @@ export const PrivacyEthicsPage: React.FC<PrivacyEthicsPageProps> = ({
               <li><strong>صرف 18+ اور اختیاری:</strong> 18 سال سے کم عمر اکاؤنٹس اور کیمرہ نوٹس قبول نہ کرنے والوں کے لیے یہ سہولت خودکار طور پر بند رہتی ہے۔</li>
             </ul>
           </div>
+        </GlassCard>
+
+        <GlassCard className="p-5 space-y-2.5 md:col-span-2" data-testid="class-mood-room-privacy-rules">
+          <div className="flex items-center gap-2 text-indigo-300 font-semibold text-sm">
+            <Users className="w-4 h-4" />
+            Class Mood Room — Anonymous Classroom Privacy Rules
+          </div>
+          <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
+            Guests join with a random alias (such as <code className="text-teal-300">Calm Otter</code>) using a
+            2-hour room-scoped token with zero cookies and no account required. Group mood totals stay hidden
+            until at least <strong>3 participants have voted</strong>, guests cannot type free text (fixed moods
+            and safe emojis only), and all room votes are automatically deleted after expiry (max 24 hours).
+          </p>
         </GlassCard>
       </div>
 

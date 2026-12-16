@@ -47,4 +47,22 @@ if (problems.length) {
   process.exit(1);
 }
 
-export const config = { port, clientOrigins, jwtSecret, isProduction };
+/** BF01: Feature flags default to OFF (false) until explicitly enabled via env vars. */
+export function isFeatureEnabled(name) {
+  return process.env[name] === 'true';
+}
+
+export function getFeatureFlags() {
+  return {
+    face_mood_dj: isFeatureEnabled('FEATURE_FACE_MOOD_DJ'),
+    class_mood_room: isFeatureEnabled('FEATURE_CLASS_MOOD_ROOM'),
+  };
+}
+
+export const config = {
+  port,
+  clientOrigins,
+  jwtSecret,
+  isProduction,
+  features: getFeatureFlags(),
+};

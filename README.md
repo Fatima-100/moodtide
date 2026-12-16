@@ -78,4 +78,15 @@ Share them privately.
 | API tests | in `moodtide-backend/server`: `npm test` |
 | SQL migrations (Windows `psql`) | Set `$env:PGCLIENTENCODING='UTF8'` (and `Get-Content -Encoding UTF8` when piping) so Urdu/emoji seed files like `db/init/22_block14_mood_conversation.sql` load cleanly |
 
+## Feature Switches (BF01)
+
+Optional experimental features stay **off (`false`) by default** until enabled in `moodtide-backend/server/.env` (or Render Environment Variables) and queried by the frontend via `GET /api/features`:
+
+| Variable | Default | Controls |
+|---|---|---|
+| `FEATURE_FACE_MOOD_DJ` | `false` | On-device Face Mood DJ camera check-ins (`source: "camera"` on `POST /api/checkins`). Requires 18+ account and accepted camera notice. |
+| `FEATURE_CLASS_MOOD_ROOM` | `false` | Classroom Mood Room (`/api/class-rooms/*`, host QR + anonymous 2h guest tokens, 3-vote privacy threshold). |
+| `SUPPORT_CHAT` | `false` | Ephemeral Support Companion chat (`POST /api/support/chat`). |
+| `SUPPORT_EXTERNAL` | `false` | Optional external AI activity/reply selection in Support Companion (requires user opt-in). |
+
 Never commit `.env` files, backups or connection strings. Hosting, backups and monitoring: [docs/deploy.md](docs/deploy.md).
