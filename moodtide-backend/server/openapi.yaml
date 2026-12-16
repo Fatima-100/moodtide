@@ -6102,6 +6102,20 @@ paths:
                 latest_suggestions: []
         "403":
           $ref: "#/components/responses/AdminOnly"
+  /api/features:
+    get:
+      tags:
+        - System
+      summary: Public feature switch status (Face Mood DJ & Class Mood Room)
+      operationId: getFeatureFlags
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                face_mood_dj: false
+                class_mood_room: false
   /api/class-rooms:
     post:
       tags:

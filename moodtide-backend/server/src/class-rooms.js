@@ -5,7 +5,7 @@ import { Router } from 'express';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { query, withTx } from './db.js';
-import { config } from './config.js';
+import { config, isFeatureEnabled } from './config.js';
 import { requireAuth } from './auth.js';
 import { checkAndCount } from './plans.js';
 import { HttpError, audit, newId, sha256, wrap } from './util.js';
@@ -349,6 +349,14 @@ async function buildRoomState(roomId, isHost) {
 }
 
 export const classRoomsRouter = Router();
+
+// BF01: Keep Class Mood Room disabled (503) unless FEATURE_CLASS_MOOD_ROOM=true
+classRoomsRouter.use((_req, _res, next) => {
+  if (!isFeatureEnabled('FEATURE_CLASS_MOOD_ROOM')) {
+    return next(new HttpError(503, 'Class Mood Room is currently disabled'));
+  }
+  next();
+});
 
 /** CR06 + CR17: Host creates a 90-minute Class Mood Room (Free plan: 1/day, Premium: unlimited). */
 classRoomsRouter.post('/', requireAuth, wrap(async (req, res) => {
