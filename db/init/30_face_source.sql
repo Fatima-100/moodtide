@@ -7,18 +7,12 @@ BEGIN;
 ALTER TABLE mood_checkins
   ADD COLUMN IF NOT EXISTS source VARCHAR(16) NOT NULL DEFAULT 'manual';
 
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint
-    WHERE conname = 'chk_mood_checkins_source'
-      AND conrelid = 'mood_checkins'::regclass
-  ) THEN
-    ALTER TABLE mood_checkins
-      ADD CONSTRAINT chk_mood_checkins_source
-      CHECK (source IN ('manual', 'voice', 'camera'));
-  END IF;
-END $$;
+ALTER TABLE mood_checkins
+  DROP CONSTRAINT IF EXISTS chk_mood_checkins_source;
+
+ALTER TABLE mood_checkins
+  ADD CONSTRAINT chk_mood_checkins_source
+  CHECK (source IN ('manual', 'conversation', 'voice', 'camera'));
 
 CREATE INDEX IF NOT EXISTS idx_mood_checkins_user_checked
   ON mood_checkins (user_id, checked_at DESC);
