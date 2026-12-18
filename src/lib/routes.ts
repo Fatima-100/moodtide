@@ -26,6 +26,7 @@ export const TAB_TO_PATH: Record<string, string> = {
   friends: '/friends',
   inbox: '/inbox',
   rooms: '/rooms',
+  class_room: '/class-room',
   creator: '/creator',
   pricing: '/pricing',
   account: '/account',
@@ -49,6 +50,7 @@ export interface ParsedLocation {
   publicSlug: string | null;
   resetToken: string | null;
   isResetRoute: boolean;
+  classRoomCode: string | null;
 }
 
 export function tabFromLocation(pathname: string, search: string): ParsedLocation {
@@ -56,20 +58,25 @@ export function tabFromLocation(pathname: string, search: string): ParsedLocatio
   const artist = parseArtistTargetFromSearch(search);
   const inviteToken = parseInviteTokenFromPath(cleanPath);
   const publicSlug = parsePublicPlaylistSlug(cleanPath);
+  const joinMatch = cleanPath.match(/^\/join\/([A-Za-z0-9]{4,12})$/);
+  const classRoomCode = joinMatch ? joinMatch[1].toUpperCase() : null;
   const isResetRoute = cleanPath === '/reset-password';
   const resetToken = isResetRoute ? new URLSearchParams(search).get('token') : null;
 
+  if (classRoomCode) {
+    return { tab: 'class_room_join', artist: null, inviteToken: null, publicSlug: null, resetToken: null, isResetRoute: false, classRoomCode };
+  }
   if (artist) {
-    return { tab: 'artist', artist, inviteToken: null, publicSlug: null, resetToken: null, isResetRoute: false };
+    return { tab: 'artist', artist, inviteToken: null, publicSlug: null, resetToken: null, isResetRoute: false, classRoomCode: null };
   }
   if (inviteToken) {
-    return { tab: 'friends', artist: null, inviteToken, publicSlug: null, resetToken: null, isResetRoute: false };
+    return { tab: 'friends', artist: null, inviteToken, publicSlug: null, resetToken: null, isResetRoute: false, classRoomCode: null };
   }
   if (publicSlug) {
-    return { tab: 'public_playlist', artist: null, inviteToken: null, publicSlug, resetToken: null, isResetRoute: false };
+    return { tab: 'public_playlist', artist: null, inviteToken: null, publicSlug, resetToken: null, isResetRoute: false, classRoomCode: null };
   }
   if (isResetRoute) {
-    return { tab: 'player', artist: null, inviteToken: null, publicSlug: null, resetToken, isResetRoute: true };
+    return { tab: 'player', artist: null, inviteToken: null, publicSlug: null, resetToken, isResetRoute: true, classRoomCode: null };
   }
 
   return {
@@ -79,5 +86,6 @@ export function tabFromLocation(pathname: string, search: string): ParsedLocatio
     publicSlug: null,
     resetToken: null,
     isResetRoute: false,
+    classRoomCode: null,
   };
 }

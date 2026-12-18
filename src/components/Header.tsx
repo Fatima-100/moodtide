@@ -9,6 +9,7 @@ import {
 import { inboxApi } from '../lib/api';
 import { setPendingHeaderSearch } from '../lib/browseCache';
 import { useViewMode } from '../lib/viewMode';
+import { useFeatureFlags } from '../hooks/useFeatureFlags';
 import { formatLimitMeter } from '../lib/planLimits';
 import { useI18n } from '../i18n';
 import { useTheme } from '../lib/theme';
@@ -60,6 +61,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
     }
   };
   const { simple, openGuide } = useViewMode();
+  const { flags: featureFlags } = useFeatureFlags();
   const { language, toggleLanguage, t } = useI18n();
   const { isDark, toggleTheme } = useTheme();
 
@@ -120,6 +122,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange, onOpenA
   ];
 
   const moreLinks = [
+    ...(featureFlags.class_mood_room ? [{ id: 'class_room', label: 'Class Mood Room' }] : []),
     { id: 'clips', label: t('nav.clips') },
     ...(isAuthenticated ? [{ id: 'history', label: 'History' }] : []),
     { id: 'journey', label: t('nav.journey') },
