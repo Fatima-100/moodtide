@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
   Sparkles, SkipForward, ArrowLeft, Check, Edit3, Phone, ShieldAlert,
-  Sun, Cloud, CloudRain, Zap, Wind,
+  Sun, Cloud, CloudRain, Zap, Wind, Camera,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
   moodConversationApi,
+  profileApi,
   type ConversationQuestion,
   type ConversationResult,
 } from '../lib/api';
@@ -14,6 +15,8 @@ import { useI18n } from '../i18n';
 import { buildMoodProposalLine, pickQuestionText } from '../lib/conversationUtils';
 import { Badge, BreathingOrb, Button, GlassCard, ReasonChip, SkeletonCard } from '../components/ui';
 import { VoiceCheckinPanel } from '../components/VoiceCheckinPanel';
+import { FaceMoodPanel } from '../components/FaceMoodPanel';
+import { useFeatureFlags } from '../hooks/useFeatureFlags';
 import { COPY } from '../copy';
 
 interface MoodConversationPageProps {
@@ -43,6 +46,30 @@ export const MoodConversationPage: React.FC<MoodConversationPageProps> = ({ onDo
   const [textValue, setTextValue] = useState('');
   const [result, setResult] = useState<ConversationResult | null>(null);
   const [voiceMode, setVoiceMode] = useState(false);
+  const { flags: featureFlags } = useFeatureFlags();
+  const [faceMoodOpen, setFaceMoodOpen] = useState(false);
+  const [faceEligibility, setFaceEligibility] = useState<{ under18: boolean; noticeAccepted: boolean }>({
+    under18: false,
+    noticeAccepted: false,
+  });
+
+  useEffect(() => {
+    if (!isAuthenticated || !featureFlags.face_mood_dj) return;
+    let alive = true;
+    profileApi
+      .get()
+      .then((p: any) => {
+        if (!alive || !p) return;
+        setFaceEligibility({
+          under18: Boolean(p.is_under_18 || p.age_band === 'under_18'),
+          noticeAccepted: Boolean(p.camera_mood_notice_accepted),
+        });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [isAuthenticated, featureFlags.face_mood_dj]);
   const [correcting, setCorrecting] = useState(false);
   const [safetyOpen, setSafetyOpen] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -441,15 +468,53 @@ export const MoodConversationPage: React.FC<MoodConversationPageProps> = ({ onDo
       ) : null}
 
       {!loading && !result && !safetyOpen && (
-        <VoiceCheckinPanel
-          onSafetyTriggered={handleSafetyStop}
-          onResult={(voiceRes) => {
-            setVoiceMode(true);
-            setResult(voiceRes);
-            setQuestion(null);
-          }}
-        />
+        <div className="space-y-3">
+          {featureFlags.face_mood_dj && !faceEligibility.under18 && (
+            <GlassCard className="p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Camera className="w-4 h-4 text-teal-400 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-white">Or read my mood with camera</p>
+                  <p className="text-[11px] text-zinc-400">Fun mode, expressions only — runs on this device.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFaceMoodOpen(true)}
+                data-testid="quiz-read-my-mood-btn"
+                className="rounded-full bg-teal-500/20 border border-teal-400/50 px-3.5 py-1.5 text-xs font-bold text-teal-100 hover:bg-teal-500/30 transition shrink-0"
+              >
+                Read my mood
+              </button>
+            </GlassCard>
+          )}
+          <VoiceCheckinPanel
+            onSafetyTriggered={handleSafetyStop}
+            onResult={(voiceRes) => {
+              setVoiceMode(true);
+              setResult(voiceRes);
+              setQuestion(null);
+            }}
+          />
+        </div>
       )}
+
+      <FaceMoodPanel
+        open={faceMoodOpen}
+        onClose={() => setFaceMoodOpen(false)}
+        under18={faceEligibility.under18}
+        noticeAccepted={faceEligibility.noticeAccepted}
+        onNoticeAccepted={() => setFaceEligibility((prev) => ({ ...prev, noticeAccepted: true }))}
+        onConfirm={async (mood, energy100) => {
+          const list = await checkinMood(mood, energy100, undefined, 'camera');
+          if (list.length > 0) {
+            playSong(list[0], 'suggestion', list[0].suggestion_id);
+          }
+          onDone();
+        }}
+        onFallbackQuiz={() => setFaceMoodOpen(false)}
+        onOpenSupport={onOpenSafety}
+      />
     </div>
   );
 };

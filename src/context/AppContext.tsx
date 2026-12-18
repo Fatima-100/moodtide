@@ -66,7 +66,12 @@ interface AppContextType {
   latestMoodScore: any | null;
   suggestions: any[];
   batch: any | null;
-  checkinMood: (mood: MoodType, energy?: number, goal?: ListeningGoal | null) => Promise<any[]>;
+  checkinMood: (
+    mood: MoodType,
+    energy?: number,
+    goal?: ListeningGoal | null,
+    source?: 'manual' | 'voice' | 'camera',
+  ) => Promise<any[]>;
   correctMood: (mood: MoodType) => Promise<void>;
   refreshSuggestions: () => Promise<void>;
   reloadMoodAndSuggestions: (overrideMood?: MoodType) => Promise<any[]>;
@@ -282,6 +287,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     mood: MoodType,
     energy = 3,
     goal?: ListeningGoal | null,
+    source?: 'manual' | 'voice' | 'camera',
   ): Promise<any[]> => {
     try {
       const nextGoal = goal !== undefined ? goal : listeningGoalRef.current;
@@ -289,7 +295,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         listeningGoalRef.current = nextGoal ?? null;
         setListeningGoalState(nextGoal ?? null);
       }
-      const out = await moodApi.createCheckin(mood, energy, nextGoal);
+      const out = await moodApi.createCheckin(mood, energy, nextGoal, source);
       setCurrentMood(mood);
       if (out.detected) {
         setLatestMoodScore(out.detected);
@@ -300,11 +306,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const nextList = sug.suggestions || [];
       setBatch(sug.batch);
       setSuggestions(nextList);
-      track('checkin', { value: energy, context: { mood, goal: nextGoal ?? undefined } });
+      track('checkin', { value: energy, context: { mood, goal: nextGoal ?? undefined, source: source || 'manual' } });
       addToast({
         type: 'success',
-        title: 'Mood checked in',
-        message: `Logged "${mood}" (energy ${energy}/5). Suggestions refreshed.`,
+        title: source === 'camera' ? 'Mood checked in (on-device)' : 'Mood checked in',
+        message:
+          source === 'camera'
+            ? `Chosen from your expression, on this device: "${mood}" (energy ${Math.round(energy)}/100).`
+            : `Logged "${mood}" (energy ${energy}/5). Suggestions refreshed.`,
       });
       if (tourStep === 1) setTourStep(2);
       return nextList;

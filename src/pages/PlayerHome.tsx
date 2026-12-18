@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { MoodType } from '../lib/mood';
 import {
-  activityApi, catalogApi, chartsApi, contextApi, homeApi, profileStatsApi, wellbeingSignalApi,
+  activityApi, catalogApi, chartsApi, contextApi, homeApi, profileApi, profileStatsApi, wellbeingSignalApi,
   type ChartTrack, type ContextCurrentResponse, type HomeResponse, type PrayerCardResponse, type WeeklyInsightResponse, type WellbeingSignalResponse,
 } from '../lib/api';
 import { AddToPlaylistButton } from '../components/AddToPlaylistButton';
@@ -11,6 +11,9 @@ import { PromptPlaylistBar } from '../components/PromptPlaylistBar';
 import { CoverArt } from '../components/CoverArt';
 import { GoalSelector } from '../components/GoalSelector';
 import { CentralAiCard } from '../components/CentralAiCard';
+import { FaceMoodPanel } from '../components/FaceMoodPanel';
+import { useFeatureFlags } from '../hooks/useFeatureFlags';
+import { FACE_MOOD_SOURCE_BADGE } from '../lib/faceMood';
 import { trackImpressionOnce } from '../lib/events';
 import { openArtistPage } from '../lib/creator';
 import { useI18n } from '../i18n';
@@ -20,7 +23,7 @@ import { BreathingOrb, EmptyState, SkeletonCard } from '../components/ui';
 import {
   Play, Pause, Star, Sparkles, Activity, Compass, Smile, CloudRain, Flame,
   AlertCircle, HelpCircle, Music2, RefreshCw, Loader2, History, TrendingUp, ExternalLink,
-  MessageCircleHeart, Wind, Moon, Check, X, HeartHandshake,
+  MessageCircleHeart, Wind, Moon, Check, X, HeartHandshake, Camera,
 } from 'lucide-react';
 
 const MOODS: Array<{
@@ -77,6 +80,13 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
   const [chartFetchedAt, setChartFetchedAt] = useState<string | null>(null);
   const [chartLoading, setChartLoading] = useState(true);
   const [shelfTab, setShelfTab] = useState<'history' | 'charts'>('history');
+  const { flags: featureFlags } = useFeatureFlags();
+  const [faceMoodOpen, setFaceMoodOpen] = useState(false);
+  const [faceEligibility, setFaceEligibility] = useState<{ under18: boolean; noticeAccepted: boolean }>({
+    under18: false,
+    noticeAccepted: false,
+  });
+  const [lastCheckinSource, setLastCheckinSource] = useState<'manual' | 'camera' | null>(null);
 
   const greetingText = () => {
     const h = new Date().getHours();
@@ -88,6 +98,24 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
     window.addEventListener('moodtide:play-ended', onEnded);
     return () => window.removeEventListener('moodtide:play-ended', onEnded);
   }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated || !featureFlags.face_mood_dj) return;
+    let alive = true;
+    profileApi
+      .get()
+      .then((p: any) => {
+        if (!alive || !p) return;
+        setFaceEligibility({
+          under18: Boolean(p.is_under_18 || p.age_band === 'under_18'),
+          noticeAccepted: Boolean(p.camera_mood_notice_accepted),
+        });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [isAuthenticated, featureFlags.face_mood_dj]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -298,8 +326,29 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
               <MessageCircleHeart className="w-3.5 h-3.5" />
               Talk it through
             </button>
+            {isAuthenticated && featureFlags.face_mood_dj && !faceEligibility.under18 && (
+              <button
+                type="button"
+                onClick={() => setFaceMoodOpen(true)}
+                data-testid="home-read-my-mood-btn"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-teal-500/20 border border-teal-400/50 text-teal-100 hover:bg-teal-500/30 transition"
+              >
+                <Camera className="w-3.5 h-3.5 text-teal-300" />
+                Read my mood
+              </button>
+            )}
           </div>
         </div>
+
+        {lastCheckinSource === 'camera' && (
+          <div
+            data-testid="camera-checkin-badge"
+            className="inline-flex items-center gap-1.5 rounded-full bg-teal-500/15 border border-teal-400/35 px-3 py-1 text-xs font-medium text-teal-200"
+          >
+            <Camera className="w-3.5 h-3.5" />
+            {FACE_MOOD_SOURCE_BADGE}
+          </div>
+        )}
 
         {isLowConfidenceBannerNeeded(homeData) && onNavigateTab && (
           <div className="lg-card rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -879,6 +928,24 @@ export const PlayerHome: React.FC<{ onNavigateTab?: (tab: string) => void }> = (
       <CentralAiCard onNavigateTab={onNavigateTab} />
         </div>
       </details>
+
+      <FaceMoodPanel
+        open={faceMoodOpen}
+        onClose={() => setFaceMoodOpen(false)}
+        under18={faceEligibility.under18}
+        noticeAccepted={faceEligibility.noticeAccepted}
+        onNoticeAccepted={() => setFaceEligibility((prev) => ({ ...prev, noticeAccepted: true }))}
+        onConfirm={async (mood, energy100) => {
+          const list = await checkinMood(mood, energy100, listeningGoal, 'camera');
+          setLastCheckinSource('camera');
+          if (list.length > 0) {
+            playSong(list[0], 'suggestion', list[0].suggestion_id);
+          }
+        }}
+        onFallbackQuiz={() => onNavigateTab?.('conversation')}
+        onFallbackVoice={() => onNavigateTab?.('conversation')}
+        onOpenSupport={() => onNavigateTab?.('support-chat')}
+      />
     </div>
   );
 };

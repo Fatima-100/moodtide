@@ -228,11 +228,20 @@ export const moodApi = {
   current: () => request<any | null>('/mood/current'),
   detect: () => request<any>('/mood/detect', { method: 'POST' }),
   checkins: () => request<any[]>('/mood/checkins'),
-  createCheckin: (mood: string, energy: number, goal?: ListeningGoal | null) =>
-    request<any>('/checkins', {
+  createCheckin: (
+    mood: string,
+    energy: number,
+    goal?: ListeningGoal | null,
+    source?: 'manual' | 'voice' | 'camera',
+  ) => {
+    const payload: Record<string, unknown> = { mood, energy };
+    if (goal) payload.goal = goal;
+    if (source && source !== 'manual') payload.source = source;
+    return request<any>('/checkins', {
       method: 'POST',
-      body: JSON.stringify(goal ? { mood, energy, goal } : { mood, energy }),
-    }),
+      body: JSON.stringify(payload),
+    });
+  },
   correct: (mood: string) =>
     request<{ mood: string; batch: any; suggestions: any[] }>('/mood/correct', {
       method: 'POST',
@@ -1624,4 +1633,155 @@ export const centralAiApi = {
       method: 'POST',
       body: JSON.stringify({ question }),
     }),
+};
+
+// BF01: Feature switches
+export interface FeatureFlags {
+  face_mood_dj: boolean;
+  class_mood_room: boolean;
+}
+
+export const featuresApi = {
+  get: async (): Promise<FeatureFlags> => {
+    try {
+      const res = await fetch(`${API_BASE}/features`, { cache: 'no-store' });
+      if (!res.ok) return { face_mood_dj: false, class_mood_room: false };
+      const data = await res.json().catch(() => ({}));
+      return {
+        face_mood_dj: Boolean(data?.face_mood_dj),
+        class_mood_room: Boolean(data?.class_mood_room),
+      };
+    } catch {
+      return { face_mood_dj: false, class_mood_room: false };
+    }
+  },
+};
+
+// CR12-CR16: Class Mood Room API (host + room-scoped guest token, zero cookies)
+export const CLASS_ROOM_EMOJIS = ['🌊', '✨', '☀️', '🌧️', '⚡', '🎧'] as const;
+export type ClassRoomEmoji = (typeof CLASS_ROOM_EMOJIS)[number];
+
+export interface ClassRoomBlend {
+  mood: 'happy' | 'calm' | 'sad' | 'energetic' | 'stressed';
+  avg_energy: number;
+  class_satisfaction: number;
+  mood_counts: Record<string, number>;
+}
+
+export interface ClassRoomGuestSummary {
+  guest_id: string;
+  guest_name: string;
+  voted_at: string;
+}
+
+export interface ClassRoomSong {
+  song_id: string;
+  title: string;
+  artist: string;
+  cover_url?: string | null;
+  source?: string | null;
+  external_id?: string | null;
+  audio_url?: string | null;
+  duration_sec?: number | null;
+}
+
+export interface ClassRoomState {
+  room_id: string;
+  code: string;
+  status: 'open' | 'locked' | 'ended';
+  max_guests: number;
+  expires_at: string;
+  vote_count: number;
+  waiting_for_more: boolean;
+  message: string | null;
+  blend: ClassRoomBlend | null;
+  recommended_songs: ClassRoomSong[];
+  guests?: ClassRoomGuestSummary[];
+}
+
+export interface ClassRoomCreated {
+  room_id: string;
+  code: string;
+  join_path: string;
+  status: 'open';
+  max_guests: number;
+  expires_at: string;
+}
+
+export interface ClassRoomPublicStatus {
+  room_id: string;
+  code: string;
+  status: 'open' | 'locked' | 'ended';
+  max_guests: number;
+  vote_count: number;
+  waiting_for_more: boolean;
+  expires_at: string;
+}
+
+export interface ClassRoomJoinResult {
+  room_id: string;
+  code: string;
+  guest_id: string;
+  guest_name: string;
+  guest_token: string;
+  expires_at: string;
+}
+
+async function guestRequest<T>(path: string, options: RequestInit = {}, guestToken?: string): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(options.headers as Record<string, string>),
+  };
+  if (guestToken) headers['Authorization'] = `Bearer ${guestToken}`;
+  const res = await fetch(`${API_BASE}${path}`, { ...options, headers, credentials: 'omit' });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new ApiError(body.error || body.message || `HTTP ${res.status}`, res.status, body.code);
+  }
+  if (res.status === 204 || res.status === 304) return undefined as T;
+  return res.json();
+}
+
+export const classRoomsApi = {
+  create: (maxGuests = 60) =>
+    request<ClassRoomCreated>('/class-rooms', {
+      method: 'POST',
+      body: JSON.stringify({ max_guests: maxGuests }),
+    }),
+  getByCode: (code: string) =>
+    guestRequest<ClassRoomPublicStatus>(`/class-rooms/code/${encodeURIComponent(code.trim().toUpperCase())}`),
+  joinByCode: (code: string) =>
+    guestRequest<ClassRoomJoinResult>(`/class-rooms/code/${encodeURIComponent(code.trim().toUpperCase())}/join`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+  vote: (roomId: string, guestToken: string, payload: { mood: string; energy: number; emoji?: ClassRoomEmoji | null }) =>
+    guestRequest<{ ok: boolean; guest_id: string } & ClassRoomState>(
+      `/class-rooms/${encodeURIComponent(roomId)}/vote`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      guestToken,
+    ),
+  getState: (roomId: string, guestToken?: string) =>
+    guestToken
+      ? guestRequest<ClassRoomState>(`/class-rooms/${encodeURIComponent(roomId)}/state`, {}, guestToken)
+      : request<ClassRoomState>(`/class-rooms/${encodeURIComponent(roomId)}/state`),
+  lock: (roomId: string, locked: boolean) =>
+    request<{ ok: boolean; status: string }>(`/class-rooms/${encodeURIComponent(roomId)}/lock`, {
+      method: 'POST',
+      body: JSON.stringify({ locked }),
+    }),
+  removeGuest: (roomId: string, guestId: string) =>
+    request<{ ok: boolean }>(`/class-rooms/${encodeURIComponent(roomId)}/guests/${encodeURIComponent(guestId)}`, {
+      method: 'DELETE',
+    }),
+  end: (roomId: string) =>
+    request<{ ok: boolean; status: string }>(`/class-rooms/${encodeURIComponent(roomId)}/end`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+  eventsUrl: (roomId: string, token: string) =>
+    `${API_BASE}/class-rooms/${encodeURIComponent(roomId)}/events?token=${encodeURIComponent(token)}`,
 };

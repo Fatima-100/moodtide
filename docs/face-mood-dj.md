@@ -92,3 +92,24 @@ ALTER TABLE user_profile
 - **Expressions ≠ internal feelings:** A serious resting face, dim lighting, glasses, or cultural expression norms can misread a mood; that is why MoodTide runs a 2-second neutral calibration and always lets the user override the label.
 - **Not a medical or clinical tool:** Face Mood DJ is labeled *"fun mode, expressions only"*. It never diagnoses depression, anxiety, or any mental health condition; sustained low moods only offer the existing optional non-diagnostic Support Companion pathway.
 - **Hardware & HTTPS requirement:** Requires a camera-enabled device over HTTPS (or `localhost`) with WebGL/WASM; browsers without camera access fall back cleanly to Mood Quiz or Voice Check-in.
+
+---
+
+## 5. Accuracy Check & Performance Notes (FM19, FM20)
+
+> **Status (automated vs. manual):** Automated unit tests (`src/lib/faceMood.test.ts`) verify 5/5 saved blendshape reference profiles (`happy`, `calm`, `sad`, `energetic`, `stressed`), null-frame filtering, and 2-second baseline calibration for a serious resting face. Live multi-person classroom accuracy trials (`~10` volunteers across lighting, glasses, beards, and hijab) should be recorded in the table below before flipping `FEATURE_FACE_MOOD_DJ=true` permanently.
+
+| Tester # | Lighting | Glasses / Beard / Hijab | Happy | Calm | Sad | Energetic | Stressed | Notes / Override Used? |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| 1 | Bright / window | None | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | |
+| 2 | Bright / window | Glasses | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | Check eye-squint vs. baseline |
+| 3 | Indoor warm | Beard | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | Check jaw/mouth landmark stability |
+| 4 | Indoor warm | Hijab | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | Check oval alignment |
+| 5 | Dim / backlit | Glasses | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | Expect lower confidence / fallback |
+| 6–10 | Mixed | Mixed | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | Aggregate accuracy % |
+
+### Performance & Offline Caching (`FM20`)
+- **Self-hosted assets (`public/models/`):** `face_landmarker.task` (~3.76 MB float16) and MediaPipe WASM files (`public/models/wasm/*`). Zero requests to third-party CDNs.
+- **Service Worker caching:** `vite.config.ts` (`Workbox`) caches `/models/*.{task,wasm,js}` with a **`CacheFirst`** strategy (`moodtide-face-models-v1`, 30-day TTL) so subsequent visits load offline without re-downloading.
+- **Low-power adaptation (`FM13`):** On devices with `<= 4` CPU cores or `<= 2 GB` RAM, `useCamera` drops capture resolution from `320×240` to `240×180` and throttles frame processing to `10 FPS` (default `15 FPS`).
+- **Memory safety:** `FaceLandmarker` is lazily loaded once and reused across sessions; video tracks are explicitly stopped on stop, tab hide, `pagehide`, and component unmount.
