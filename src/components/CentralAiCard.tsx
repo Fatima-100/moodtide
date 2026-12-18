@@ -76,8 +76,15 @@ export const CentralAiCard: React.FC<CentralAiCardProps> = ({ onNavigateTab }) =
         setData(res);
         setAskReply(null);
       }
-    } catch {
-      addToast({ type: 'error', title: 'Could not refresh Central AI', message: 'Please try again in a moment.' });
+    } catch (err: any) {
+      const isLimit = err?.status === 402 || err?.code === 'LIMIT_REACHED';
+      addToast({
+        type: 'error',
+        title: isLimit ? 'Daily AI limit reached' : 'Could not refresh Central AI',
+        message: isLimit
+          ? err?.message || 'You have reached today’s free plan AI refresh limit. Upgrade to Premium for more.'
+          : 'Please try again in a moment.',
+      });
     } finally {
       setRefreshing(false);
     }
@@ -101,8 +108,15 @@ export const CentralAiCard: React.FC<CentralAiCardProps> = ({ onNavigateTab }) =
         recommendations: Array.isArray(res.recommendations) ? res.recommendations : [],
       });
       setQuestion('');
-    } catch {
-      addToast({ type: 'error', title: 'Central AI unavailable', message: 'Try again in a moment.' });
+    } catch (err: any) {
+      const isLimit = err?.status === 402 || err?.code === 'LIMIT_REACHED';
+      addToast({
+        type: 'error',
+        title: isLimit ? 'Daily AI limit reached' : 'Central AI unavailable',
+        message: isLimit
+          ? err?.message || 'You have reached today’s free plan AI limit. Upgrade to Premium for more.'
+          : 'Try again in a moment.',
+      });
     } finally {
       setAsking(false);
     }

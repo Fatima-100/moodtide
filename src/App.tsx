@@ -9,7 +9,6 @@ import { Footer } from './components/Footer';
 import { PlayerBar } from './components/PlayerBar';
 import { ToastContainer } from './components/Toast';
 import { AuthModal } from './components/AuthModal';
-import { FeedbackWidget } from './components/FeedbackWidget';
 import { PlayerHome } from './pages/PlayerHome';
 import { SafetyHelpPage } from './pages/SafetyHelpPage';
 import { MOOD_COORDINATES } from './lib/mood';
@@ -63,6 +62,8 @@ const InboxPage = lazy(() => import('./pages/InboxPage').then((m) => ({ default:
 const PublicPlaylistPage = lazy(() => import('./pages/PublicPlaylistPage').then((m) => ({ default: m.PublicPlaylistPage })));
 const DiscoverPlaylistsPage = lazy(() => import('./pages/DiscoverPlaylistsPage').then((m) => ({ default: m.DiscoverPlaylistsPage })));
 const ListeningRoomPage = lazy(() => import('./pages/ListeningRoomPage').then((m) => ({ default: m.ListeningRoomPage })));
+const ClassRoomHost = lazy(() => import('./pages/ClassRoomHost').then((m) => ({ default: m.ClassRoomHost })));
+const ClassRoomJoin = lazy(() => import('./pages/ClassRoomJoin').then((m) => ({ default: m.ClassRoomJoin })));
 const PrivacyEthicsPage = lazy(() => import('./pages/PrivacyEthicsPage').then((m) => ({ default: m.PrivacyEthicsPage })));
 
 const RouteFallback: React.FC = () => (
@@ -83,10 +84,11 @@ const MainLayout: React.FC = () => {
   const initialParsed =
     typeof window !== 'undefined'
       ? tabFromLocation(window.location.pathname, window.location.search)
-      : { tab: 'player', artist: null, inviteToken: null, publicSlug: null, resetToken: null, isResetRoute: false };
+      : { tab: 'player', artist: null, inviteToken: null, publicSlug: null, resetToken: null, isResetRoute: false, classRoomCode: null };
   const [inviteToken, setInviteToken] = useState<string | null>(initialParsed.inviteToken);
   const [publicSlug, setPublicSlug] = useState<string | null>(initialParsed.publicSlug);
   const [resetLinkToken, setResetLinkToken] = useState<string | null>(initialParsed.resetToken);
+  const [classRoomCode, setClassRoomCode] = useState<string | null>(initialParsed.classRoomCode);
   const [currentTab, setCurrentTab] = useState<string>(initialParsed.tab);
   const [searchFocused, setSearchFocused] = useState<boolean>(false);
   const [previousTab, setPreviousTab] = useState<string>('browse');
@@ -94,8 +96,8 @@ const MainLayout: React.FC = () => {
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(Boolean(initialParsed.isResetRoute));
   const [startupQuizOpen, setStartupQuizOpen] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
-    // Skip auto-popup when opening a deep link (shared playlist, friend invite, artist page, or reset link)
-    if (initialParsed.artist || initialParsed.inviteToken || initialParsed.publicSlug || initialParsed.isResetRoute) {
+    // Skip auto-popup when opening a deep link (shared playlist, friend invite, artist page, reset link, or class room join)
+    if (initialParsed.artist || initialParsed.inviteToken || initialParsed.publicSlug || initialParsed.isResetRoute || initialParsed.classRoomCode) {
       return false;
     }
     try {
@@ -167,6 +169,7 @@ const MainLayout: React.FC = () => {
       setInviteToken(next.inviteToken);
       setPublicSlug(next.publicSlug);
       setResetLinkToken(next.resetToken);
+      setClassRoomCode(next.classRoomCode);
       setAuthModalOpen(Boolean(next.isResetRoute));
       setSearchFocused(false);
       setCurrentTab(next.tab);
@@ -214,6 +217,15 @@ const MainLayout: React.FC = () => {
     if (currentTab === 'browse' && !searchFocused && hasBrowseScrollCache()) return;
     window.scrollTo(0, 0);
   }, [currentTab, searchFocused]);
+
+  // CR13: Standalone, distraction-free guest join screen at /join/CODE (no sign-in, no audio bar)
+  if (currentTab === 'class_room_join' && classRoomCode) {
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <ClassRoomJoin code={classRoomCode} />
+      </Suspense>
+    );
+  }
 
   return (
     <div className="min-h-screen lg-cosmic-bg text-zinc-100 flex flex-col font-sans relative selection:bg-sky-400/30 selection:text-sky-100">
@@ -329,15 +341,17 @@ const MainLayout: React.FC = () => {
           {currentTab === 'rooms' && (
             <ListeningRoomPage onOpenAuth={() => setAuthModalOpen(true)} />
           )}
+          {currentTab === 'class_room' && (
+            <ClassRoomHost onOpenAuth={() => setAuthModalOpen(true)} />
+          )}
           {currentTab === 'admin' && isAdmin && <AdminDashboard />}
           {currentTab === 'admin_debug' && <AdminDebugPage />}
         </Suspense>
       </main>
 
-      <Footer onNavigateTab={handleTabChange} />
+      <Footer onNavigateTab={handleTabChange} currentPage={currentTab} />
       <PlayerBar />
       <MobileBottomNav currentTab={currentTab} searchFocused={searchFocused} onSelectTab={handleTabChange} />
-      <FeedbackWidget page={currentTab} />
       <Suspense fallback={null}>
         <UpgradeModal onSeePremium={() => handleTabChange('pricing')} />
         {isAdmin && <SqlModal />}

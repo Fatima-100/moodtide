@@ -4,8 +4,8 @@ import { feedbackApi } from '../lib/api';
 import { useApp } from '../context/AppContext';
 import { Modal, Button } from './ui';
 
-/** Floating tester feedback button + modal (task B20). */
-export const FeedbackWidget: React.FC<{ page: string }> = ({ page }) => {
+/** Tester feedback button + modal (B20, N04: inline in footer so it never covers page content). */
+export const FeedbackWidget: React.FC<{ page: string; inline?: boolean }> = ({ page, inline = true }) => {
   const { isAuthenticated, currentSong, addToast } = useApp();
   const [open, setOpen] = useState(false);
   const [rating, setRating] = useState(5);
@@ -37,10 +37,17 @@ export const FeedbackWidget: React.FC<{ page: string }> = ({ page }) => {
         onClick={() => setOpen(true)}
         aria-label="Send feedback"
         title="Send feedback"
-        className={`group fixed ${currentSong ? 'bottom-36 lg:bottom-24' : 'bottom-20 lg:bottom-6'} left-3 sm:left-4 z-20 flex items-center gap-1.5 rounded-full border border-white/15 bg-zinc-900/90 px-2.5 py-2 text-xs font-medium text-zinc-200 shadow-lg backdrop-blur-md hover:border-teal-400 hover:text-teal-300 hover:px-3.5 transition-all duration-200`}
+        data-testid="feedback-trigger"
+        className={
+          inline
+            ? 'inline-flex items-center gap-1.5 rounded-full border border-zinc-700/80 bg-zinc-900/90 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:border-teal-400 hover:text-teal-300 transition'
+            : `group fixed ${currentSong ? 'bottom-36 lg:bottom-24' : 'bottom-20 lg:bottom-6'} left-3 sm:left-4 z-20 flex items-center gap-1.5 rounded-full border border-white/15 bg-zinc-900/90 px-2.5 py-2 text-xs font-medium text-zinc-200 shadow-lg backdrop-blur-md hover:border-teal-400 hover:text-teal-300 hover:px-3.5 transition-all duration-200`
+        }
       >
-        <MessageSquarePlus className="w-4 h-4 text-teal-400 shrink-0" />
-        <span className="max-w-0 overflow-hidden whitespace-nowrap group-hover:max-w-[70px] transition-all duration-200">Feedback</span>
+        <MessageSquarePlus className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+        <span className={inline ? 'whitespace-nowrap' : 'max-w-0 overflow-hidden whitespace-nowrap group-hover:max-w-[70px] transition-all duration-200'}>
+          Feedback
+        </span>
       </button>
 
       <Modal open={open} onClose={() => setOpen(false)} title="Send Feedback">

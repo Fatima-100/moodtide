@@ -35,6 +35,21 @@ export default defineConfig(() => {
               urlPattern: /\/api\//,
               handler: 'NetworkOnly',
             },
+            {
+              // FM05/FM20: Cache self-hosted MediaPipe model & WASM assets after first load
+              urlPattern: /\/models\/.+\.(task|wasm|js)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'moodtide-face-models-v1',
+                expiration: {
+                  maxEntries: 12,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
           ],
         },
       }),
@@ -67,6 +82,11 @@ export default defineConfig(() => {
               {
                 name: 'vendor-icons',
                 test: /node_modules[\\/]lucide-react[\\/]/,
+                priority: 20,
+              },
+              {
+                name: 'vendor-mediapipe',
+                test: /node_modules[\\/]@mediapipe[\\/]/,
                 priority: 20,
               },
             ],
