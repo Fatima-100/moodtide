@@ -1,64 +1,53 @@
-# MoodTide Live Demo Guide & Failure Drills (Task A50)
+# MoodTide — 5-Minute Live Demo Script, Rehearsal & Day-Before Checklist (FM21, CR21, BF04, BF06)
 
-## 1. Quick Reset Before Every Demo (< 2 minutes)
-
-From the repository root (Git Bash on Windows, or terminal on macOS/Linux) with Docker Desktop running:
-
-```bash
-bash scripts/reset-demo.sh
-```
-
-This wipes the `moodtide-demo` volume, restores `db/demo.dump`, waits for `/api/health`, and verifies login for all three fresh demo accounts (password for all: `moodtide-demo`):
-
-| Role | Email | Password | Notes |
-|---|---|---|---|
-| Admin | `admin.demo@example.com` | `moodtide-demo` | Access to `/api/admin/*` and Admin Dashboard |
-| Free user | `free.demo@example.com` | `moodtide-demo` | Daily limits active (10 skips, 5 refreshes, 2 journeys, 3 playlists) |
-| Premium user | `premium.demo@example.com` | `moodtide-demo` | Unlimited skips, refreshes, journeys, playlists |
+- **Feature flags required on demo server (`.env` / Render):**
+  ```env
+  FEATURE_FACE_MOOD_DJ=true
+  FEATURE_CLASS_MOOD_ROOM=true
+  ```
+- **Target runtime:** **5 minutes** (rehearse 3 times with a stopwatch; keep 30s buffer for Q&A).
 
 ---
 
-## 2. Three Rehearsed Mood Scenarios (Known Results)
+## 1. The 5-Minute Demo Script (BF04)
 
-### Scenario 1: Mood Check-In & Correction ("Sad" -> "Energetic")
-- **Account:** `premium.demo@example.com`
-- **Steps:**
-  1. Submit a **Sad** check-in (energy 2/5) via `POST /api/checkins`.
-  2. Observe the 20-song batch: low-energy, low-happiness tracks (ghazal / acoustic / melancholic) with mood match explanations showing low BPM and energy.
-  3. Click **"Not my mood"** (`POST /api/mood/correct` with `{ "mood": "energetic" }`).
-- **Expected result:** Batch immediately regenerates with high-energy, upbeat tracks (target energy 0.88, tempo ~138 BPM); the old batch is replaced and a `not_my_mood` event is logged.
-
-### Scenario 2: Intra-Session Skip-Aware Re-Ranking (A40)
-- **Account:** `premium.demo@example.com`
-- **Steps:**
-  1. Start a session with an **Energetic** check-in.
-  2. Skip **2 fast/high-energy tracks in a row** (`POST /api/events` with `skip` events in the same `session_id`).
-  3. Request next picks (`GET /api/suggestions/next?after=<songId>&session=<id>`).
-- **Expected result:** Response includes `rule.name = "skip_streak"`; tracks sharing the skipped genre or within $\pm 0.15$ energy are penalised by 40%, exploration rises from 20% to 40%, and calmer/different tracks appear at the top with the `skip_rule` explanation.
-
-### Scenario 3: SaaS Free Limit -> Mock Upgrade -> Admin Dashboard (A25–A27)
-- **Account:** `free.demo@example.com`, then `admin.demo@example.com`
-- **Steps:**
-  1. As `free.demo@example.com`, trigger 10 skips (or 3 playlists / 2 mood journeys) and attempt one more.
-  2. Observe HTTP `402` with `{ code: "LIMIT_REACHED", metric, limit, used }` and the upgrade prompt.
-  3. Upgrade using test card `4242 4242 4242 4242` (`POST /api/billing/checkout`). Verify the action now succeeds and an invoice appears in `GET /api/billing/invoices`.
-  4. Switch to `admin.demo@example.com` and open the Admin Dashboard (`GET /api/admin/metrics`, `GET /api/admin/users`, `GET /api/admin/uploads`, `GET /api/admin/reports`).
-- **Expected result:** Premium count and mock monthly revenue increment; no card number appears in logs or database; non-admin gets `403`.
+| Time | Segment | What to Show on Screen | What to Say | Backup if Live Fails |
+| :--- | :--- | :--- | :--- | :--- |
+| **0:00 – 0:40** | **1. Hook & Overview** | Home (`/`) logged in as demo listener. | *"MoodTide is a mood-aware, Pakistan-first music and wellbeing app in English and Urdu. Today we'll demo two privacy-first live features: Face Mood DJ and Class Mood Room."* | Open pre-loaded tab; refresh once beforehand. |
+| **0:40 – 2:00** | **2. Face Mood DJ (with teacher)** (`FM21`) | Tap **Read my mood** on Home -> show EN/Urdu privacy notice -> tap **Allow camera & read my mood** -> point out red **Camera on** badge, 2s calibration (*"Relax your face"*), 3s scan -> result card (*"You look: Happy (XX%)"*) -> show override buttons -> tap **Play mix** -> show *"Chosen from your expression, on this device"* badge. | *"Everything runs on this device using a self-hosted MediaPipe model — zero CDN calls, zero pictures saved or sent. We calibrate 2 seconds of your neutral face first so glasses or a serious resting face aren't misread, and your override always wins."* | Tap **Demo mode (simulated)** (clearly labelled simulated) OR play the pre-recorded 45-second screen capture video stored locally on Desktop. |
+| **2:00 – 3:45** | **3. Class Mood Room (whole class)** (`CR21`) | Open **More → Class Mood Room** (`/class-room`) -> click **Start Class Mood Room** -> show huge QR code + 6-char code -> invite 1–2 students first to show **Waiting for more votes (2 / 3)** -> invite rest of class to scan -> watch bubble cloud, split bar, and **Class Satisfaction %** appear -> click **Start music** (host device only) -> toggle **Lock room** or **Pause blend**. | *"Students scan with zero sign-in and zero cookies — they get a random name like Calm Otter and can't type free text. Totals stay hidden until 3 votes arrive. Music plays only on my projector laptop, and mood shifts queue the next song smoothly without cutting audio."* | If classroom Wi-Fi drops, click **Demo crowd (15 simulated)** — clearly labelled as simulated — to walk through the bubble cloud, split bar, satisfaction meter, and host controls with zero guest network traffic. |
+| **3:45 – 4:40** | **4. Under the Hood (SQL & Security)** | Open `docs/face-mood-dj.md` (SQL snippet) & `docs/class-mood-room.md` (ER diagram + `v_class_room_blend` + threat table). Optionally open DevTools Network tab showing `POST /api/checkins` is ~60 bytes (`{ mood, energy, source: "camera" }`). | *"Only a 60-byte JSON object ever leaves the phone. PostgreSQL enforces the 5 moods, `0–100` energy, `source IN ('manual','voice','camera')`, one-vote-per-guest `ON CONFLICT`, and 24-hour auto-cleanup. Both features sit behind server feature flags."* | Keep `docs/face-mood-dj.md` and `docs/class-mood-room.md` open in two pinned browser tabs. |
+| **4:40 – 5:00** | **5. Wrap-Up & Limits** | Switch back to Home or Privacy & Ethics (`/ethics`). | *"Face Mood DJ is clearly labelled fun mode, expressions only — never a diagnosis. If someone needs real support, MoodTide routes straight to verified Pakistan helplines offline with zero tracking. Happy to take questions!"* | — |
 
 ---
 
-## 3. Failure Drills (Practice Twice with Person B)
+## 2. Classroom Rehearsal Guide (FM21, CR21)
 
-| Failure | What to do live |
-|---|---|
-| **1. Wi-Fi off / venue internet drops** | Switch browser tab to `http://localhost:8080` (already running via `bash scripts/reset-demo.sh`). Login, check-ins, suggestions, limits, billing, and admin dashboard all run 100% locally. Note honestly that external YouTube/Jamendo streams require internet. |
-| **2. YouTube video blocked or unavailable** | Click a **Jamendo** track (filter by `Lo-Fi Chillhop` or `Indie Folk & Acoustic`, or open the Short-Clip Feed `/api/feed/clips` which uses Jamendo/creator audio only and never YouTube). |
-| **3. Hosted Render server asleep (cold start)** | 2 minutes before going on stage, wake the hosted API by hitting `https://moodtide.onrender.com/api/health` until it returns `{"ok":true,"db":"connected"}`. |
+### Face Mood DJ Setup (`FM21`)
+- **Lighting:** Stand facing a window or bright ceiling light; avoid standing directly in front of a bright projector beam or window (backlighting lowers landmark confidence).
+- **Pre-warm model:** Open **Read my mood** once on the demo laptop before class starts so the service worker caches `/models/face_landmarker.task` (~3.76 MB) and WASM files (`< 3s` load on repeat).
+- **Recorded video backup:** Record one 45-second MP4 of a full successful scan (consent → calibration → reading → override → mix starts) and save it locally in case a webcam driver fails.
+
+### Class Mood Room Rehearsal (`CR21`)
+- **Network check:** Test once on **school Wi-Fi** (60 devices sharing one NAT IP — verified safe by `classRoomLimiter = 6000 req / 15 min` and `e2e/class-room.spec.ts` 20-window test) and once on **mobile data hotspot**.
+- **Projector colors & resolution:** Verify at **1280×720** and **1920×1080** that the white QR card has high contrast and bubble numbers are readable from the back row.
+- **QR size test:** Walk to the back row of the classroom and scan the projected QR with both an Android and iOS phone camera. If distance is too far, read out the 6-character code (`moodtide.../join/CODE`).
+- **Two full rehearsals:**
+  - [ ] Rehearsal 1 (date/time: __________, duration: ___m ___s, issues: ____________________)
+  - [ ] Rehearsal 2 (date/time: __________, duration: ___m ___s, issues: ____________________)
 
 ---
 
-## 4. Rehearsal Log (Complete with Person B)
+## 3. Day-Before Final Checklist (BF06)
 
-- [ ] **Rehearsal 1** (date: ______, duration: ___ min, all 3 scenarios + 3 failure drills)
-- [ ] **Rehearsal 2** (date: ______, duration: ___ min, within time limit)
-- [ ] **Reset timing verified:** `bash scripts/reset-demo.sh` finished in ___ s (< 120 s)
+- [ ] **Live site & API health:** `GET /api/health` returns `{"ok":true,"db":"connected"}` and `GET /api/features` returns `{"face_mood_dj":true,"class_mood_room":true}`.
+- [ ] **Database migrations:** Confirm `29_central_ai.sql`, `30_face_source.sql`, and `31_class_rooms.sql` are applied on the live Neon database.
+- [ ] **HTTPS & camera permission:** Test camera permission in Chrome/Edge on the exact demo laptop over HTTPS (or `localhost`); confirm no `Permissions-Policy` or CSP errors in DevTools console.
+- [ ] **Demo account ready:** Host account signed in (or credentials saved in password manager); under-18 account NOT used for Face Mood DJ; `camera_mood_notice_accepted` works smoothly.
+- [ ] **Audio output:** Test laptop speakers / classroom HDMI or 3.5 mm audio cable with a Jamendo/Audius track; confirm guest phones stay silent.
+- [ ] **Projector & QR from back row:** Verify 1280×720 projector fit and back-row QR scan (no horizontal scrolling).
+- [ ] **Backups verified:**
+  - [ ] `Demo mode (simulated)` button works on Face Mood DJ.
+  - [ ] `Demo crowd (15 simulated)` button works on Class Mood Room (even with Wi-Fi turned off).
+  - [ ] Recorded 45-second Face Mood DJ fallback video plays offline.
+- [ ] **Hardware & power:** Laptop at 100% + charger packed; phone at 100% + mobile hotspot ready; **spare device** (second laptop/phone) charged and tested.
