@@ -3,12 +3,33 @@ export interface PasswordStrength {
   label: 'Weak' | 'Fair' | 'Good' | 'Strong';
 }
 
+export const MIN_PASSWORD_LEN = 8;
+export const MAX_PASSWORD_BYTES = 72;
+
+export function utf8ByteLength(value: string): number {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(value).length;
+  }
+  return unescape(encodeURIComponent(value)).length;
+}
+
+/** SEC-09: Aligned with backend password policy (8 chars min, 72 UTF-8 bytes bcrypt max). */
+export function validatePasswordPolicy(password: string): string | null {
+  if (!password || password.length < MIN_PASSWORD_LEN) {
+    return `Password must be at least ${MIN_PASSWORD_LEN} characters long.`;
+  }
+  if (utf8ByteLength(password) > MAX_PASSWORD_BYTES) {
+    return `Password cannot exceed ${MAX_PASSWORD_BYTES} UTF-8 bytes.`;
+  }
+  return null;
+}
+
 /** Evaluate password strength from 0 (weak) to 4 (strong) for UI feedback. */
 export function evaluatePasswordStrength(password: string): PasswordStrength {
   if (!password) return { score: 0, label: 'Weak' };
   let points = 0;
-  if (password.length >= 6) points++;
-  if (password.length >= 10) points++;
+  if (password.length >= MIN_PASSWORD_LEN) points++;
+  if (password.length >= 12) points++;
   if (/[A-Z]/.test(password) && /[a-z]/.test(password)) points++;
   if (/\d/.test(password) || /[^A-Za-z0-9]/.test(password)) points++;
 

@@ -64,6 +64,13 @@ test.describe('Class Mood Room E2E (CR12-CR16, CR19, CR21)', () => {
             body: JSON.stringify({ face_mood_dj: true, class_mood_room: true }),
           });
         }
+        if (url.endsWith('/api/auth/csrf')) {
+          return route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ csrf_token: 'e2e_csrf' }),
+          });
+        }
         if (url.endsWith('/api/auth/me')) {
           return route.fulfill({
             status: 200,
@@ -180,33 +187,29 @@ test.describe('Class Mood Room E2E (CR12-CR16, CR19, CR21)', () => {
     const moods: Mood[] = ['happy', 'calm', 'energetic', 'happy', 'calm'];
     const guestCtx = await browser.newContext({ viewport: { width: 360, height: 800 } });
     try {
-      const guestPages = await Promise.all(
-        Array.from({ length: 20 }, async () => {
-          const p = await guestCtx.newPage();
-          await installApiRoutes(p);
-          return p;
-        }),
-      );
-
-      // Open all 20 phone windows in batches of 5 (closing each batch after voting to keep CI Chromium fast)
-      for (let batchStart = 0; batchStart < 20; batchStart += 5) {
-        const slice = guestPages.slice(batchStart, batchStart + 5);
+      // Open all 20 phone windows in batches of 2 (create & close each batch to fit tight Windows RAM)
+      for (let batchStart = 0; batchStart < 20; batchStart += 2) {
         await Promise.all(
-          slice.map(async (p, offset) => {
+          Array.from({ length: 2 }, async (_unused, offset) => {
             const idx = batchStart + offset;
-            await p.goto(`/join/${ROOM_CODE}`, { waitUntil: 'domcontentloaded' });
-            await expect(p.getByTestId('guest-alias')).toBeVisible({ timeout: 15_000 });
-            if (idx === 0) {
-              // Verify CR03 (zero free-text inputs) and CR13 (Urdu RTL toggle)
-              expect(await p.locator('input[type="text"], textarea').count()).toBe(0);
-              await p.getByTestId('guest-lang-toggle').click();
-              await expect(p.getByTestId('class-room-join')).toHaveAttribute('dir', 'rtl');
-              await p.getByTestId('guest-lang-toggle').click();
+            const p = await guestCtx.newPage();
+            try {
+              await installApiRoutes(p);
+              await p.goto(`/join/${ROOM_CODE}`, { waitUntil: 'domcontentloaded' });
+              await expect(p.getByTestId('guest-alias')).toBeVisible({ timeout: 15_000 });
+              if (idx === 0) {
+                // Verify CR03 (zero free-text inputs) and CR13 (Urdu RTL toggle)
+                expect(await p.locator('input[type="text"], textarea').count()).toBe(0);
+                await p.getByTestId('guest-lang-toggle').click();
+                await expect(p.getByTestId('class-room-join')).toHaveAttribute('dir', 'rtl');
+                await p.getByTestId('guest-lang-toggle').click();
+              }
+              await p.getByTestId(`guest-mood-${moods[idx % moods.length]}`).click();
+              await p.getByTestId('guest-submit-vote-btn').click();
+              await expect(p.getByTestId('guest-vote-status')).toBeVisible({ timeout: 15_000 });
+            } finally {
+              await p.close();
             }
-            await p.getByTestId(`guest-mood-${moods[idx % moods.length]}`).click();
-            await p.getByTestId('guest-submit-vote-btn').click();
-            await expect(p.getByTestId('guest-vote-status')).toBeVisible({ timeout: 15_000 });
-            await p.close();
           }),
         );
       }

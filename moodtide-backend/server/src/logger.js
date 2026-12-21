@@ -1,12 +1,17 @@
 // A45: logs as one JSON object per line, so they can be searched in Render's log viewer.
-// A request line holds ONLY: time, method, path (without the query string), status, milliseconds and user id.
-// Headers (tokens), bodies (passwords, card data), query strings (search text) and IP addresses are never read.
+// A request line holds ONLY: req_id, time, method, path (without the query string), status, milliseconds and user id.
+// Headers (tokens, cookies, CSRF), bodies (passwords, card data), query strings (search text) and IP addresses are never read.
+import crypto from 'node:crypto';
 
-/** Hides things that must not be stored, in case they appear in a path or an error message. */
+/** Hides credentials, cookies, CSRF tokens, API keys, and PII if they ever appear in a path or error message. */
 export function redact(text) {
   return String(text)
     .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[token]')
     .replace(/Bearer\s+[^\s"']+/gi, 'Bearer [token]')
+    .replace(/((?:__Host-)?moodtide_(?:session|csrf))=[^;\s"']+/gi, '$1=[redacted]')
+    .replace(/(x-csrf-token|set-cookie|cookie)(\s*[:=]\s*)[^\s,"']+/gi, '$1$2[redacted]')
+    .replace(/([?&]token=)[^&\s"']+/gi, '$1[redacted]')
+    .replace(/\b(AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{16,}|re_[0-9A-Za-z_-]{16,})\b/g, '[api-key]')
     .replace(/postgres(ql)?:\/\/[^\s"']+/gi, '[connection string]')
     .replace(/\$2[aby]\$\d\d\$[./A-Za-z0-9]{53}/g, '[hash]')
     .replace(/[^\s/"'()=<>]+(@|%40)[^\s/"'()=<>]+\.[A-Za-z]{2,}/g, '[email]')
@@ -18,6 +23,11 @@ const quiet = () => process.env.LOG_REQUESTS === 'false'
 
 export const requestLogger = ({ write = (line) => process.stdout.write(line + '\n'), enabled = !quiet() } = {}) =>
   (req, res, next) => {
+    const incomingId = String(req.headers['x-request-id'] || '').trim();
+    const requestId = /^[A-Za-z0-9_-]{8,64}$/.test(incomingId) ? incomingId : crypto.randomUUID();
+    req.requestId = requestId;
+    res.setHeader('X-Request-Id', requestId);
+
     if (!enabled) return next();
     const started = process.hrtime.bigint();
     const path = redact(req.originalUrl.split('?')[0]).slice(0, 200);
@@ -25,6 +35,7 @@ export const requestLogger = ({ write = (line) => process.stdout.write(line + '\
     res.once('close', () => {
       const line = {
         time: new Date().toISOString(),
+        req_id: requestId,
         method: req.method,
         path,
         status: res.statusCode,
@@ -41,6 +52,7 @@ export const requestLogger = ({ write = (line) => process.stdout.write(line + '\
 export function errorLine(err, req) {
   return JSON.stringify({
     time: new Date().toISOString(),
+    req_id: req?.requestId,
     level: 'error',
     method: req?.method,
     path: req ? redact(req.originalUrl.split('?')[0]).slice(0, 200) : undefined,

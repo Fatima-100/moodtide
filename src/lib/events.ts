@@ -1,8 +1,10 @@
 /**
- * Batched event tracking client (task B15).
+ * Batched event tracking client (task B15, SEC-06/SEC-07).
  * Queues events and flushes every 5s or at 20 events via POST /api/events.
- * Flushes remaining events on page hide using fetch(..., { keepalive: true }) with Bearer auth.
+ * Flushes remaining events on page hide using fetch(..., { keepalive: true, credentials: 'include' })
+ * with cookie authentication and X-CSRF-Token (no localStorage bearer tokens).
  */
+import { ensureCsrfToken, getCsrfToken } from './api';
 
 export type EventType =
   | 'impression'
@@ -60,18 +62,19 @@ export function getSessionId(): string {
   return SESSION_ID;
 }
 
-function getAuthToken(): string | null {
-  try {
-    return typeof localStorage !== 'undefined' ? localStorage.getItem('moodtide_token') : null;
-  } catch {
-    return null;
+let eventsAuthenticated = false;
+
+export function setEventsAuthenticated(enabled: boolean): void {
+  eventsAuthenticated = enabled;
+  if (!enabled) {
+    queue = [];
+    seenImpressions.clear();
   }
 }
 
 export async function flushEvents(keepalive = false): Promise<void> {
   if (queue.length === 0) return;
-  const token = getAuthToken();
-  if (!token) {
+  if (!eventsAuthenticated) {
     queue = [];
     return;
   }
@@ -93,13 +96,17 @@ export async function flushEvents(keepalive = false): Promise<void> {
   };
 
   try {
+    const csrf = getCsrfToken() || (keepalive ? null : await ensureCsrfToken(false));
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-MoodTide-Client': 'browser',
+      ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
+    };
     const res = await fetch(`${API_BASE}/events`, {
       method: 'POST',
       keepalive,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
+      credentials: 'include',
+      headers,
       body: JSON.stringify({ session_id: SESSION_ID, events: batch }),
     });
     if (!res.ok && res.status >= 500) {
@@ -130,7 +137,7 @@ function ensureRunning() {
 
 /** Queue one event to be batched and sent to POST /api/events. */
 export function track(eventType: EventType, data: TrackEventInput = {}): void {
-  if (!getAuthToken()) return;
+  if (!eventsAuthenticated) return;
   if (eventType !== 'checkin' && eventType !== 'search' && eventType !== 'view' && !data.song_id) {
     return;
   }

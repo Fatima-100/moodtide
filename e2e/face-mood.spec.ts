@@ -89,6 +89,13 @@ test.describe('Face Mood DJ Privacy & Network Guarantees (FM02, FM18)', () => {
           body: JSON.stringify({ face_mood_dj: true, class_mood_room: false }),
         });
       }
+      if (url.endsWith('/api/auth/csrf')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ csrf_token: 'e2e_csrf' }),
+        });
+      }
       if (url.endsWith('/api/auth/me')) {
         return route.fulfill({
           status: 200,

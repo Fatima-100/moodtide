@@ -4,31 +4,41 @@ import { goalSchema } from './goals.js';
 import { z } from 'zod';
 import { HttpError } from './util.js';
 
+const passwordPolicy = (field) =>
+  z.string()
+    .min(8, `${field} must be at least 8 characters long`)
+    .refine((s) => Buffer.byteLength(s, 'utf8') <= 72, `${field} cannot exceed 72 UTF-8 bytes`);
+
 export const registerSchema = z.object({
   username: z.string().trim().min(1, 'username is required').max(50, 'username cannot exceed 50 characters'),
   email: z.string().trim().email('Invalid email address').max(255, 'email cannot exceed 255 characters'),
-  password: z.string().min(6, 'password must be at least 6 characters long'),
+  password: passwordPolicy('password'),
   region: z.enum(['all', 'pakistani', 'punjabi', 'asian', 'indian', 'korean', 'japanese', 'international']).optional(),
   tz: z.string().max(64).optional(),
   invite_code: z.string().trim().max(64, 'invite_code cannot exceed 64 characters').optional(), // A39: closed beta
-});
+}).strict();
 
 export const loginSchema = z.object({
   email: z.string().trim().email('Invalid email address'),
-  password: z.string().min(1, 'password is required'),
+  password: z.string().min(1, 'password is required').refine((s) => Buffer.byteLength(s, 'utf8') <= 72, 'password cannot exceed 72 UTF-8 bytes'),
   tz: z.string().max(64).optional(),
   stay_signed_in: z.boolean().optional().default(true),
-});
+  mfa_code: z.string().trim().min(6).max(16).optional(),
+}).strict();
 
 // A54: Password reset schemas
 export const forgotPasswordSchema = z.object({
   email: z.string().trim().email('Invalid email address').max(255),
-});
+}).strict();
 
 export const resetPasswordSchema = z.object({
   token: z.string().trim().min(16, 'invalid reset token').max(256),
-  new_password: z.string().min(6, 'new_password must be at least 6 characters long').max(200),
-});
+  new_password: passwordPolicy('new_password'),
+}).strict();
+
+export const mfaVerifySchema = z.object({
+  code: z.string().trim().min(6, 'code must be at least 6 characters').max(16),
+}).strict();
 
 export const preferencesSchema = z.object({
   region: z.enum(['all', 'pakistani', 'punjabi', 'asian', 'indian', 'korean', 'japanese', 'international']).optional(),

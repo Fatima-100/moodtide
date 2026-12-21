@@ -103,7 +103,9 @@ describe('request log', () => {
     assert.equal(lines.length, 1);
     assert.ok(!lines[0].includes('\n'));
     const o = JSON.parse(lines[0]);
-    assert.deepEqual(Object.keys(o), ['time', 'method', 'path', 'status', 'ms', 'user_id']);
+    assert.deepEqual(Object.keys(o), ['time', 'req_id', 'method', 'path', 'status', 'ms', 'user_id']);
+    assert.equal(typeof o.req_id, 'string');
+    assert.ok(o.req_id.length >= 8);
     assert.deepEqual([o.method, o.path, o.status, o.user_id], ['GET', '/api/songs', 201, 'usr_1']);
     assert.equal(typeof o.ms, 'number');
   });

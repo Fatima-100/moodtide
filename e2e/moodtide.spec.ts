@@ -95,6 +95,10 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
     const method = req.method();
     const body = req.postData() ? JSON.parse(req.postData()!) : null;
 
+    if (path === '/auth/csrf') {
+      return route.fulfill({ status: 200, json: { csrf_token: 'e2e-csrf-token' } });
+    }
+
     if (path === '/auth/register' && method === 'POST') {
       authedUser = {
         user_id: 'usr_e2e_new',
@@ -102,7 +106,7 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
         email: body.email,
         role: 'user',
       };
-      return route.fulfill({ status: 200, json: { token: 'e2e-jwt-token', user: authedUser } });
+      return route.fulfill({ status: 200, json: { user: authedUser, csrf_token: 'e2e-csrf-token-rot' } });
     }
 
     if (path === '/auth/login' && method === 'POST') {
@@ -112,7 +116,7 @@ async function setupApp(page: Page, opts: MockOpts = {}) {
         email: body.email,
         role: 'user',
       };
-      return route.fulfill({ status: 200, json: { token: 'e2e-jwt-token', user: authedUser } });
+      return route.fulfill({ status: 200, json: { user: authedUser, csrf_token: 'e2e-csrf-token-rot' } });
     }
 
     if (path === '/auth/me') {

@@ -16,6 +16,25 @@ import pg from 'pg';
 pg.types.setTypeParser(1700, (v) => (v === null ? null : parseFloat(v))); // NUMERIC
 pg.types.setTypeParser(20, (v) => (v === null ? null : Number(v)));       // BIGINT
 
+/**
+ * SEC-04: Verified PostgreSQL TLS configuration.
+ * Uses strict certificate & hostname verification (rejectUnauthorized: true) by default.
+ * Optional DB_SSL_CA supplies a provider root certificate (newlines escaped as \n).
+ * Insecure TLS bypass is refused in production.
+ */
+export function buildSslConfig(env = process.env) {
+  if (env.DB_SSL !== 'true') return undefined;
+  const allowInsecure = env.DB_SSL_ALLOW_INSECURE === 'true';
+  if (env.NODE_ENV === 'production' && allowInsecure) {
+    throw new Error('DB_SSL_ALLOW_INSECURE=true is not permitted in production');
+  }
+  const ca = env.DB_SSL_CA ? String(env.DB_SSL_CA).replace(/\\n/g, '\n') : undefined;
+  return {
+    rejectUnauthorized: !allowInsecure,
+    ...(ca ? { ca } : {}),
+  };
+}
+
 /** Connection settings: DATABASE_URL if present (hosted), otherwise the DB_* variables (local). */
 function buildConfig() {
   const common = {
@@ -23,8 +42,8 @@ function buildConfig() {
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 8000, // A43: was 15 s. When the database is down a request now fails after at most 8 s
     statement_timeout: 60000, // a blocked query waits up to 60 s, and is logged below
-    // Hosted databases usually need SSL. Set DB_SSL=true there (finished in task A28).
-    ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    // SEC-04: Verified TLS when DB_SSL=true (no rejectUnauthorized: false in production)
+    ssl: buildSslConfig(),
   };
   if (process.env.DATABASE_URL) return { ...common, connectionString: process.env.DATABASE_URL };
   return {

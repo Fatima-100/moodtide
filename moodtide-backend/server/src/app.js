@@ -8,6 +8,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { authRouter, requireAuth } from './auth.js';
+import { csrfProtection } from './csrf.js';
 import { api, admin } from './routes.js';
 import { dbHealth } from './health.js';
 import { requestLogger, errorLine } from './logger.js';
@@ -41,19 +42,42 @@ import { wellbeingSignalRouter } from './phase3-wellbeing-signal.js';
 import { isDbDown } from './dberrors.js';
 import { docsRouter } from './docs.js';
 export const app = express();
-// Behind a hosting proxy (Render, etc.) the real visitor address is in a header; needed for rate limiting later (A30).
-app.set('trust proxy', config.isProduction ? 1 : false);
+// Behind a trusted hosting proxy (Render, Nginx, etc.) forward hops determine real client IP for rate limiting (SEC-02/SEC-14).
+app.set('trust proxy', config.trustProxyHops);
 
-app.use(requestLogger()); // A45: first, so refused requests (400, 413, 429) are logged too
+app.use(requestLogger()); // A45/SEC-20: first, assigns req_id & logs refused requests (400, 413, 429) without secrets
 
-app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } })); // safe default headers, removes X-Powered-By
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+  frameguard: { action: 'deny' },
+  hsts: config.isProduction ? { maxAge: 31536000 } : false,
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+}));
 app.use((_req, res, next) => {
   // FM04: Restrict camera/microphone permissions strictly to same-origin MoodTide
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()');
   next();
 });
-app.use(cors({ origin: config.clientOrigins }));                             // only your own website may call the API from a browser
+// SEC-14: Exact origin allowlist with credentialed CORS only for configured frontend origins (never wildcard '*').
+app.use(cors({
+  origin(origin, cb) {
+    if (!origin || config.clientOrigins.includes(origin)) return cb(null, true);
+    return cb(null, false);
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token', 'X-MoodTide-Client', 'If-None-Match'],
+}));
 app.use(express.json({ limit: '100kb' }));                                   // refuse huge request bodies
+
+// SEC-23: Prevent browser/proxy caching of sensitive personal, auth, wellbeing, and admin responses.
+app.use((req, res, next) => {
+  if (/^\/api\/(auth|profile|privacy|me|wellbeing|support|admin|inbox|journal|history)\b/.test(req.path)) {
+    res.setHeader('Cache-Control', 'no-store, private');
+    res.setHeader('Pragma', 'no-cache');
+  }
+  next();
+});
 
 // A45: health checks come before the rate limiter, so the uptime monitor is never answered 429
 app.get('/api/health/live', (_req, res) => res.set('Cache-Control', 'no-store').json({ ok: true }));
@@ -71,11 +95,15 @@ app.use('/docs', docsRouter); // A46: API documentation (public, outside the /ap
 // A30: Global rate limiting (300 req / 15 min per IP) on /api routes
 app.use('/api', apiLimiter);
 
-// A30/A54: Auth rate limiting (10 attempts / 15 min per IP) on login, register, and password reset
+// SEC-07: Enforce CSRF token + Origin verification on state-changing browser cookie requests
+app.use('/api', csrfProtection);
+
+// A30/A54/SEC-09: Auth rate limiting (10 attempts / 15 min per IP) on login, register, password reset, and MFA verify
 app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/forgot-password', authLimiter);
 app.use('/api/auth/reset-password', authLimiter);
+app.use('/api/auth/mfa/verify', authLimiter);
 app.use('/api/auth', authRouter);
 app.use('/api/admin', requireAuth, admin);
 app.use('/api/onboarding', requireAuth, onboardingRouter);
@@ -142,5 +170,8 @@ app.use((err, req, res, _next) => {
   if (err.code === '22P02') return res.status(400).json({ error: 'Invalid input format', detail });
   const status = err.status || 500;
   if (status === 500) console.error(errorLine(err, req));
-  res.status(status).json({ error: status === 500 && config.isProduction ? 'Server error' : (err.message || 'Server error') });
+  res.status(status).json({
+    error: status === 500 && config.isProduction ? 'Server error' : (err.message || 'Server error'),
+    ...(err.code ? { code: err.code } : {}),
+  });
 });
