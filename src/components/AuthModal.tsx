@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Eye, EyeOff, Key, Lock, Mail, User, X } from 'lucide-react';
 import { ApiError, authApi } from '../lib/api';
-import { evaluatePasswordStrength } from '../lib/passwordStrength';
+import { evaluatePasswordStrength, MAX_PASSWORD_BYTES, MIN_PASSWORD_LEN } from '../lib/passwordStrength';
 import { useI18n } from '../i18n';
 import { COPY } from '../copy';
 
@@ -108,8 +108,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
 
     if (view === 'reset') {
-      if (!resetToken.trim() || newPassword.length < 6) {
-        setErrorMsg('Enter your reset token and a new password (at least 6 characters).');
+      if (!resetToken.trim() || newPassword.length < MIN_PASSWORD_LEN) {
+        setErrorMsg(`Enter your reset token and a new password (at least ${MIN_PASSWORD_LEN} characters).`);
         return;
       }
       setLoading(true);
@@ -259,8 +259,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 type="password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
+                minLength={MIN_PASSWORD_LEN}
+                maxLength={MAX_PASSWORD_BYTES}
                 className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-zinc-200 outline-none focus:border-teal-400"
-                placeholder="At least 6 characters"
+                placeholder={`At least ${MIN_PASSWORD_LEN} characters`}
               />
             </div>
             <button

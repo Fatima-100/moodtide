@@ -21,29 +21,100 @@ export class ApiError extends Error {
 const browserTz = (): string | undefined => {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return undefined; }
 };
-function getToken(): string | null {
-  return localStorage.getItem('moodtide_token');
+const LEGACY_TOKEN_KEY = 'moodtide_token';
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+// SEC-06/SEC-07: In-memory CSRF token only — browser auth token is an HttpOnly cookie (never in localStorage).
+let csrfToken: string | null = null;
+let csrfInflight: Promise<string | null> | null = null;
+
+export function purgeLegacyToken(): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(LEGACY_TOKEN_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearCsrfToken(): void {
+  csrfToken = null;
+  csrfInflight = null;
+}
+
+export function setCsrfToken(token: string | null): void {
+  csrfToken = token;
+}
+
+export function getCsrfToken(): string | null {
+  return csrfToken;
 }
 
 export function setToken(token: string | null) {
-  if (token) localStorage.setItem('moodtide_token', token);
-  else localStorage.removeItem('moodtide_token');
+  // Legacy compatibility shim: always purge localStorage auth token so secrets never live in JS storage.
+  void token;
+  purgeLegacyToken();
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = getToken();
+export async function ensureCsrfToken(forceRefresh = false): Promise<string | null> {
+  if (csrfToken && !forceRefresh) return csrfToken;
+  if (csrfInflight && !forceRefresh) return csrfInflight;
+
+  csrfInflight = fetch(`${API_BASE}/auth/csrf`, {
+    method: 'GET',
+    credentials: 'include',
+    headers: { 'X-MoodTide-Client': 'browser' },
+    cache: 'no-store',
+  })
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const body = await res.json().catch(() => ({}));
+      const next = typeof body?.csrf_token === 'string' && body.csrf_token ? body.csrf_token : null;
+      csrfToken = next;
+      return next;
+    })
+    .catch(() => null)
+    .finally(() => {
+      csrfInflight = null;
+    });
+
+  return csrfInflight;
+}
+
+async function request<T>(path: string, options: RequestInit = {}, retriedCsrf = false): Promise<T> {
+  const method = String(options.method || 'GET').toUpperCase();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'X-MoodTide-Client': 'browser',
     ...(options.headers as Record<string, string>),
   };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
 
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  if (MUTATING_METHODS.has(method)) {
+    const token = await ensureCsrfToken(false);
+    if (token) headers['X-CSRF-Token'] = token;
+  }
 
-    if (!res.ok) {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    method,
+    headers,
+    credentials: 'include',
+  });
+
+  if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    if (res.status === 401 && getToken() && !path.startsWith('/auth/')) {
-      setToken(null);
+    // Retry once with a fresh rotated CSRF token (e.g. after server restart or multi-tab rotation)
+    if (
+      res.status === 403 &&
+      !retriedCsrf &&
+      MUTATING_METHODS.has(method) &&
+      (body.code === 'CSRF_INVALID' || body.code === 'CSRF_MISSING')
+    ) {
+      await ensureCsrfToken(true);
+      return request<T>(path, options, true);
+    }
+    if (res.status === 401 && !path.startsWith('/auth/')) {
+      clearCsrfToken();
+      purgeLegacyToken();
       window.dispatchEvent(new Event('moodtide:unauthorized'));
     }
     if (res.status === 402 && body.code === 'LIMIT_REACHED') {
@@ -63,7 +134,11 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     });
   }
   if (res.status === 204) return undefined as T;
-  return res.json();
+  const data = await res.json();
+  if (data && typeof data === 'object' && typeof (data as { csrf_token?: unknown }).csrf_token === 'string') {
+    csrfToken = (data as { csrf_token: string }).csrf_token;
+  }
+  return data;
 }
 
 export function api<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
@@ -73,14 +148,31 @@ export function api<T>(path: string, opts: { method?: string; body?: unknown } =
   });
 }
 
+export interface AuthSessionSummary {
+  session_id: string;
+  auth_type: string;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  user_agent: string | null;
+  current: boolean;
+}
+
 export const authApi = {
-  login: (email: string, password: string, staySignedIn = true) =>
-    request<{ token: string; user: any }>('/auth/login', {
+  csrf: () => ensureCsrfToken(true),
+  login: (email: string, password: string, staySignedIn = true, mfaCode?: string) =>
+    request<{ token?: string; user: any; csrf_token?: string }>('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password, stay_signed_in: staySignedIn, tz: browserTz() }),
+      body: JSON.stringify({
+        email,
+        password,
+        stay_signed_in: staySignedIn,
+        tz: browserTz(),
+        ...(mfaCode ? { mfa_code: mfaCode } : {}),
+      }),
     }),
   register: (username: string, email: string, password: string, inviteCode?: string) =>
-    request<{ token: string; user: any }>('/auth/register', {
+    request<{ token?: string; user: any; csrf_token?: string }>('/auth/register', {
       method: 'POST',
       body: JSON.stringify(
         inviteCode?.trim()
@@ -99,7 +191,19 @@ export const authApi = {
       body: JSON.stringify({ token, new_password: newPassword }),
     }),
   me: () => request<any>('/auth/me'),
-  logout: () => request('/auth/logout', { method: 'POST' }).finally(() => setToken(null)),
+  sessions: () => request<AuthSessionSummary[]>('/auth/sessions'),
+  revokeSession: (sessionId: string) =>
+    request<{ ok: boolean; session_id: string }>(`/auth/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' }),
+  logout: () =>
+    request('/auth/logout', { method: 'POST' }).finally(() => {
+      clearCsrfToken();
+      purgeLegacyToken();
+    }),
+  logoutAll: () =>
+    request('/auth/logout-all', { method: 'POST' }).finally(() => {
+      clearCsrfToken();
+      purgeLegacyToken();
+    }),
 };
 
 export const catalogApi = {
@@ -1782,6 +1886,8 @@ export const classRoomsApi = {
       method: 'POST',
       body: JSON.stringify({}),
     }),
-  eventsUrl: (roomId: string, token: string) =>
-    `${API_BASE}/class-rooms/${encodeURIComponent(roomId)}/events?token=${encodeURIComponent(token)}`,
+  eventsUrl: (roomId: string, token?: string) =>
+    token
+      ? `${API_BASE}/class-rooms/${encodeURIComponent(roomId)}/events?token=${encodeURIComponent(token)}`
+      : `${API_BASE}/class-rooms/${encodeURIComponent(roomId)}/events`,
 };

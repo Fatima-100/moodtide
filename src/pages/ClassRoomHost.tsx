@@ -199,10 +199,10 @@ export const ClassRoomHost: React.FC<ClassRoomHostProps> = ({ onOpenAuth }) => {
       }, 4000);
     };
 
-    const token = typeof localStorage !== 'undefined' ? localStorage.getItem('moodtide_token') : null;
-    if (token && typeof EventSource !== 'undefined') {
+    // SEC-06: Authenticate EventSource with HttpOnly session cookie (no session token in URL or localStorage).
+    if (typeof EventSource !== 'undefined') {
       try {
-        const es = new EventSource(classRoomsApi.eventsUrl(roomId, token));
+        const es = new EventSource(classRoomsApi.eventsUrl(roomId), { withCredentials: true });
         sseRef.current = es;
         es.addEventListener('state', (ev) => {
           try {

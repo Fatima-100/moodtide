@@ -1,12 +1,14 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import {
-  authApi, setToken, moodApi, suggestionsApi, activityApi, prefsApi, billingApi, catalogApi,
+  authApi, clearCsrfToken, purgeLegacyToken, moodApi, suggestionsApi, activityApi, prefsApi, billingApi, catalogApi,
   profileApi, feedbackApi, nextBrainApi, NextBrainResponse, PlanStateResponse,
 } from '../lib/api';
+import { clearBrowseCache } from '../lib/browseCache';
+import { clearFeatureFlagsCache } from '../hooks/useFeatureFlags';
 import { MOOD_COORDINATES, MoodType } from '../lib/mood';
 import type { ListeningGoal } from '../lib/goals';
 import { player } from '../lib/player';
-import { track, trackImpressionOnce } from '../lib/events';
+import { track, trackImpressionOnce, setEventsAuthenticated } from '../lib/events';
 import { isLimitReachedError } from '../lib/planLimits';
 import { isIdleTimeoutReached, shouldPreloadNext } from '../lib/autoplay';
 import {
@@ -156,18 +158,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Load user + data on mount
+  // SEC-06: Restore active session from HttpOnly cookie via /auth/me (purge any legacy localStorage token).
   useEffect(() => {
     (async () => {
       try {
-        const token = localStorage.getItem('moodtide_token');
-        if (token) {
-          const user = await authApi.me();
+        purgeLegacyToken();
+        const user = await authApi.me();
+        if (user && user.user_id) {
+          setEventsAuthenticated(true);
           setCurrentUser(user);
           await loadUserData();
         }
       } catch {
-        setToken(null);
+        setEventsAuthenticated(false);
+        clearCsrfToken();
+        purgeLegacyToken();
       } finally {
         setIsLoading(false);
       }
@@ -210,8 +215,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const login = async (email: string, password: string, staySignedIn = true) => {
     try {
-      const { token, user } = await authApi.login(email, password, staySignedIn);
-      setToken(token);
+      const { user } = await authApi.login(email, password, staySignedIn);
+      purgeLegacyToken();
+      setEventsAuthenticated(true);
       setCurrentUser(user);
       await loadUserData();
       if (typeof window !== 'undefined') {
@@ -227,8 +233,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const register = async (username: string, email: string, password: string, inviteCode?: string) => {
     try {
-      const { token, user } = await authApi.register(username, email, password, inviteCode);
-      setToken(token);
+      const { user } = await authApi.register(username, email, password, inviteCode);
+      purgeLegacyToken();
+      setEventsAuthenticated(true);
       setCurrentUser(user);
       await loadUserData();
       if (typeof window !== 'undefined') {
@@ -244,6 +251,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logout = async () => {
     try { await authApi.logout(); } catch {}
+    // SEC-23: Clear all account-scoped caches, sessionStorage room pointers, and CSRF state on logout.
+    setEventsAuthenticated(false);
+    clearCsrfToken();
+    purgeLegacyToken();
+    clearBrowseCache();
+    clearFeatureFlagsCache();
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem('moodtide_host_class_room_v1');
+      }
+    } catch {
+      // ignore storage errors
+    }
     player.stop();
     setCurrentSong(null);
     setIsPlaying(false);
