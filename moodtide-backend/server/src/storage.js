@@ -86,6 +86,42 @@ export async function headObject(fileKey) {
   }
 }
 
+/**
+ * SEC-16: Verify actual uploaded audio file header bytes match the declared MIME type.
+ * Prevents disguised HTML/script uploads claiming audio/mpeg or audio/aac.
+ */
+export function validateAudioMagicBytes(bytes, expectedContentType) {
+  if (!bytes || bytes.length < 4) return false;
+  const b = Buffer.from(bytes);
+  const mime = String(expectedContentType || '').split(';')[0].trim().toLowerCase();
+  if (mime === 'audio/mpeg') {
+    const isId3 = b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33; // "ID3"
+    const isMpegFrame = b[0] === 0xff && (b[1] & 0xe0) === 0xe0;
+    return isId3 || isMpegFrame;
+  }
+  if (mime === 'audio/aac') {
+    const isAdts = b[0] === 0xff && (b[1] & 0xf0) === 0xf0;
+    const isAdif = b[0] === 0x41 && b[1] === 0x44 && b[2] === 0x49 && b[3] === 0x46; // "ADIF"
+    const isFtyp = b.length >= 8 && b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70; // MP4/M4A
+    return isAdts || isAdif || isFtyp;
+  }
+  return false;
+}
+
+/** Read the first N bytes of an object from R2 for magic-byte verification (returns null if unsupported by test adapter). */
+export async function readObjectHeader(fileKey, byteCount = 16) {
+  if (testAdapter) return testAdapter.readObjectHeader ? testAdapter.readObjectHeader(fileKey, byteCount) : null;
+  const cfg = getR2Config();
+  if (!cfg) throw new Error('Object storage is not configured');
+  const res = await getClient(cfg).send(
+    new GetObjectCommand({ Bucket: cfg.bucket, Key: fileKey, Range: `bytes=0-${Math.max(3, byteCount - 1)}` }),
+  );
+  if (res.Body && typeof res.Body.transformToByteArray === 'function') {
+    return Buffer.from(await res.Body.transformToByteArray());
+  }
+  return null;
+}
+
 /** Delete an object from the bucket (used to clean up invalid or oversized uploads). */
 export async function deleteObject(fileKey) {
   if (testAdapter) return testAdapter.deleteObject(fileKey);

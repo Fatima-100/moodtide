@@ -254,6 +254,21 @@ paths:
                 $ref: "#/components/schemas/Error"
               example:
                 error: Invalid email or password
+  /api/auth/csrf:
+    get:
+      tags:
+        - Auth
+      summary: Issue or rotate the CSRF token cookie
+      operationId: getAuthCsrf
+      description: Sets a same-site CSRF cookie and returns the token to echo in `X-CSRF-Token` on state-changing browser requests.
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                csrf_token: csrf_example_token_value
   /api/auth/logout:
     post:
       tags:
@@ -271,6 +286,131 @@ paths:
                 ok: true
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /api/auth/logout-all:
+    post:
+      tags:
+        - Auth
+      summary: Log out of all active sessions
+      operationId: postAuthLogoutAll
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/auth/sessions:
+    get:
+      tags:
+        - Auth
+      summary: List active sessions for the current user
+      operationId: getAuthSessions
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                - session_id: ses_example_1
+                  auth_type: cookie
+                  created_at: 2026-12-21T16:00:00.000Z
+                  last_seen_at: 2026-12-21T16:05:00.000Z
+                  expires_at: 2026-12-28T16:00:00.000Z
+                  user_agent: Mozilla/5.0
+                  current: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/auth/sessions/{id}:
+    delete:
+      tags:
+        - Auth
+      summary: Revoke one active session owned by the current user
+      operationId: deleteAuthSession
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                session_id: ses_example_1
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Session not found
+  /api/auth/mfa/setup:
+    post:
+      tags:
+        - Auth
+      summary: Generate TOTP MFA secret and recovery codes for an admin
+      operationId: postAuthMfaSetup
+      security:
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                otpauth_uri: otpauth://totp/MoodTide:admin@example.com?secret=JBSWY3DPEHPK3PXP&issuer=MoodTide
+                secret_masked: JBSW****3PXP
+                recovery_codes:
+                  - ABCD-2345
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Admin only
+  /api/auth/mfa/verify:
+    post:
+      tags:
+        - Auth
+      summary: Verify a TOTP code and enable admin MFA
+      operationId: postAuthMfaVerify
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code:
+                  type: string
+                  minLength: 6
+                  maxLength: 16
+              required:
+                - code
+            example:
+              code: "123456"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              example:
+                ok: true
+                mfa_enabled: true
+        "400":
+          description: Invalid authenticator code
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Admin only
   /api/auth/me:
     get:
       tags:

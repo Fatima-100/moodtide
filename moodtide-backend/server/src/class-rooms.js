@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { query, withTx } from './db.js';
 import { config, isFeatureEnabled } from './config.js';
 import { requireAuth } from './auth.js';
+import { parseCookies } from './csrf.js';
 import { checkAndCount } from './plans.js';
 import { HttpError, audit, newId, sha256, wrap } from './util.js';
 
@@ -220,11 +221,29 @@ export const lockClassRoomSchema = z.object({
   locked: z.boolean(),
 }).strict();
 
-/** Middleware: accepts either a room-scoped guest JWT OR a signed-in host session JWT. */
+/** Middleware: accepts a room-scoped guest JWT, a host Bearer JWT, OR a host HttpOnly session cookie (SEC-06). */
 const requireRoomParticipant = wrap(async (req, _res, next) => {
-  const raw = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim()
+  const bearerOrQuery = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim()
     || String(req.query.token || '').trim();
+  const cookies = parseCookies(req.headers.cookie);
+  const cookieSession = cookies[config.cookie.sessionName];
+  const raw = bearerOrQuery || cookieSession;
   if (!raw) throw new HttpError(401, 'Missing room token');
+
+  // If authenticated via HttpOnly opaque session cookie (host EventSource withCredentials: true)
+  if (!bearerOrQuery && cookieSession) {
+    const [session] = await query(
+      `SELECT s.session_id, s.user_id, r.role_name
+       FROM auth_sessions s
+       JOIN users u ON u.user_id = s.user_id
+       JOIN roles r ON r.role_id = u.role_id
+       WHERE s.token_hash = @h AND s.is_revoked = false AND s.expires_at > now()`,
+      { h: sha256(cookieSession) },
+    );
+    if (!session) throw new HttpError(401, 'Session revoked or expired');
+    req.user = { id: session.user_id, role: session.role_name };
+    return next();
+  }
 
   let payload;
   try {

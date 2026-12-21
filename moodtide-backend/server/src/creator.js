@@ -8,7 +8,7 @@ import { Router } from 'express';
 import { query, withTx } from './db.js';
 import { HttpError, audit, newId, wrap } from './util.js';
 import { validateBody, creatorRegisterSchema, uploadRequestSchema, LICENSES, AUDIO_TYPES } from './schemas.js';
-import { createSignedUpload, headObject, deleteObject, isStorageConfigured, MAX_UPLOAD_BYTES } from './storage.js';
+import { createSignedUpload, headObject, readObjectHeader, validateAudioMagicBytes, deleteObject, isStorageConfigured, MAX_UPLOAD_BYTES } from './storage.js';
 
 // Stored with every upload, so we can always show what the creator agreed to. Change the wording here.
 export const CONSENT_TEXT = 'I made this recording or hold all the rights needed to share it, including the music, '
@@ -79,6 +79,9 @@ creatorRouter.post('/uploads/:id/complete', wrap(async (req, res) => {
     throw new HttpError(503, 'Object storage is not configured on this server');
   }
 
+  if (!existing.file_key.startsWith(`creator/${creator_id}/`) || existing.file_key.includes('..')) {
+    throw new HttpError(400, 'Invalid upload storage key');
+  }
   const obj = await headObject(existing.file_key);
   if (!obj.exists) throw new HttpError(400, 'File has not been uploaded to storage yet');
   if (obj.size <= 0) {
@@ -92,6 +95,12 @@ creatorRouter.post('/uploads/:id/complete', wrap(async (req, res) => {
   if (obj.contentType && !Object.hasOwn(AUDIO_TYPES, obj.contentType)) {
     await deleteObject(existing.file_key);
     throw new HttpError(400, 'Invalid file content type; only audio/mpeg and audio/aac are allowed');
+  }
+  // SEC-16: Verify actual file header bytes match the declared audio type
+  const headerBytes = await readObjectHeader(existing.file_key, 16);
+  if (headerBytes && !validateAudioMagicBytes(headerBytes, existing.content_type)) {
+    await deleteObject(existing.file_key);
+    throw new HttpError(400, 'Invalid audio file signature; file content does not match declared audio type');
   }
 
   const updated = await withTx(async (tx) => {
