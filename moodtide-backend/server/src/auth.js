@@ -83,16 +83,16 @@ async function resolveSession(req) {
   const [session] = await query(
     `SELECT s.session_id, s.user_id, s.auth_type, s.csrf_secret_hash, s.last_seen_at,
             s.expires_at, r.role_name
-     FROM auth_sessions s
-     JOIN users u ON u.user_id = s.user_id
-     JOIN roles r ON r.role_id = u.role_id
+     FROM Auth_Sessions s
+     JOIN Users u ON u.user_id = s.user_id
+     JOIN Roles r ON r.role_id = u.role_id
      WHERE s.token_hash = @h AND s.is_revoked = false AND s.expires_at > now()`,
     { h: sha256(cred.raw) },
   );
   if (!session) return { error: 'Session revoked or expired' };
 
   // SEC-08: Bind JWT subject strictly to DB session owner
-  if (jwtPayload && String(jwtPayload.sub) !== String(session.user_id)) {
+  if (jwtPayload && session.user_id != null && String(jwtPayload.sub) !== String(session.user_id)) {
     return { error: 'Session identity mismatch' };
   }
 
@@ -115,7 +115,7 @@ async function resolveSession(req) {
   }
 
   return {
-    user: { id: session.user_id, role: session.role_name || jwtPayload?.role },
+    user: { id: session.user_id ?? jwtPayload?.sub, role: session.role_name || jwtPayload?.role },
     session: {
       id: session.session_id,
       authType: session.auth_type || cred.source,

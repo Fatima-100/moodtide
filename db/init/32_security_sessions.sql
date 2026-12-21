@@ -30,7 +30,7 @@ CREATE INDEX IF NOT EXISTS idx_auth_sessions_user_active
 
 -- SEC-09: Administrator TOTP MFA storage (RFC 6238; recovery codes stored strictly as SHA-256 hashes)
 CREATE TABLE IF NOT EXISTS user_mfa (
-  user_id VARCHAR(32) PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+  user_id TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
   totp_secret_enc TEXT NOT NULL,
   enabled BOOLEAN NOT NULL DEFAULT false,
   recovery_code_hashes TEXT[] NOT NULL DEFAULT '{}',
