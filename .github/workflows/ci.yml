@@ -149,3 +149,37 @@ jobs:
 
       - name: End-to-end tests
         run: npm run test:e2e
+
+  # SEC-21: Automated dependency, secret-pattern, and non-root container review
+  security:
+    name: Security checks (SEC-21)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Audit root production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Audit backend production dependencies
+        working-directory: moodtide-backend/server
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Verify API Dockerfile runs as non-root user
+        run: grep -q "^USER node" moodtide-backend/server/Dockerfile
+
+      - name: Scan tracked files for accidental secrets
+        run: |
+          if git grep -nE "BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|AIza[0-9A-Za-z_-]{30,}|sk-[0-9A-Za-z_-]{24,}" -- ':!*.example' ':!docs/' ':!*test*'; then
+            echo "Potential hardcoded secret detected!"
+            exit 1
+          fi
+          echo "No secret patterns found in tracked source."

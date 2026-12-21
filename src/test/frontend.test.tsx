@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MOOD_COORDINATES, MOOD_KEYS, MOOD_META, metaOf } from '../lib/mood';
 import {
@@ -23,6 +23,7 @@ import {
   promptPlaylistApi,
   publicPlaylistsApi,
   roomsApi,
+  setCsrfToken,
   setToken,
   socialApi,
   voiceCheckinApi,
@@ -73,7 +74,7 @@ import {
 } from '../lib/conversationUtils';
 import { isSpeechRecognitionSupported } from '../lib/voiceCheckin';
 import { formatLimitMeter, isAtLimit, isLimitReachedError, remainingCount } from '../lib/planLimits';
-import { track, trackImpressionOnce, flushEvents, _resetEventsForTest, _getQueueLengthForTest, _getQueueForTest } from '../lib/events';
+import { track, trackImpressionOnce, flushEvents, setEventsAuthenticated, _resetEventsForTest, _getQueueLengthForTest, _getQueueForTest } from '../lib/events';
 import { GOAL_REASON_LABELS, LISTENING_GOALS, formatGoalReason, labelForGoal } from '../lib/goals';
 import { GoalSelector } from '../components/GoalSelector';
 import { SupportPathwayCard } from '../components/SupportPathwayCard';
@@ -126,9 +127,15 @@ import {
   updateMediaSessionPlaybackState,
 } from '../lib/mediaSession';
 
+beforeEach(() => {
+  setCsrfToken('test-csrf-token');
+});
+
 afterEach(() => {
   cleanup();
   setToken(null);
+  setCsrfToken(null);
+  setEventsAuthenticated(false);
   _resetEventsForTest();
   vi.restoreAllMocks();
 });
@@ -150,7 +157,7 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
     expect(metaOf('Sad / Melancholic').label).toBe('Sad');
   });
 
-  it('2. api.ts attaches the Bearer token from localStorage', async () => {
+  it('2. api.ts uses credentials: include and X-MoodTide-Client without localStorage tokens (SEC-06)', async () => {
     setToken('test-jwt-token-123');
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
@@ -162,10 +169,13 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
     await api('/health');
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [, init] = fetchMock.mock.calls[0];
+    expect((init as RequestInit).credentials).toBe('include');
     expect((init as RequestInit).headers).toMatchObject({
-      Authorization: 'Bearer test-jwt-token-123',
       'Content-Type': 'application/json',
+      'X-MoodTide-Client': 'browser',
     });
+    expect((init as RequestInit).headers).not.toHaveProperty('Authorization');
+    expect(localStorage.getItem('moodtide_token')).toBeNull();
   });
 
   it('3. Button renders text, variants, disabled state, and handles click', () => {
@@ -200,8 +210,9 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('6. events.ts deduplicates impressions and flushes with Bearer auth & keepalive', async () => {
-    setToken('evt-token');
+  it('6. events.ts deduplicates impressions and flushes with cookie credentials, CSRF & keepalive (SEC-06/SEC-07)', async () => {
+    setEventsAuthenticated(true);
+    setCsrfToken('evt-csrf');
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 201, json: async () => ({ inserted: 2 }) });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -216,7 +227,11 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toContain('/events');
     expect((init as RequestInit).keepalive).toBe(true);
-    expect((init as RequestInit).headers).toMatchObject({ Authorization: 'Bearer evt-token' });
+    expect((init as RequestInit).credentials).toBe('include');
+    expect((init as RequestInit).headers).toMatchObject({
+      'X-MoodTide-Client': 'browser',
+      'X-CSRF-Token': 'evt-csrf',
+    });
   });
 
   it('7. cardUtils formats card numbers in groups of four and validates Luhn', () => {
@@ -1064,7 +1079,8 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
 
   it('55. events telemetry attaches unique client_event_id, reuses it once on retry, and records playback_error (B5)', async () => {
     _resetEventsForTest();
-    setToken('tok_telemetry_test');
+    setEventsAuthenticated(true);
+    setCsrfToken('evt-csrf-retry');
     const sentBodies: any[] = [];
     const origFetch = globalThis.fetch;
     let attempt = 0;
@@ -1326,6 +1342,9 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
 
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.endsWith('/auth/csrf')) {
+        return new Response(JSON.stringify({ csrf_token: 'test-csrf-token' }), { status: 200 });
+      }
       if (url.endsWith('/auth/me')) {
         return new Response(JSON.stringify({ user_id: 'usr_1', username: 'amna_test' }), { status: 200 });
       }
@@ -1387,6 +1406,9 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
 
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.endsWith('/auth/csrf')) {
+        return new Response(JSON.stringify({ csrf_token: 'test-csrf-token' }), { status: 200 });
+      }
       if (url.endsWith('/auth/me')) {
         return new Response(JSON.stringify({ user_id: 'usr_1', username: 'amna_test' }), { status: 200 });
       }
@@ -1458,6 +1480,9 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
 
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.endsWith('/auth/csrf')) {
+        return new Response(JSON.stringify({ csrf_token: 'test-csrf-token' }), { status: 200 });
+      }
       if (url.endsWith('/auth/me')) {
         return new Response(JSON.stringify({ user_id: 'usr_1', username: 'amna_test' }), { status: 200 });
       }
@@ -1616,6 +1641,9 @@ describe('MoodTide frontend baseline (B7 & B8)', () => {
     const origFetch = globalThis.fetch;
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.endsWith('/auth/csrf')) {
+        return new Response(JSON.stringify({ csrf_token: 'test-csrf-token' }), { status: 200 });
+      }
       if (url.endsWith('/auth/me')) {
         return new Response(JSON.stringify({ user_id: 'usr_1', username: 'amna_test' }), { status: 200 });
       }
