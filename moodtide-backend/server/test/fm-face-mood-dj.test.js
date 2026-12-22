@@ -66,7 +66,7 @@ describe('Face Mood DJ (Member A: FM03, FM04, FM15, FM16, FM18)', () => {
   test('FM15 & FM16: migration 30_face_source.sql is idempotent, enforces source CHECK, and holds zero media columns', () => {
     const sql = fs.readFileSync(path.join(ROOT, 'db', 'init', '30_face_source.sql'), 'utf8');
     assert.match(sql, /ADD COLUMN IF NOT EXISTS source/i);
-    assert.match(sql, /CHECK\s*\(\s*source\s+IN\s*\('manual',\s*'voice',\s*'camera'\)\s*\)/i);
+    assert.match(sql, /CHECK\s*\(\s*source\s+IN\s*\('manual',\s*'conversation',\s*'voice',\s*'camera'\)\s*\)/i);
     assert.match(sql, /camera_mood_notice_accepted/i);
     // No image/video/photo/frame/blob columns anywhere in executable SQL
     const sqlNoComments = sql.replace(/--.*$/gm, '');
